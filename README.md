@@ -44,21 +44,6 @@
 
 ---
 
-## Cara Menjalankan
-
-1. Clone repository ini lalu buka di **Android Studio** (JDK 21).
-2. Jalankan konfigurasi **composeApp** atau lewat terminal:
-   ```bash
-   ./gradlew :composeApp:installDebug
-   ```
-3. Untuk menjalankan unit test:
-   ```bash
-   ./gradlew :composeApp:testDebugUnitTest
-   ```
-4. Untuk **iOS** (macOS), buka folder `iosApp/` di Xcode.
-
----
-
 ## Atribusi Media
 
 - Data teks latihan bersumber dari [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) (MIT License).

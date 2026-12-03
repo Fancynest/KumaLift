@@ -16,6 +16,7 @@ import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
 import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.SetType
+import com.bearbones.kumalift.domain.model.ShareCustomStyleSlot
 import com.bearbones.kumalift.domain.model.ShareItemOffset
 import com.bearbones.kumalift.domain.model.ShareSettings
 import com.bearbones.kumalift.domain.model.SharedExerciseSpec
@@ -503,5 +504,125 @@ class ShareFeaturesUnitTests {
             )
         )
         assertEquals(customScales, repo.settings.value.share.customItemScales)
+    }
+
+    @Test
+    fun testAlignmentGuidesCenterSiblingSnapThresholdAndFreeBounds() {
+        val w = 1080f
+        val h = 1920f
+        val elemW = 200f
+        val elemH = 100f
+        val maxX = w - elemW
+        val maxY = h - elemH
+        val sibling = ShareElementBounds(
+            key = "VOLUME",
+            left = 180f,
+            top = 300f,
+            width = 160f,
+            height = 80f
+        )
+
+        // Near canvas center (centerX = 540, centerY = 960) -> snaps cleanly with center guides
+        val nearCenterX = ((540f - elemW / 2f + 10f) / maxX).coerceIn(0f, 1f)
+        val nearCenterY = ((960f - elemH / 2f - 8f) / maxY).coerceIn(0f, 1f)
+        val centerSnap = computeShareAlignmentSnap(
+            draggedKey = "DURATION",
+            rawOffset = ShareItemOffset(nearCenterX, nearCenterY),
+            draggedWidthPx = elemW,
+            draggedHeightPx = elemH,
+            otherElements = listOf(sibling),
+            canvasWidthPx = w,
+            canvasHeightPx = h,
+            snapThresholdPx = 16f
+        )
+        assertEquals((540f - elemW / 2f) / maxX, centerSnap.snappedOffset.x, 0.002f)
+        assertEquals((960f - elemH / 2f) / maxY, centerSnap.snappedOffset.y, 0.002f)
+        assertTrue(centerSnap.guides.any { it.orientation == ShareGuideOrientation.VERTICAL && it.isCanvasCenter })
+        assertTrue(centerSnap.guides.any { it.orientation == ShareGuideOrientation.HORIZONTAL && it.isCanvasCenter })
+
+        // Near sibling left edge & top edge -> snaps to sibling without false center snap
+        val nearSiblingX = (180f + 9f) / maxX
+        val nearSiblingY = (300f + 9f) / maxY
+        val siblingSnap = computeShareAlignmentSnap(
+            draggedKey = "DURATION",
+            rawOffset = ShareItemOffset(nearSiblingX, nearSiblingY),
+            draggedWidthPx = elemW,
+            draggedHeightPx = elemH,
+            otherElements = listOf(sibling),
+            canvasWidthPx = w,
+            canvasHeightPx = h,
+            snapThresholdPx = 16f
+        )
+        assertEquals(180f / maxX, siblingSnap.snappedOffset.x, 0.002f)
+        assertEquals(300f / maxY, siblingSnap.snappedOffset.y, 0.002f)
+        assertTrue(siblingSnap.guides.any { it.orientation == ShareGuideOrientation.VERTICAL && !it.isCanvasCenter })
+
+        // Far from any alignment target -> zero snapping and zero guides
+        val freePos = ShareItemOffset(0.75f, 0.75f)
+        val freeSnap = computeShareAlignmentSnap(
+            draggedKey = "DURATION",
+            rawOffset = freePos,
+            draggedWidthPx = elemW,
+            draggedHeightPx = elemH,
+            otherElements = listOf(sibling),
+            canvasWidthPx = w,
+            canvasHeightPx = h,
+            snapThresholdPx = 16f
+        )
+        assertEquals(freePos.x, freeSnap.snappedOffset.x, 0.0001f)
+        assertEquals(freePos.y, freeSnap.snappedOffset.y, 0.0001f)
+        assertTrue(freeSnap.guides.isEmpty())
+
+        // Edge-to-edge positioning reaches 0.0 and 1.0 boundaries cleanly
+        val cornerSnap = computeShareAlignmentSnap(
+            draggedKey = "DURATION",
+            rawOffset = ShareItemOffset(0.005f, 0.995f),
+            draggedWidthPx = elemW,
+            draggedHeightPx = elemH,
+            otherElements = emptyList(),
+            canvasWidthPx = w,
+            canvasHeightPx = h
+        )
+        assertEquals(0f, cornerSnap.snappedOffset.x, 0.001f)
+        assertEquals(1f, cornerSnap.snappedOffset.y, 0.001f)
+    }
+
+    @Test
+    fun testCustomColorHelpersAndStyleSlotsRoundtrip() {
+        val parsed = parseHexArgb("#38bdf8", fallbackAlpha = 0.5f)
+        assertEquals(0x8038BDF8L, parsed)
+        assertEquals("#38BDF8", formatHexColor(0x8038BDF8L, includeAlpha = false))
+        assertEquals("#8038BDF8", formatHexColor(0x8038BDF8L, includeAlpha = true))
+        val (h, s, v) = rgbToHsv(1f, 0f, 0f)
+        assertEquals(0f, h, 0.1f)
+        assertEquals(1f, s, 0.01f)
+        assertEquals(1f, v, 0.01f)
+
+        val slot = ShareCustomStyleSlot(
+            slotIndex = 1,
+            name = "Neon Clean",
+            templateStyleName = ShareCardTemplateStyle.BOLD_CENTER.name,
+            aspectRatioName = ShareAspectRatio.STORY.name,
+            backgroundModeName = ShareBackgroundMode.SOLID_COLOR.name,
+            solidBackgroundColorArgb = 0xCC111827L,
+            accentColorArgb = 0xFF38BDF8L,
+            selectedWorkoutStatIds = listOf("DURATION", "VOLUME"),
+            customItemPositions = mapOf("DURATION" to ShareItemOffset(0.5f, 0.12f)),
+            customItemScales = mapOf("DURATION" to 1.25f),
+            showBrandWatermark = false
+        )
+        val settings = UserSettings(
+            share = ShareSettings(
+                customSolidBackgroundArgb = 0xCC111827L,
+                customAccentArgb = 0xFF38BDF8L,
+                customStyleSlots = listOf(slot)
+            )
+        )
+        val decoded = Json.decodeFromString<UserSettings>(Json.encodeToString(settings))
+        assertEquals(0xCC111827L, decoded.share.customSolidBackgroundArgb)
+        assertEquals(0xFF38BDF8L, decoded.share.customAccentArgb)
+        assertEquals(1, decoded.share.customStyleSlots.size)
+        assertEquals("Neon Clean", decoded.share.customStyleSlots.first().name)
+        assertEquals(1.25f, decoded.share.customStyleSlots.first().customItemScales["DURATION"])
     }
 }

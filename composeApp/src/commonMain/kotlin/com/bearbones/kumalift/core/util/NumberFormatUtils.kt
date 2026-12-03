@@ -49,9 +49,6 @@ object NumberFormatUtils {
         return if (followsEnglish) raw else raw.replace('.', ',')
     }
 
-    /**
-     * Formats weight with unit symbol (e.g. "62,5 kg" or "137.8 lb").
-     */
     fun formatWeight(
         weightKg: Double,
         unit: WeightUnit,
@@ -60,31 +57,6 @@ object NumberFormatUtils {
     ): String {
         val display = UnitConverters.toDisplayWeight(weightKg, unit)
         val formatted = formatDecimal(display, language, decimals = decimals, trimTrailingZeros = false)
-        return "$formatted ${if (unit == WeightUnit.KG) "kg" else "lb"}"
-    }
-
-    /**
-     * Formats percentage (e.g. "75%" or "75,5%").
-     */
-    fun formatPercentage(
-        value: Double,
-        language: AppLanguage,
-        decimals: Int = 0
-    ): String {
-        val formatted = formatDecimal(value, language, decimals = decimals, trimTrailingZeros = true)
-        return "$formatted%"
-    }
-
-    /**
-     * Formats volume in kg or lb.
-     */
-    fun formatVolume(
-        volumeKg: Double,
-        unit: WeightUnit,
-        language: AppLanguage
-    ): String {
-        val display = UnitConverters.toDisplayWeight(volumeKg, unit)
-        val formatted = formatDecimal(display, language, decimals = 1, trimTrailingZeros = true)
         return "$formatted ${if (unit == WeightUnit.KG) "kg" else "lb"}"
     }
 

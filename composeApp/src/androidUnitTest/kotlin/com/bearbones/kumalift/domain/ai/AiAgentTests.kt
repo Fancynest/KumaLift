@@ -18,6 +18,8 @@ import com.bearbones.kumalift.data.repository.TrainingProgramRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.data.repository.WorkoutScheduleRepository
 import com.bearbones.kumalift.database.KumaDatabase
+import com.bearbones.kumalift.domain.model.AiAutonomyMode
+import com.bearbones.kumalift.domain.model.AiSettings
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
@@ -84,6 +86,14 @@ class AiAgentTests {
             primaryMuscle = MuscleGroup.SHOULDERS,
             equipment = Equipment.DUMBBELL,
             movementType = MovementType.ISOLATION
+        ),
+        Exercise(
+            id = "ex_smith_bench",
+            name = "Smith Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.SMITH_MACHINE,
+            equipmentDetail = "smith machine",
+            movementType = MovementType.COMPOUND
         )
     )
 
@@ -110,6 +120,7 @@ class AiAgentTests {
 
     @Test
     fun testReviewBeforeCommitStagesWithoutMutatingThenAppliesOnApproval() = runBlocking {
+        settingsRepo.update { it.copy(ai = it.ai.copy(autonomyMode = AiAutonomyMode.ASK_EVERY_TIME)) }
         val capturedBodies = mutableListOf<String>()
         val scriptedResponses = ArrayDeque(
             listOf(
@@ -207,6 +218,7 @@ class AiAgentTests {
 
     @Test
     fun testCancelProposalLeavesRepositoriesUntouched() = runBlocking {
+        settingsRepo.update { it.copy(ai = it.ai.copy(autonomyMode = AiAutonomyMode.ASK_EVERY_TIME)) }
         val responses = ArrayDeque(
             listOf(
                 AiHttpResponse(
@@ -2304,5 +2316,429 @@ class AiAgentTests {
         assertNotNull(assistant)
         assertTrue(assistant.text.contains("Hypertrophy Review"))
         assertTrue(assistant.text.contains("https://example.com/study"))
+    }
+
+    @Test
+    fun testStructuredMemoryRecallForgetAndCrossSessionContinuity() {
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val session = KumaAiToolSessionState()
+
+        val saveRes = executor.executeCall(
+            GeminiFunctionCall(
+                name = "remember_fact",
+                args = buildJsonObject {
+                    put("category", "CONSTRAINT_INJURY")
+                    put("content", "Left knee discomfort during deep squats; prefer Romanian deadlift and leg curl")
+                    put("keywords", "knee,injury,squat")
+                    put("importance", 5)
+                }
+            ),
+            session,
+            EnStrings
+        ).jsonObject
+        assertEquals("true", saveRes["saved"]!!.jsonPrimitive.content)
+        assertEquals("true", saveRes["verified"]!!.jsonPrimitive.content)
+        val memId = saveRes["memoryId"]!!.jsonPrimitive.content
+
+        // Saving identical content deduplicates instead of creating duplicate row
+        val dupRes = executor.executeCall(
+            GeminiFunctionCall(
+                name = "remember_fact",
+                args = buildJsonObject {
+                    put("category", "CONSTRAINT_INJURY")
+                    put("content", "Left knee discomfort during deep squats; prefer Romanian deadlift and leg curl")
+                    put("importance", 5)
+                }
+            ),
+            session,
+            EnStrings
+        ).jsonObject
+        assertEquals(memId, dupRes["memoryId"]!!.jsonPrimitive.content)
+        assertEquals(1, dbRepo.getActiveAiMemories(20).size)
+
+        // Recall finds memory & increments hitCount
+        val recalled = executor.executeCall(
+            GeminiFunctionCall(
+                name = "recall_memories",
+                args = buildJsonObject { put("query", "knee") }
+            ),
+            session,
+            EnStrings
+        ).jsonObject
+        assertEquals("1", recalled["count"]!!.jsonPrimitive.content)
+        assertEquals(1, dbRepo.getActiveAiMemories(10).first().hitCount)
+
+        // Snapshot injects durable memory for next conversations automatically
+        val snapshot = executor.buildFastContextSnapshot(EnStrings)
+        assertTrue(snapshot.contains("longTermMemories"))
+        assertTrue(snapshot.contains("Left knee discomfort"))
+
+        // Audit log recorded remember_fact
+        assertTrue(dbRepo.getRecentAiAuditLogs(10).any { it.actionName == "remember_fact" && it.outcome == "VERIFIED" })
+
+        // Forget deactivates memory & removes from snapshot
+        val forgot = executor.executeCall(
+            GeminiFunctionCall(
+                name = "forget_memory",
+                args = buildJsonObject { put("memoryId", memId) }
+            ),
+            session,
+            EnStrings
+        ).jsonObject
+        assertEquals("true", forgot["verified"]!!.jsonPrimitive.content)
+        assertTrue(dbRepo.getActiveAiMemories(20).isEmpty())
+    }
+
+    @Test
+    fun testAutonomousExecutionExecutesMultiStepPlanWhileDestructiveRequiresConfirmation(): Unit = runBlocking {
+        var phase1Call = 0
+        val dynamicResponses = ArrayDeque<AiHttpResponse>()
+        val transport = object : AiHttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>, timeoutMs: Int) =
+                error("Unexpected GET $url")
+
+            override suspend fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): AiHttpResponse {
+                if (dynamicResponses.isNotEmpty()) {
+                    return dynamicResponses.removeFirst()
+                }
+                val idx = phase1Call++
+                return when (idx) {
+                    0 -> AiHttpResponse(
+                        200,
+                        """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"stage_create_program","args":{"name":"12-Week Strength Plan","category":"STRENGTH","activeDays":[1,3,5]}}}]}}]}"""
+                    )
+                    1 -> AiHttpResponse(
+                        200,
+                        """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"stage_create_exercise","args":{"name":"Nordic Hamstring Curl","primaryMuscle":"LEGS","equipment":"BODYWEIGHT"}}}]}}]}"""
+                    )
+                    2 -> {
+                        val pendMatch = Regex(""""pendingExerciseId":"([^"]+)"""").find(body)
+                            ?: error("Expected pendingExerciseId in tool response body")
+                        val pendingExId = pendMatch.groupValues[1]
+                        AiHttpResponse(
+                            200,
+                            """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"stage_create_routine","args":{"title":"Posterior Day","splitCategory":"Legs","exercises":[{"exerciseId":"$pendingExId","targetSets":3,"targetReps":8}]}}}]}}]}"""
+                        )
+                    }
+                    else -> AiHttpResponse(
+                        200,
+                        """{"candidates":[{"content":{"role":"model","parts":[{"text":"Program kekuatan 12 minggu, gerakan baru, dan rutinitas selesai dibuat dan terverifikasi."}]}}]}"""
+                    )
+                }
+            }
+        }
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val service = KumaAiAgentService(
+            geminiClient = GeminiApiClient(transport),
+            toolExecutor = executor,
+            secretStore = InMemoryAiSecretStore("auto-key"),
+            settingsRepository = settingsRepo,
+            databaseRepo = dbRepo
+        )
+        service.sendMessage("Buatkan program strength 12 minggu dengan Nordic Curl dan rutinnya", null, IdStrings, AppLanguage.ID)
+        repeat(80) {
+            if (!service.isWorking.value && service.messages.value.size >= 2) return@repeat
+            delay(20)
+        }
+        assertFalse(service.isWorking.value)
+        val firstAssistant = service.messages.value.last()
+        assertEquals(AiProposalStatus.APPLIED, firstAssistant.proposal?.status)
+        assertNotNull(firstAssistant.taskExecution)
+        assertEquals(AiTaskStatus.COMPLETED, firstAssistant.taskExecution?.status)
+        assertEquals(3, firstAssistant.taskExecution?.verifiedCount)
+        assertTrue(programRepo.programs.value.any { it.name == "12-Week Strength Plan" })
+        assertTrue(exerciseRepo.exercises.value.any { it.name == "Nordic Hamstring Curl" })
+        val createdRoutine = routineRepo.routines.value.firstOrNull { it.title == "Posterior Day" }
+        assertNotNull(createdRoutine)
+        assertTrue(dbRepo.getRecentAiTaskRuns(5).any { it.status == AiTaskStatus.COMPLETED && it.verifiedCount == 3 })
+        assertTrue(dbRepo.getRecentAiAuditLogs(10).any { it.actionName == "CREATE_ROUTINE" && it.outcome == "VERIFIED" })
+
+        // Destructive action under same AUTO_SAFE_ACTIONS mode MUST require explicit confirmation
+        dynamicResponses.add(
+            AiHttpResponse(
+                200,
+                """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"stage_delete_routine","args":{"routineId":"${createdRoutine.id}"}}}]}}]}"""
+            )
+        )
+        dynamicResponses.add(
+            AiHttpResponse(
+                200,
+                """{"candidates":[{"content":{"role":"model","parts":[{"text":"Konfirmasi penghapusan Posterior Day diperlukan."}]}}]}"""
+            )
+        )
+        service.sendMessage("Hapus rutinitas Posterior Day", null, IdStrings, AppLanguage.ID)
+        repeat(80) {
+            if (!service.isWorking.value && service.messages.value.size >= 4) return@repeat
+            delay(20)
+        }
+        val deleteReply = service.messages.value.last()
+        assertEquals(AiProposalStatus.PENDING, deleteReply.proposal?.status)
+        assertEquals(AiTaskStatus.WAITING_CONFIRMATION, deleteReply.taskExecution?.status)
+        assertNotNull(routineRepo.getRoutineById(createdRoutine.id), "Destructive delete must not auto-execute")
+    }
+
+    @Test
+    fun testWebSearchOpenFallbackWhenGroundingQuotaBlocked(): Unit = runBlocking {
+        val postedSearchUrls = mutableListOf<String>()
+        val responses = ArrayDeque(
+            listOf(
+                // 1) Turn 1 calls search_web_live("RTX 5090 current price")
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"search_web_live","args":{"query":"RTX 5090 current price"}}}]}}]}"""
+                ),
+                // 2) Turn 1 Google Search Grounding inside search_web_live fails with 429
+                AiHttpResponse(429, """{"error":{"message":"Quota exceeded for grounding","status":"RESOURCE_EXHAUSTED"}}"""),
+                // 3) Auto-retry inside generateContent without search fails/empty OR succeeds without grounding chunks
+                AiHttpResponse(200, """{"candidates":[{"content":{"role":"model","parts":[{"text":"Unable to browse without search."}]}}]}"""),
+                // 4) Final assistant turn summarizes retrieved open_web_search result
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"text":"Harga rilis RTX 5090 terverifikasi di laporan pasar."}]}}]}"""
+                )
+            )
+        )
+        val transport = object : AiHttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>, timeoutMs: Int): AiHttpResponse {
+                postedSearchUrls.add(url)
+                return when {
+                    url.contains("api.duckduckgo.com") -> AiHttpResponse(
+                        200,
+                        """{"Heading":"GeForce RTX 5090","AbstractText":"GeForce RTX 5090 launched at USD 1999 MSRP.","AbstractURL":"https://www.nvidia.com/rtx-5090"}"""
+                    )
+                    url.contains("wikipedia.org") -> AiHttpResponse(
+                        200,
+                        """["RTX 5090",["GeForce 50 series"],["Flagship NVIDIA GPU released in 2025."],["https://en.wikipedia.org/wiki/GeForce_50_series"]]"""
+                    )
+                    else -> AiHttpResponse(404, "")
+                }
+            }
+
+            override suspend fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int) =
+                responses.removeFirst()
+        }
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val service = KumaAiAgentService(
+            geminiClient = GeminiApiClient(transport),
+            toolExecutor = executor,
+            secretStore = InMemoryAiSecretStore("free-grounding-blocked-key"),
+            settingsRepository = settingsRepo,
+            databaseRepo = dbRepo,
+            httpTransport = transport
+        )
+        service.sendMessage("Berapa harga RTX 5090 sekarang?", null, IdStrings, AppLanguage.ID)
+        repeat(80) {
+            if (!service.isWorking.value && service.messages.value.size >= 2) return@repeat
+            delay(20)
+        }
+        assertTrue(postedSearchUrls.any { it.contains("api.duckduckgo.com") })
+        val assistant = service.messages.value.last()
+        assertFalse(assistant.isError)
+        assertTrue(assistant.text.contains("https://www.nvidia.com/rtx-5090"))
+    }
+
+    @Test
+    fun testExtendedAppControlToolsUpdateProgramRescheduleMesocycleAndStartWorkout() {
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val routine = RoutineBlueprint(
+            id = "rt_upper_ext",
+            programId = programRepo.activeProgram.id,
+            title = "Upper Ext",
+            splitCategory = "Upper",
+            muscleFocus = "CHEST",
+            exerciseConfigs = listOf(RoutineExerciseConfig(testExercises.first(), targetSets = 3, targetReps = 10))
+        )
+        routineRepo.addRoutine(routine)
+        val ev = scheduleRepo.scheduleRoutine(
+            routineId = routine.id,
+            routineTitle = routine.title,
+            splitType = "Upper",
+            scheduledDate = kotlinx.datetime.LocalDate.parse("2026-12-01")
+        )
+        mesocycleRepo.startNewMesocycle(name = "Winter Bulk", totalWeeks = 4, deloadWeek = 4)
+
+        val session = KumaAiToolSessionState()
+        executor.executeCall(
+            GeminiFunctionCall(
+                "stage_update_program",
+                buildJsonObject {
+                    put("programId", programRepo.activeProgram.id)
+                    put("name", "Strength Focus Block")
+                }
+            ),
+            session,
+            EnStrings
+        )
+        executor.executeCall(
+            GeminiFunctionCall(
+                "stage_reschedule_workout",
+                buildJsonObject {
+                    put("eventId", ev.id)
+                    put("scheduledDate", "2026-12-03")
+                }
+            ),
+            session,
+            EnStrings
+        )
+        executor.executeCall(
+            GeminiFunctionCall(
+                "stage_update_mesocycle",
+                buildJsonObject { put("action", "ADVANCE_WEEK") }
+            ),
+            session,
+            EnStrings
+        )
+        executor.executeCall(
+            GeminiFunctionCall(
+                "stage_start_workout",
+                buildJsonObject { put("routineId", routine.id) }
+            ),
+            session,
+            EnStrings
+        )
+
+        val res = executor.commitProposalWithSummary(
+            proposal = AiActionProposal("prop_ext", "Extended agent ops", operations = session.stagedOperations.toList()),
+            strings = EnStrings
+        )
+        assertTrue(res.success)
+        assertEquals(AiTaskStatus.COMPLETED, res.taskSummary.status)
+        assertEquals(4, res.taskSummary.verifiedCount)
+        assertEquals("Strength Focus Block", programRepo.activeProgram.name)
+        assertEquals("2026-12-03", scheduleRepo.events.value.first { it.id == ev.id }.scheduledDate)
+        assertEquals(2, mesocycleRepo.activeMesocycle.value?.currentWeek)
+        assertNotNull(workoutRepo.activeWorkout.value)
+        assertEquals("Upper Ext", workoutRepo.activeWorkout.value?.title)
+    }
+
+    @Test
+    fun testProactiveAnalyzerSurfacesContextualSuggestionsAndRespectsDisableSetting() {
+        val routine = RoutineBlueprint(
+            id = "rt_proactive_mon",
+            programId = programRepo.activeProgram.id,
+            title = "Monday Push",
+            splitCategory = "Push",
+            muscleFocus = "CHEST",
+            scheduledDays = listOf(1),
+            exerciseConfigs = listOf(RoutineExerciseConfig(testExercises.first(), targetSets = 3, targetReps = 10))
+        )
+        mesocycleRepo.startNewMesocycle(name = "Hyper Block", totalWeeks = 4, deloadWeek = 2)
+        mesocycleRepo.advanceWeek() // Now week 2 == deloadWeek, isDeloadActive toggled true -> wait, advanceWeek sets isDeloadActive = true! Test with custom Deload due:
+        val deloadPendingMeso = mesocycleRepo.activeMesocycle.value!!.copy(currentWeek = 4, deloadWeek = 4, isDeloadActive = false)
+
+        val mondayDt = LocalDateTime(2026, 11, 30, 9, 0) // Monday = ISO day 1
+        val suggestions = KumaAiProactiveAnalyzer.analyze(
+            strings = EnStrings,
+            settings = UserSettings(ai = AiSettings(proactiveSuggestionsEnabled = true)),
+            activeWorkout = null,
+            completedWorkouts = emptyList(),
+            routines = listOf(routine),
+            programs = programRepo.programs.value,
+            scheduleEvents = emptyList(),
+            activeMesocycle = deloadPendingMeso,
+            todayReadiness = null,
+            threads = listOf(AiChatThread("t_1", "Knee-Safe Leg Plan", "Avoids deep squats", messageCount = 6)),
+            nowDt = mondayDt
+        )
+        assertEquals(3, suggestions.size)
+        assertTrue(suggestions.any { it.id == "proactive_deload" })
+        assertTrue(suggestions.any { it.id == "proactive_today_workout" && it.title.contains("Monday Push") })
+        assertTrue(suggestions.any { it.id == "proactive_readiness" })
+
+        val disabled = KumaAiProactiveAnalyzer.analyze(
+            strings = EnStrings,
+            settings = UserSettings(ai = AiSettings(proactiveSuggestionsEnabled = false)),
+            activeWorkout = null,
+            completedWorkouts = emptyList(),
+            routines = listOf(routine),
+            programs = programRepo.programs.value,
+            scheduleEvents = emptyList(),
+            activeMesocycle = deloadPendingMeso,
+            todayReadiness = null,
+            threads = emptyList(),
+            nowDt = mondayDt
+        )
+        assertTrue(disabled.isEmpty())
+    }
+
+    @Test
+    fun testSearchExercisesTokenAndEquipmentMatchingForSmithMachine() {
+        val matches = exerciseRepo.searchExercises("smith machine")
+        assertEquals(1, matches.size)
+        assertEquals("Smith Bench Press", matches.first().name)
+        assertEquals(Equipment.SMITH_MACHINE, matches.first().equipment)
+
+        val smithOnly = exerciseRepo.searchExercises("smith")
+        assertEquals(1, smithOnly.size)
+        assertEquals("Smith Bench Press", smithOnly.first().name)
+    }
+
+    @Test
+    fun testSmithMachineImagePromptEnhancement() = runBlocking {
+        var capturedImageGenBody = ""
+        val postResponses = ArrayDeque(
+            listOf(
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"generate_image","args":{"prompt":"smith machine in gym"}}}]}}]}"""
+                ),
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"AQID"}}]}}]}"""
+                ),
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"text":"Ini visual Smith machine."}]}}]}"""
+                )
+            )
+        )
+
+        val transport = object : AiHttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>, timeoutMs: Int) =
+                AiHttpResponse(200, """{"models":[{"name":"models/gemini-2.5-flash-image","supportedGenerationMethods":["generateContent"]}]}""")
+            override suspend fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): AiHttpResponse {
+                if (url.contains("image") || body.contains("smith machine")) {
+                    capturedImageGenBody = body
+                }
+                return postResponses.removeFirst()
+            }
+        }
+
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val service = KumaAiAgentService(
+            geminiClient = GeminiApiClient(transport),
+            toolExecutor = executor,
+            secretStore = InMemoryAiSecretStore("k"),
+            settingsRepository = settingsRepo,
+            databaseRepo = dbRepo,
+            generatedImageSaver = { _, _ -> "/data/user/0/app/files/ai_chat_images/ai_smith.jpg" }
+        )
+
+        service.sendMessage("carikan gambar smith machine", null, IdStrings, AppLanguage.ID)
+        repeat(50) {
+            if (!service.isWorking.value && service.messages.value.size >= 2) return@repeat
+            delay(25)
+        }
+
+        val reply = service.messages.value.last()
+        assertFalse(reply.isError)
+        assertTrue(capturedImageGenBody.contains("vertical steel guide rails", ignoreCase = true))
+        assertTrue(capturedImageGenBody.contains("no handheld dumbbells", ignoreCase = true))
+        assertTrue(capturedImageGenBody.contains("no dumbbell rack", ignoreCase = true))
     }
 }

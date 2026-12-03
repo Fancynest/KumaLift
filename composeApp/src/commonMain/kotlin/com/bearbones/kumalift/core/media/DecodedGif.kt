@@ -36,63 +36,74 @@ class DecodedGif(
 ) {
     val totalByteSize: Long = frames.sumOf { it.byteSize }
 
-    /**
-     * Finds the active frame index for the given playback time offset in milliseconds.
-     * Uses binary search for O(log N) lookup.
-     */
-    fun findFrameIndex(timeMs: Long): Int {
-        if (frames.isEmpty()) return -1
-        if (frames.size == 1 || totalDurationMs <= 0) return 0
+    fun findFrameIndex(timeMs: Long): Int = findAnimationFrameIndex(
+        frameCount = frames.size,
+        totalDurationMs = totalDurationMs,
+        timeMs = timeMs,
+        frameStartAt = { frames[it].cumulativeTimeMs },
+        frameDelayAt = { frames[it].delayMs }
+    )
 
-        val loopedTime = (timeMs % totalDurationMs).toInt()
-        var low = 0
-        var high = frames.size - 1
+    fun calculateTransitionAlpha(timeMs: Long, currentFrameIndex: Int): Float = calculateAnimationTransitionAlpha(
+        frameCount = frames.size,
+        totalDurationMs = totalDurationMs,
+        timeMs = timeMs,
+        currentFrameIndex = currentFrameIndex,
+        frameStartAt = { frames[it].cumulativeTimeMs },
+        frameDelayAt = { frames[it].delayMs }
+    )
+}
 
-        while (low <= high) {
-            val mid = (low + high) ushr 1
-            val frame = frames[mid]
-            val frameStart = frame.cumulativeTimeMs
-            val frameEnd = frameStart + frame.delayMs
+internal inline fun findAnimationFrameIndex(
+    frameCount: Int,
+    totalDurationMs: Int,
+    timeMs: Long,
+    frameStartAt: (Int) -> Int,
+    frameDelayAt: (Int) -> Int
+): Int {
+    if (frameCount <= 0) return -1
+    if (frameCount == 1 || totalDurationMs <= 0) return 0
 
-            if (loopedTime in frameStart until frameEnd) {
-                return mid
-            } else if (loopedTime < frameStart) {
-                high = mid - 1
-            } else {
-                low = mid + 1
-            }
+    val loopedTime = (timeMs % totalDurationMs).toInt()
+    var low = 0
+    var high = frameCount - 1
+
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val start = frameStartAt(mid)
+        val end = start + frameDelayAt(mid)
+
+        if (loopedTime in start until end) {
+            return mid
+        } else if (loopedTime < start) {
+            high = mid - 1
+        } else {
+            low = mid + 1
         }
-        return (frames.size - 1).coerceAtLeast(0)
     }
+    return (frameCount - 1).coerceAtLeast(0)
+}
 
-    /**
-     * Calculates the crossfade blend ratio between current frame and next frame.
-     *
-     * To prevent excessive ghosting while providing smooth motion:
-     * - Only transitions in the final window of the frame duration.
-     * - Transition window = min(50ms, (frame.delayMs * 0.25f).toInt()).
-     * - Returns 0.0f during the stable display window (100% current frame, 0% ghosting).
-     * - Linearly ramps from 0.0f to 1.0f during the transition window.
-     */
-    fun calculateTransitionAlpha(timeMs: Long, currentFrameIndex: Int): Float {
-        if (frames.size <= 1 || totalDurationMs <= 0 || currentFrameIndex !in frames.indices) {
-            return 0f
-        }
-        val currentFrame = frames[currentFrameIndex]
-        val loopedTime = (timeMs % totalDurationMs).toInt()
-        val frameStart = currentFrame.cumulativeTimeMs
-        val frameDelay = currentFrame.delayMs
-        val frameEnd = frameStart + frameDelay
-
-        // Window for crossfading: max 50ms or 25% of frame duration
-        val transitionWindowMs = (frameDelay * 0.25f).toInt().coerceIn(0, 50)
-        if (transitionWindowMs <= 0) return 0f
-
-        val transitionStart = frameEnd - transitionWindowMs
-        if (loopedTime >= transitionStart) {
-            val elapsed = (loopedTime - transitionStart).toFloat()
-            return (elapsed / transitionWindowMs).coerceIn(0f, 1f)
-        }
+internal inline fun calculateAnimationTransitionAlpha(
+    frameCount: Int,
+    totalDurationMs: Int,
+    timeMs: Long,
+    currentFrameIndex: Int,
+    frameStartAt: (Int) -> Int,
+    frameDelayAt: (Int) -> Int
+): Float {
+    if (frameCount <= 1 || totalDurationMs <= 0 || currentFrameIndex !in 0 until frameCount) {
         return 0f
+    }
+    val frameDelay = frameDelayAt(currentFrameIndex)
+    val transitionWindowMs = (frameDelay * 0.25f).toInt().coerceIn(0, 50)
+    if (transitionWindowMs <= 0) return 0f
+
+    val loopedTime = (timeMs % totalDurationMs).toInt()
+    val transitionStart = frameStartAt(currentFrameIndex) + frameDelay - transitionWindowMs
+    return if (loopedTime >= transitionStart) {
+        ((loopedTime - transitionStart).toFloat() / transitionWindowMs).coerceIn(0f, 1f)
+    } else {
+        0f
     }
 }

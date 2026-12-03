@@ -71,8 +71,17 @@ class ExerciseRepository(
         muscleGroup: MuscleGroup? = null,
         equipment: Equipment? = null
     ): List<Exercise> {
+        val cleanQuery = query.trim().lowercase()
+        val queryTokens = cleanQuery.split(Regex("[\\s\\-_]+")).filter { it.isNotBlank() }
         return _exercises.value.filter { exercise ->
-            val matchesQuery = query.isBlank() || exercise.name.contains(query, ignoreCase = true)
+            val nameLower = exercise.name.lowercase()
+            val equipLower = exercise.equipment.name.lowercase().replace('_', ' ')
+            val equipDetailLower = exercise.equipmentDetail.lowercase()
+            val matchesQuery = cleanQuery.isBlank() ||
+                nameLower.contains(cleanQuery) ||
+                (queryTokens.isNotEmpty() && queryTokens.all { token ->
+                    nameLower.contains(token) || equipLower.contains(token) || equipDetailLower.contains(token)
+                })
             val matchesMuscle = muscleGroup == null || muscleGroup == MuscleGroup.FULL_BODY ||
                     exercise.primaryMuscle == muscleGroup || exercise.secondaryMuscles.contains(muscleGroup)
             val matchesEquipment = equipment == null || exercise.equipment == equipment
@@ -1086,11 +1095,6 @@ class WorkoutRepository(
         }
         databaseRepo?.saveActiveWorkout(_activeWorkout.value)
         KumaLogger.i("WorkoutRepository", "Replaced exercise $workoutExerciseId with ${newExercise.name}")
-    }
-
-    fun updateWorkoutNotes(notes: String) {
-        _activeWorkout.update { it?.copy(notes = notes) }
-        databaseRepo?.saveActiveWorkout(_activeWorkout.value)
     }
 
     fun updateExerciseNotes(workoutExerciseId: String, notes: String) {

@@ -1,7 +1,10 @@
 package com.bearbones.kumalift.core.designsystem
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.bearbones.kumalift.domain.share.ShareAccentPreset
+import kotlin.math.max
+import kotlin.math.min
 
 data class ShareCardPalette(
     val background: Color,
@@ -32,17 +35,38 @@ object ShareTokens {
         ShareAccentPreset.CORAL -> Color(0xFFFFFFFF)
     }
 
-    fun darkWorkoutPalette(accentPreset: ShareAccentPreset): ShareCardPalette = ShareCardPalette(
-        background = DarkColors.canvas,
-        backgroundSecondary = Color(0xFF161B24),
-        cardSurface = DarkColors.surface.copy(alpha = 0.88f),
-        border = DarkColors.border,
-        textPrimary = Color(0xFFFFFFFF),
-        textSecondary = Color(0xFFD1D5DB),
-        accent = resolveAccentColor(accentPreset),
-        onAccent = resolveOnAccentColor(accentPreset),
-        isDark = true
-    )
+    fun resolveOnAccentColor(accentColor: Color): Color =
+        if (accentColor.luminance() > 0.42f) Color(0xFF0C0E12) else Color(0xFFFFFFFF)
+
+    fun contrastRatio(fg: Color, bg: Color): Float {
+        val l1 = fg.luminance()
+        val l2 = bg.luminance()
+        return (max(l1, l2) + 0.05f) / (min(l1, l2) + 0.05f)
+    }
+
+    fun darkWorkoutPalette(
+        accentColor: Color,
+        solidBackgroundColor: Color? = null
+    ): ShareCardPalette {
+        val bg = solidBackgroundColor ?: DarkColors.canvas
+        val isLightSolidBg = solidBackgroundColor != null &&
+            solidBackgroundColor.alpha >= 0.45f &&
+            solidBackgroundColor.luminance() > 0.50f
+        return ShareCardPalette(
+            background = bg,
+            backgroundSecondary = Color(0xFF161B24),
+            cardSurface = if (isLightSolidBg) Color(0xFF111827).copy(alpha = 0.08f) else DarkColors.surface.copy(alpha = 0.88f),
+            border = if (isLightSolidBg) Color(0xFF111827).copy(alpha = 0.16f) else DarkColors.border,
+            textPrimary = if (isLightSolidBg) Color(0xFF0C0E12) else Color(0xFFFFFFFF),
+            textSecondary = if (isLightSolidBg) Color(0xFF374151) else Color(0xFFD1D5DB),
+            accent = accentColor,
+            onAccent = resolveOnAccentColor(accentColor),
+            isDark = !isLightSolidBg
+        )
+    }
+
+    fun darkWorkoutPalette(accentPreset: ShareAccentPreset): ShareCardPalette =
+        darkWorkoutPalette(accentColor = resolveAccentColor(accentPreset), solidBackgroundColor = null)
 
     fun darkProgramPalette(accentPreset: ShareAccentPreset): ShareCardPalette = ShareCardPalette(
         background = DarkColors.canvas,

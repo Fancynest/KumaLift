@@ -1361,4 +1361,55 @@ interface AppStrings {
     val shareItemTapHint: String
     val aiStepSearchingWeb: String
     val aiStepReadingWebPage: String
+    val aiStepRememberingMemory: String
+    val aiStepPlanningTask: String
+    val aiStepVerifyingExecution: String
+    val aiStepStartingWorkout: String
+    val aiSectionAutonomy: String
+    val aiAutonomyAutoSafeTitle: String
+    val aiAutonomyAutoSafeDesc: String
+    val aiAutonomyAskTitle: String
+    val aiAutonomyAskDesc: String
+    val aiProactiveToggleTitle: String
+    val aiProactiveToggleDesc: String
+    val aiAutoExecutedBadge: String
+    val aiTaskStatusCompleted: String
+    val aiTaskStatusFailed: String
+    val aiTaskStatusWaiting: String
+    val aiTaskStatusRunning: String
+    fun aiTaskExecutionHeader(completed: Int, total: Int): String
+    val aiProactiveHeader: String
+    fun aiProactiveScheduledTodayTitle(routineTitle: String): String
+    val aiProactiveScheduledTodaySubtitle: String
+    fun aiProactiveScheduledTodayPrompt(routineTitle: String): String
+    fun aiProactiveDeloadTitle(name: String, week: Int): String
+    val aiProactiveDeloadSubtitle: String
+    val aiProactiveDeloadPrompt: String
+    val aiProactiveReadinessTitle: String
+    val aiProactiveReadinessSubtitle: String
+    val aiProactiveReadinessPrompt: String
+    fun aiProactiveContinueThreadTitle(title: String): String
+    val aiProactiveContinueThreadSubtitle: String
+    fun aiProactiveContinueThreadPrompt(title: String): String
+    val aiActionUpdateProgram: String
+    val aiActionRescheduleWorkout: String
+    val aiActionAdvanceMesocycle: String
+    val aiActionToggleDeload: String
+    val aiActionStartWorkout: String
+    val aiClearMemoriesAction: String
+    val shareResetItemAction: String
+    val shareAlignTopAction: String
+    val shareAlignCenterAction: String
+    val shareAlignBottomAction: String
+    val shareDismissNotice: String
+    val shareItemNudgeLabel: String
+    fun shareCustomStyleDefaultName(slotNumber: Int): String
+    val shareSaveCustomStyleTitle: String
+    val shareManageCustomStyleTitle: String
+    val shareCustomStyleNameLabel: String
+    val shareUpdateCustomStyleAction: String
+    val shareDeleteCustomStyleAction: String
+    val shareSolidColorSection: String
+    val shareOpacityLabel: String
+    val shareHexColorLabel: String
 }

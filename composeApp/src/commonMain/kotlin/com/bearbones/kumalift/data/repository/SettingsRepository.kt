@@ -50,44 +50,4 @@ class SettingsRepository(
     fun resetProfile() {
         update { it.copy(profile = ProfileSettings()) }
     }
-
-    fun resetUnits() {
-        update { it.copy(units = UnitSettings()) }
-    }
-
-    fun resetLogging() {
-        update { it.copy(logging = LoggingSettings()) }
-    }
-
-    fun resetEquipment() {
-        update { it.copy(equipment = EquipmentSettings()) }
-    }
-
-    fun resetNotifications() {
-        update { it.copy(notifications = NotificationSettings()) }
-    }
-
-    fun resetCalculations() {
-        update { it.copy(calculations = CalculationSettings()) }
-    }
-
-    fun resetAppearance() {
-        update { it.copy(appearance = AppearanceSettings()) }
-    }
-
-    fun resetDataBackup() {
-        update { it.copy(dataBackup = DataBackupSettings()) }
-    }
-
-    fun resetSecurity() {
-        update { it.copy(security = SecuritySettings()) }
-    }
-
-    fun resetHealth() {
-        update { it.copy(health = HealthSettings()) }
-    }
-
-    fun resetSmartwatch() {
-        update { it.copy(smartwatch = SmartwatchSettings()) }
-    }
 }

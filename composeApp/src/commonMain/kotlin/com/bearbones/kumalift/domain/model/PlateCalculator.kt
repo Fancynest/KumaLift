@@ -48,13 +48,6 @@ object PlateCalculator {
         Triple(1.25, 0xFFBDBDBD, 0.30f)  // Micro
     )
 
-    val PRESET_BARS = listOf(
-        BarEquipment("olympic", "Olympic Bar (20 kg)", 20.0),
-        BarEquipment("womens", "Women's Bar (15 kg)", 15.0),
-        BarEquipment("technique", "EZ / Technique Bar (10 kg)", 10.0),
-        BarEquipment("custom", "Custom / Machine", 0.0)
-    )
-
     /**
      * Calculates the required plates per side to reach [targetWeightKg] using [barWeightKg].
      * Greedy algorithm selects largest available plates first.

@@ -6,10 +6,17 @@ import com.bearbones.kumalift.core.util.IdGenerator
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.database.KumaDatabase
 import com.bearbones.kumalift.domain.ai.AiActionProposal
+import com.bearbones.kumalift.domain.ai.AiActionRiskLevel
+import com.bearbones.kumalift.domain.ai.AiAuditLogEntry
 import com.bearbones.kumalift.domain.ai.AiChatMessage
 import com.bearbones.kumalift.domain.ai.AiChatRole
 import com.bearbones.kumalift.domain.ai.AiChatThread
+import com.bearbones.kumalift.domain.ai.AiMemoryCategory
+import com.bearbones.kumalift.domain.ai.AiMemoryEntry
 import com.bearbones.kumalift.domain.ai.AiNutritionCardData
+import com.bearbones.kumalift.domain.ai.AiTaskExecutionSummary
+import com.bearbones.kumalift.domain.ai.AiTaskStatus
+import com.bearbones.kumalift.domain.ai.AiTaskStepState
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.MovementType
@@ -563,27 +570,6 @@ class KumaDatabaseRepository(
         }
     }
 
-    fun getTrainingProgramById(id: String): TrainingProgram? {
-        val row = queries.selectTrainingProgramById(id).executeAsOneOrNull() ?: return null
-        val goal = try {
-            TrainingGoal.valueOf(row.category)
-        } catch (_: Exception) {
-            TrainingGoal.HYPERTROPHY
-        }
-        return TrainingProgram(
-            id = row.id,
-            name = row.name,
-            description = row.description,
-            category = goal,
-            targetDaysPerWeek = row.targetDaysPerWeek.toInt(),
-            activeDays = parseActiveDays(row.activeDays),
-            isDefault = row.isDefault == 1L,
-            createdAtEpochMs = row.createdAtEpochMs,
-            presetKey = row.presetKey,
-            isUserRenamed = row.isUserRenamed == 1L
-        )
-    }
-
     fun saveTrainingProgram(program: TrainingProgram) {
         queries.insertTrainingProgram(
             id = program.id,
@@ -720,14 +706,6 @@ class KumaDatabaseRepository(
         return queries.selectAllScheduleEvents().executeAsList().map { it.toDomain() }
     }
 
-    fun getScheduleEventsByDate(dateString: String): List<WorkoutScheduleEvent> {
-        return queries.selectScheduleEventsByDate(dateString).executeAsList().map { it.toDomain() }
-    }
-
-    fun getScheduleEventsByDateRange(startDate: String, endDate: String): List<WorkoutScheduleEvent> {
-        return queries.selectScheduleEventsByDateRange(startDate, endDate).executeAsList().map { it.toDomain() }
-    }
-
     fun getScheduleEventById(id: String): WorkoutScheduleEvent? {
         return queries.selectScheduleEventById(id).executeAsOneOrNull()?.toDomain()
     }
@@ -808,14 +786,6 @@ class KumaDatabaseRepository(
         return queries.selectAllMesocycles().executeAsList().map { it.toDomain() }
     }
 
-    fun getActiveMesocycle(): MesocycleBlock? {
-        return queries.selectActiveMesocycle().executeAsOneOrNull()?.toDomain()
-    }
-
-    fun getMesocycleById(id: String): MesocycleBlock? {
-        return queries.selectMesocycleById(id).executeAsOneOrNull()?.toDomain()
-    }
-
     fun insertOrReplaceMesocycle(block: MesocycleBlock) {
         queries.insertOrReplaceMesocycle(
             id = block.id,
@@ -859,10 +829,6 @@ class KumaDatabaseRepository(
 
     fun getAllDailyReadiness(): List<DailyReadinessCheckIn> {
         return queries.selectAllReadinessCheckIns().executeAsList().map { it.toDomain() }
-    }
-
-    fun getDailyReadinessByDate(dateString: String): DailyReadinessCheckIn? {
-        return queries.selectReadinessByDate(dateString).executeAsOneOrNull()?.toDomain()
     }
 
     fun insertOrReplaceDailyReadiness(checkIn: DailyReadinessCheckIn) {
@@ -939,6 +905,9 @@ class KumaDatabaseRepository(
         val nutrition = nutritionJson?.takeIf { it.isNotBlank() }?.let { raw ->
             try { json.decodeFromString<AiNutritionCardData>(raw) } catch (_: Exception) { null }
         }
+        val taskExec = taskExecutionJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            try { json.decodeFromString<AiTaskExecutionSummary>(raw) } catch (_: Exception) { null }
+        }
         return AiChatMessage(
             id = id,
             role = try { AiChatRole.valueOf(role) } catch (_: Exception) { AiChatRole.ASSISTANT },
@@ -949,6 +918,7 @@ class KumaDatabaseRepository(
             stepLogs = steps,
             proposal = proposal,
             nutritionCard = nutrition,
+            taskExecution = taskExec,
             isError = isError == 1L,
             createdAtEpochMs = createdAtEpochMs
         )
@@ -1086,6 +1056,7 @@ class KumaDatabaseRepository(
             stepLogsJson = json.encodeToString(message.stepLogs),
             proposalJson = message.proposal?.let { json.encodeToString(it) },
             nutritionJson = message.nutritionCard?.let { json.encodeToString(it) },
+            taskExecutionJson = message.taskExecution?.let { json.encodeToString(it) },
             isError = if (message.isError) 1L else 0L,
             createdAtEpochMs = if (message.createdAtEpochMs > 0L) message.createdAtEpochMs else currentEpochMillis()
         )
@@ -1125,6 +1096,120 @@ class KumaDatabaseRepository(
             queries.clearAllAiChatThreads()
         }
         imagePaths.forEach { deleteAiChatImageFile(it) }
+    }
+
+    // ==========================================
+    // KUMA AI LONG-TERM MEMORY, TASK RUNS & AUDIT LOGS
+    // ==========================================
+
+    private fun com.bearbones.kumalift.database.Ai_long_term_memories.toDomain(): AiMemoryEntry =
+        AiMemoryEntry(
+            id = id,
+            category = try { AiMemoryCategory.valueOf(category) } catch (_: Exception) { AiMemoryCategory.FACT },
+            content = content,
+            keywords = keywords,
+            importance = importance.toInt().coerceIn(1, 5),
+            isActive = isActive == 1L,
+            hitCount = hitCount.toInt(),
+            createdAtEpochMs = createdAtEpochMs,
+            updatedAtEpochMs = updatedAtEpochMs
+        )
+
+    fun getActiveAiMemories(limit: Int = 20): List<AiMemoryEntry> {
+        return queries.selectActiveAiMemories(limit.toLong()).executeAsList().map { it.toDomain() }
+    }
+
+    fun searchAiMemories(query: String, limit: Int = 12): List<AiMemoryEntry> {
+        val clean = query.trim().replace("%", "").replace("_", "")
+        if (clean.isBlank()) return getActiveAiMemories(limit)
+        val pattern = "%$clean%"
+        return queries.searchAiMemories(pattern, pattern, limit.toLong()).executeAsList().map { it.toDomain() }
+    }
+
+    fun saveAiMemory(entry: AiMemoryEntry) {
+        val now = currentEpochMillis()
+        queries.insertOrReplaceAiMemory(
+            id = entry.id.ifBlank { IdGenerator.nextId("aimem") },
+            category = entry.category.name,
+            content = entry.content.trim().take(500),
+            keywords = entry.keywords.trim().take(160),
+            importance = entry.importance.coerceIn(1, 5).toLong(),
+            isActive = if (entry.isActive) 1L else 0L,
+            hitCount = entry.hitCount.toLong(),
+            createdAtEpochMs = if (entry.createdAtEpochMs > 0L) entry.createdAtEpochMs else now,
+            updatedAtEpochMs = if (entry.updatedAtEpochMs > 0L) entry.updatedAtEpochMs else now
+        )
+    }
+
+    fun bumpAiMemoryHit(id: String) {
+        queries.bumpAiMemoryHit(currentEpochMillis(), id)
+    }
+
+    fun deactivateAiMemory(id: String) {
+        queries.deactivateAiMemory(currentEpochMillis(), id)
+    }
+
+    fun clearAllAiMemories() {
+        queries.clearAllAiMemories()
+    }
+
+    fun saveAiTaskRun(threadId: String, summary: AiTaskExecutionSummary, createdAtMs: Long = currentEpochMillis()) {
+        val now = currentEpochMillis()
+        queries.insertOrReplaceAiTaskRun(
+            id = summary.taskId,
+            threadId = threadId,
+            goal = summary.goal.take(240),
+            status = summary.status.name,
+            stepsJson = json.encodeToString(summary.steps),
+            createdAtEpochMs = createdAtMs,
+            updatedAtEpochMs = now
+        )
+    }
+
+    fun getRecentAiTaskRuns(limit: Int = 10): List<AiTaskExecutionSummary> {
+        return queries.selectRecentAiTaskRuns(limit.toLong()).executeAsList().map { row ->
+            val steps = try {
+                json.decodeFromString<List<AiTaskStepState>>(row.stepsJson)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val parsedStatus = try { AiTaskStatus.valueOf(row.status) } catch (_: Exception) { AiTaskStatus.PENDING }
+            AiTaskExecutionSummary(
+                taskId = row.id,
+                goal = row.goal,
+                status = parsedStatus,
+                steps = steps,
+                verifiedCount = steps.count { it.status == AiTaskStatus.COMPLETED },
+                failedCount = steps.count { it.status == AiTaskStatus.FAILED }
+            )
+        }
+    }
+
+    fun saveAiAuditLog(entry: AiAuditLogEntry) {
+        val now = if (entry.createdAtEpochMs > 0L) entry.createdAtEpochMs else currentEpochMillis()
+        queries.insertAiAuditLog(
+            id = entry.id.ifBlank { IdGenerator.nextId("aiaudit") },
+            threadId = entry.threadId,
+            actionName = entry.actionName,
+            riskLevel = entry.riskLevel.name,
+            outcome = entry.outcome,
+            detail = entry.detail.take(400),
+            createdAtEpochMs = now
+        )
+    }
+
+    fun getRecentAiAuditLogs(limit: Int = 25): List<AiAuditLogEntry> {
+        return queries.selectRecentAiAuditLogs(limit.toLong()).executeAsList().map { row ->
+            AiAuditLogEntry(
+                id = row.id,
+                threadId = row.threadId,
+                actionName = row.actionName,
+                riskLevel = try { AiActionRiskLevel.valueOf(row.riskLevel) } catch (_: Exception) { AiActionRiskLevel.SAFE_WRITE },
+                outcome = row.outcome,
+                detail = row.detail,
+                createdAtEpochMs = row.createdAtEpochMs
+            )
+        }
     }
 
     // ==========================================

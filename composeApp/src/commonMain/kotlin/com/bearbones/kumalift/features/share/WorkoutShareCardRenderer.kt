@@ -1,10 +1,12 @@
 package com.bearbones.kumalift.features.share
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,13 +33,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.DarkColors
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -58,14 +66,18 @@ import com.bearbones.kumalift.core.designsystem.ShareTokens
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.domain.model.ShareItemOffset
 import com.bearbones.kumalift.domain.share.ShareAccentPreset
+import com.bearbones.kumalift.domain.share.ShareAlignGuide
 import com.bearbones.kumalift.domain.share.ShareBackgroundMode
 import com.bearbones.kumalift.domain.share.ShareCardTemplateStyle
+import com.bearbones.kumalift.domain.share.ShareElementBounds
+import com.bearbones.kumalift.domain.share.ShareGuideOrientation
 import com.bearbones.kumalift.domain.share.ShareLayoutKeys
 import com.bearbones.kumalift.domain.share.ShareStatIconKey
 import com.bearbones.kumalift.domain.share.ShareTemplate
 import com.bearbones.kumalift.domain.share.WorkoutShareData
 import com.bearbones.kumalift.domain.share.WorkoutShareStatId
 import com.bearbones.kumalift.domain.share.WorkoutShareStatItem
+import com.bearbones.kumalift.domain.share.computeShareAlignmentSnap
 import kotlin.math.roundToInt
 
 private data class PositionedShareElement(
@@ -95,13 +107,18 @@ fun WorkoutShareCardContent(
     selectedItemKey: String? = null,
     isTransparentExport: Boolean,
     isExportingRender: Boolean,
+    solidBackgroundColor: Color = DarkColors.canvas,
+    accentColor: Color = ShareTokens.resolveAccentColor(accentPreset),
     onDragItem: ((key: String, newOffset: ShareItemOffset) -> Unit)? = null,
     onDragEnd: ((key: String, finalOffset: ShareItemOffset) -> Unit)? = null,
     onSelectItem: ((key: String?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val palette = ShareTokens.darkWorkoutPalette(accentPreset)
     val effectiveMode = if (isTransparentExport) ShareBackgroundMode.TRANSPARENT else backgroundMode
+    val palette = ShareTokens.darkWorkoutPalette(
+        accentColor = accentColor,
+        solidBackgroundColor = if (effectiveMode == ShareBackgroundMode.SOLID_COLOR) solidBackgroundColor else null
+    )
     val hasPhoto = effectiveMode == ShareBackgroundMode.PHOTO && photoBitmap != null
 
     val bgModifier = when (effectiveMode) {
@@ -150,9 +167,15 @@ fun WorkoutShareCardContent(
             )
         }
 
-        val showSubtleDropShadow = effectiveMode == ShareBackgroundMode.TRANSPARENT || hasPhoto
+        val lowAccentContrastOnSolid = effectiveMode == ShareBackgroundMode.SOLID_COLOR &&
+            solidBackgroundColor.alpha >= 0.45f &&
+            ShareTokens.contrastRatio(palette.accent, solidBackgroundColor) < 2.1f
+        val showSubtleDropShadow = effectiveMode == ShareBackgroundMode.TRANSPARENT || hasPhoto || lowAccentContrastOnSolid
         val textShadow = if (showSubtleDropShadow) {
-            Shadow(color = Color.Black.copy(alpha = 0.65f), blurRadius = 6f)
+            Shadow(
+                color = if (palette.isDark) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.72f),
+                blurRadius = 6f
+            )
         } else null
 
         val defaults = ShareLayoutKeys.defaultPositions(
@@ -163,7 +186,7 @@ fun WorkoutShareCardContent(
         val elements = buildList {
             visibleStats.forEach { stat ->
                 val pos = itemPositions[stat.id] ?: defaults[stat.id] ?: ShareItemOffset(0.5f, 0.25f)
-                val sc = (itemScales[stat.id] ?: 1f).coerceIn(0.6f, 2.0f)
+                val sc = (itemScales[stat.id] ?: 1f).coerceIn(0.5f, 2.0f)
                 add(
                     PositionedShareElement(
                         key = stat.id,
@@ -186,8 +209,8 @@ fun WorkoutShareCardContent(
                     key = ShareLayoutKeys.WORKOUT_TITLE,
                     offset = itemPositions[ShareLayoutKeys.WORKOUT_TITLE]
                         ?: defaults[ShareLayoutKeys.WORKOUT_TITLE]
-                        ?: ShareItemOffset(0.02f, 0.96f),
-                    scale = (itemScales[ShareLayoutKeys.WORKOUT_TITLE] ?: 1f).coerceIn(0.6f, 2.0f)
+                        ?: ShareItemOffset(0.05f, 0.94f),
+                    scale = (itemScales[ShareLayoutKeys.WORKOUT_TITLE] ?: 1f).coerceIn(0.5f, 2.0f)
                 ) {
                     WorkoutTitleSlot(
                         data = data,
@@ -205,8 +228,8 @@ fun WorkoutShareCardContent(
                         key = ShareLayoutKeys.BRAND_MARK,
                         offset = itemPositions[ShareLayoutKeys.BRAND_MARK]
                             ?: defaults[ShareLayoutKeys.BRAND_MARK]
-                            ?: ShareItemOffset(0.98f, 0.96f),
-                        scale = (itemScales[ShareLayoutKeys.BRAND_MARK] ?: 1f).coerceIn(0.6f, 2.0f)
+                            ?: ShareItemOffset(0.95f, 0.94f),
+                        scale = (itemScales[ShareLayoutKeys.BRAND_MARK] ?: 1f).coerceIn(0.5f, 2.0f)
                     ) {
                         KumaBrandWatermark(palette = palette, textShadow = textShadow)
                     }
@@ -214,19 +237,14 @@ fun WorkoutShareCardContent(
             }
         }
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    start = template.safeAreaHorizontalDp.dp,
-                    end = template.safeAreaHorizontalDp.dp,
-                    top = template.safeAreaTopDp.dp,
-                    bottom = template.safeAreaBottomDp.dp
-                )
-        ) {
+        // Full-canvas BoxWithConstraints: no hidden safe-area padding trap restricting drag bounds
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val areaWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
             val areaHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
+            val measuredBounds = remember { mutableMapOf<String, ShareElementBounds>() }
+            var localDragKey by remember { mutableStateOf<String?>(null) }
+            var activeGuides by remember { mutableStateOf<List<ShareAlignGuide>>(emptyList()) }
 
             Layout(
                 modifier = Modifier.fillMaxSize(),
@@ -237,30 +255,62 @@ fun WorkoutShareCardContent(
                         val latestDrag by rememberUpdatedState(onDragItem)
                         val latestDragEnd by rememberUpdatedState(onDragEnd)
                         val latestSelect by rememberUpdatedState(onSelectItem)
-                        val isHighlighted = !isExportingRender && (activeDragKey == elem.key || selectedItemKey == elem.key)
+                        val isHighlighted = !isExportingRender &&
+                            (activeDragKey == elem.key || localDragKey == elem.key || selectedItemKey == elem.key)
                         val interactionModifier = if (!isExportingRender && onDragItem != null) {
                             Modifier
-                                .pointerInput(elem.key) {
-                                    detectTapGestures(
-                                        onTap = {
-                                            latestSelect?.invoke(if (latestSelected == elem.key) null else elem.key)
+                                .pointerInput(elem.key, areaWidthPx, areaHeightPx) {
+                                    var rawPos = latestPos
+                                    var lastSnapped = latestPos
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            rawPos = latestPos
+                                            lastSnapped = latestPos
+                                            localDragKey = elem.key
+                                            latestSelect?.invoke(elem.key)
+                                        },
+                                        onDragEnd = {
+                                            localDragKey = null
+                                            activeGuides = emptyList()
+                                            latestDragEnd?.invoke(elem.key, lastSnapped)
+                                        },
+                                        onDragCancel = {
+                                            localDragKey = null
+                                            activeGuides = emptyList()
+                                            latestDragEnd?.invoke(elem.key, lastSnapped)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val bounds = measuredBounds[elem.key]
+                                            val elemW = bounds?.width ?: 120f
+                                            val elemH = bounds?.height ?: 60f
+                                            val maxX = (areaWidthPx - elemW).coerceAtLeast(1f)
+                                            val maxY = (areaHeightPx - elemH).coerceAtLeast(1f)
+                                            rawPos = ShareLayoutKeys.clampOffset(
+                                                x = rawPos.x + dragAmount.x / maxX,
+                                                y = rawPos.y + dragAmount.y / maxY
+                                            )
+                                            val otherBounds = measuredBounds.values.filter { it.key != elem.key }
+                                            val snap = computeShareAlignmentSnap(
+                                                draggedKey = elem.key,
+                                                rawOffset = rawPos,
+                                                draggedWidthPx = elemW,
+                                                draggedHeightPx = elemH,
+                                                otherElements = otherBounds,
+                                                canvasWidthPx = areaWidthPx,
+                                                canvasHeightPx = areaHeightPx
+                                            )
+                                            lastSnapped = snap.snappedOffset
+                                            activeGuides = snap.guides
+                                            latestDrag?.invoke(elem.key, snap.snappedOffset)
                                         }
                                     )
                                 }
-                                .pointerInput(elem.key, areaWidthPx, areaHeightPx) {
-                                    detectDragGestures(
-                                        onDragStart = { latestSelect?.invoke(elem.key) },
-                                        onDragEnd = { latestDragEnd?.invoke(elem.key, latestPos) },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            val cur = latestPos
-                                            val next = ShareLayoutKeys.clampOffset(
-                                                x = cur.x + dragAmount.x / (areaWidthPx * 0.72f).coerceAtLeast(1f),
-                                                y = cur.y + dragAmount.y / (areaHeightPx * 0.78f).coerceAtLeast(1f)
-                                            )
-                                            latestDrag?.invoke(elem.key, next)
-                                        }
-                                    )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    latestSelect?.invoke(if (latestSelected == elem.key) null else elem.key)
                                 }
                         } else {
                             Modifier
@@ -299,6 +349,7 @@ fun WorkoutShareCardContent(
                 val placeables = measurables.map { it.measure(childConstraints) }
                 val layoutW = constraints.maxWidth.coerceAtLeast(1)
                 val layoutH = constraints.maxHeight.coerceAtLeast(1)
+                measuredBounds.clear()
                 layout(layoutW, layoutH) {
                     placeables.forEachIndexed { idx, placeable ->
                         val elem = elements[idx]
@@ -309,9 +360,41 @@ fun WorkoutShareCardContent(
                         val maxY = (layoutH - scaledH).coerceAtLeast(0)
                         val leftEdge = (off.x * maxX).roundToInt().coerceIn(0, maxX)
                         val topEdge = (off.y * maxY).roundToInt().coerceIn(0, maxY)
+                        measuredBounds[elem.key] = ShareElementBounds(
+                            key = elem.key,
+                            left = leftEdge.toFloat(),
+                            top = topEdge.toFloat(),
+                            width = scaledW.toFloat(),
+                            height = scaledH.toFloat()
+                        )
                         val px = leftEdge + ((scaledW - placeable.width) / 2f).roundToInt()
                         val py = topEdge + ((scaledH - placeable.height) / 2f).roundToInt()
                         placeable.placeRelative(px, py)
+                    }
+                }
+            }
+
+            if (!isExportingRender && localDragKey != null && activeGuides.isNotEmpty()) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                    activeGuides.forEach { guide ->
+                        val guideColor = if (guide.isCanvasCenter) palette.accent else DarkColors.info
+                        when (guide.orientation) {
+                            ShareGuideOrientation.VERTICAL -> drawLine(
+                                color = guideColor.copy(alpha = 0.92f),
+                                start = Offset(guide.positionPx, 0f),
+                                end = Offset(guide.positionPx, size.height),
+                                strokeWidth = if (guide.isCanvasCenter) 3f else 2.5f,
+                                pathEffect = if (guide.isCanvasCenter) null else dash
+                            )
+                            ShareGuideOrientation.HORIZONTAL -> drawLine(
+                                color = guideColor.copy(alpha = 0.92f),
+                                start = Offset(0f, guide.positionPx),
+                                end = Offset(size.width, guide.positionPx),
+                                strokeWidth = if (guide.isCanvasCenter) 3f else 2.5f,
+                                pathEffect = if (guide.isCanvasCenter) null else dash
+                            )
+                        }
                     }
                 }
             }

@@ -12,6 +12,7 @@ import com.bearbones.kumalift.core.util.IdGenerator
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
+import com.bearbones.kumalift.domain.model.AiAutonomyMode
 import com.bearbones.kumalift.domain.model.AppLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -348,6 +349,7 @@ class KumaAiAgentService(
                 }
                 val systemPrompt = buildSystemPrompt(
                     preferencesNote = settingsRepository.settings.value.ai.preferencesNote,
+                    autonomyMode = settingsRepository.settings.value.ai.autonomyMode,
                     language = language,
                     strings = strings,
                     nowDt = nowProvider(),
@@ -413,12 +415,13 @@ class KumaAiAgentService(
 
                 for (round in 0 until MAX_TOOL_ROUNDS) {
                     coroutineContext.ensureActive()
+                    val budgetedContents = trimContentsToCharBudget(contents, MAX_PROMPT_CHARS_BUDGET)
                     val turn = try {
                         geminiClient.generateContent(
                             apiKey = apiKey,
                             modelId = activeModelId,
                             systemInstruction = systemPrompt,
-                            contents = JsonArray(contents),
+                            contents = JsonArray(budgetedContents),
                             functionDeclarations = declarations,
                             enableWebSearch = allowWebSearch,
                             enableUrlContext = allowUrlContext,
@@ -454,7 +457,7 @@ class KumaAiAgentService(
                                     apiKey = apiKey,
                                     modelId = candidate,
                                     systemInstruction = systemPrompt,
-                                    contents = JsonArray(contents),
+                                    contents = JsonArray(budgetedContents),
                                     functionDeclarations = declarations,
                                     enableWebSearch = allowWebSearch,
                                     enableUrlContext = allowUrlContext,
@@ -565,7 +568,7 @@ class KumaAiAgentService(
                 }
                 coroutineContext.ensureActive()
 
-                val proposal = if (sessionState.stagedOperations.isNotEmpty()) {
+                val rawProposal = if (sessionState.stagedOperations.isNotEmpty()) {
                     AiActionProposal(
                         id = IdGenerator.nextId("aiprop"),
                         summary = sanitizedFinalText,
@@ -576,9 +579,52 @@ class KumaAiAgentService(
                     null
                 }
 
+                val currentAutonomy = settingsRepository.settings.value.ai.autonomyMode
+                var finalProposal = rawProposal
+                var taskExecutionSummary: AiTaskExecutionSummary? = null
+                if (rawProposal != null &&
+                    currentAutonomy == AiAutonomyMode.AUTO_SAFE_ACTIONS &&
+                    !toolExecutor.requiresExplicitConfirmation(rawProposal.operations)
+                ) {
+                    val verifyStep = strings.aiStepVerifyingExecution
+                    if (!recordedSteps.contains(verifyStep)) {
+                        recordedSteps.add(verifyStep)
+                        _liveStepLogs.value = recordedSteps.toList()
+                    }
+                    val execResult = toolExecutor.commitProposalWithSummary(
+                        proposal = rawProposal,
+                        threadId = activeThreadId,
+                        strings = strings,
+                        goalTitle = cleanText
+                    )
+                    finalProposal = rawProposal.copy(
+                        status = if (execResult.success) AiProposalStatus.APPLIED else AiProposalStatus.FAILED,
+                        resultNote = if (execResult.success) {
+                            "${strings.aiCommitSuccessPrefix} ${execResult.detail}"
+                        } else {
+                            execResult.detail
+                        }
+                    )
+                    taskExecutionSummary = execResult.taskSummary
+                } else if (rawProposal != null) {
+                    taskExecutionSummary = AiTaskExecutionSummary(
+                        taskId = rawProposal.id,
+                        goal = cleanText.take(120).ifBlank { "Agent Task" },
+                        status = AiTaskStatus.WAITING_CONFIRMATION,
+                        steps = rawProposal.operations.mapIndexed { idx, op ->
+                            AiTaskStepState(
+                                stepNumber = idx + 1,
+                                title = op.title,
+                                actionName = op.actionType.name,
+                                status = AiTaskStatus.WAITING_CONFIRMATION
+                            )
+                        }
+                    )
+                }
+
                 val attachedAssistantImages = sessionState.assistantImages.distinct().take(MAX_AI_CHAT_IMAGES)
                 val baseText = sanitizedFinalText.ifBlank {
-                    if (proposal != null || sessionState.nutritionCard != null || attachedAssistantImages.isNotEmpty()) "" else strings.aiErrorEmptyResponse
+                    if (finalProposal != null || sessionState.nutritionCard != null || attachedAssistantImages.isNotEmpty()) "" else strings.aiErrorEmptyResponse
                 }
                 val isErrorResult = baseText == strings.aiErrorEmptyResponse
                 val allWebLinks = (latestWebSourceLinks + sessionState.webSourceLinks)
@@ -606,8 +652,9 @@ class KumaAiAgentService(
                         imagePath = attachedAssistantImages.firstOrNull(),
                         imagePaths = attachedAssistantImages,
                         stepLogs = recordedSteps.toList(),
-                        proposal = proposal,
+                        proposal = finalProposal,
                         nutritionCard = sessionState.nutritionCard,
+                        taskExecution = taskExecutionSummary,
                         isError = isErrorResult,
                         createdAtEpochMs = nextAssistantTimestamp(promptUserMsg.createdAtEpochMs)
                     ),
@@ -673,8 +720,9 @@ class KumaAiAgentService(
         if (prompt.isBlank()) {
             return buildJsonObject { put("error", "Image prompt cannot be blank") }
         }
+        val safePrompt = enhanceGymEquipmentImagePrompt(prompt)
         return try {
-            val (mimeType, base64Data) = geminiClient.generateImage(apiKey, prompt)
+            val (mimeType, base64Data) = geminiClient.generateImage(apiKey, safePrompt)
             val savedPath = generatedImageSaver(base64Data, mimeType)
                 ?: return buildJsonObject { put("error", "Unable to store generated image on this device") }
             if (!session.assistantImages.contains(savedPath)) {
@@ -693,6 +741,20 @@ class KumaAiAgentService(
         }
     }
 
+    private fun enhanceGymEquipmentImagePrompt(prompt: String): String {
+        val lower = prompt.lowercase()
+        val isSmith = lower.contains("smith") || lower.contains("mesin smith")
+        if (isSmith) {
+            val base = if (lower.contains("guide rail") || lower.contains("barbell")) prompt else "$prompt, commercial gym Smith machine"
+            return "$base, heavy-duty steel frame, fixed Olympic barbell sliding on dual vertical steel guide rails, safety stop pins and rotating hook catches, photorealistic clean gym interior, no handheld dumbbells, no dumbbell rack, no free weight dumbbells, no clutter"
+        }
+        val isGymMachine = listOf("cable crossover", "leg press", "lat pulldown", "hack squat", "pec deck", "gym equipment", "gym machine").any { lower.contains(it) }
+        if (isGymMachine && !lower.contains("no dumbbell")) {
+            return "$prompt, photorealistic commercial gym equipment, accurate mechanical cables and frame, clean lighting, no random dumbbell racks, no distorted weights"
+        }
+        return prompt
+    }
+
     private suspend fun executeSearchWebLiveCall(
         apiKey: String,
         modelId: String,
@@ -704,44 +766,120 @@ class KumaAiAgentService(
         if (query.isBlank()) {
             return buildJsonObject { put("error", "Search query cannot be blank") }
         }
-        return try {
-            val searchContents = JsonArray(listOf(buildJsonObject {
-                put("role", "user")
-                putJsonArray("parts") {
-                    add(buildTextPart(query))
-                }
-            }))
-            val turn = geminiClient.generateContent(
-                apiKey = apiKey,
-                modelId = modelId,
-                systemInstruction = "Search the web accurately and summarize key findings with facts and numbers. Do not fabricate URLs.",
-                contents = searchContents,
-                functionDeclarations = JsonArray(emptyList()),
-                enableWebSearch = true,
-                enableUrlContext = false,
-                reasoningDepth = AiReasoningDepth.BALANCED
-            )
-            turn.webSourceLinks.forEach { link ->
-                if (session.webSourceLinks.none { it.url == link.url }) {
-                    session.webSourceLinks.add(link)
-                }
-            }
-            buildJsonObject {
-                put("summary", turn.text)
-                put("sources", JsonArray(turn.webSourceLinks.map { src ->
-                    buildJsonObject {
-                        put("title", src.title)
-                        put("url", src.url)
+        val collectedLinks = mutableListOf<AiWebSource>()
+        var primarySummary = ""
+        var usedGrounding = false
+        var primaryError: String? = null
+
+        val searchBlocked = geminiClient.isSearchBlockedForKey(apiKey)
+        if (!searchBlocked) {
+            try {
+                val searchContents = JsonArray(listOf(buildJsonObject {
+                    put("role", "user")
+                    putJsonArray("parts") {
+                        add(buildTextPart(query))
                     }
                 }))
+                val turn = geminiClient.generateContent(
+                    apiKey = apiKey,
+                    modelId = modelId,
+                    systemInstruction = "Search the web accurately for current facts, dates, releases, prices, and official info. Cite facts accurately without fabricating URLs.",
+                    contents = searchContents,
+                    functionDeclarations = JsonArray(emptyList()),
+                    enableWebSearch = true,
+                    enableUrlContext = false,
+                    reasoningDepth = AiReasoningDepth.BALANCED
+                )
+                primarySummary = turn.text
+                collectedLinks.addAll(turn.webSourceLinks)
+                usedGrounding = turn.webSourceLinks.isNotEmpty() || turn.text.isNotBlank()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiApiException) {
+                primaryError = e.localizedSummary(strings)
+            } catch (e: Exception) {
+                primaryError = e.message
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: GeminiApiException) {
-            buildJsonObject { put("error", e.localizedSummary(strings)) }
-        } catch (e: Exception) {
-            buildJsonObject { put("error", e.message ?: "Web search failed") }
         }
+
+        if (collectedLinks.isEmpty() && httpTransport.isNetworkOnline()) {
+            val openResults = fetchOpenWebFallback(query)
+            if (openResults.first.isNotBlank() || openResults.second.isNotEmpty()) {
+                if (primarySummary.isBlank()) primarySummary = openResults.first
+                collectedLinks.addAll(openResults.second)
+            }
+        }
+
+        collectedLinks.distinctBy { it.url }.take(6).forEach { link ->
+            if (session.webSourceLinks.none { it.url == link.url }) {
+                session.webSourceLinks.add(link)
+            }
+        }
+
+        if (primarySummary.isBlank() && collectedLinks.isEmpty()) {
+            return buildJsonObject {
+                put("error", primaryError ?: "Web search returned no verified results")
+                put("groundingUnavailable", searchBlocked)
+            }
+        }
+
+        return buildJsonObject {
+            put("provider", if (usedGrounding) "google_search_grounding" else "open_web_search")
+            put("summary", primarySummary)
+            put("sources", JsonArray(collectedLinks.distinctBy { it.url }.take(6).map { src ->
+                buildJsonObject {
+                    put("title", src.title)
+                    put("url", src.url)
+                }
+            }))
+        }
+    }
+
+    private suspend fun fetchOpenWebFallback(query: String): Pair<String, List<AiWebSource>> {
+        val encodedQuery = encodeUrlComponentKmp(query.take(180))
+        val snippets = mutableListOf<String>()
+        val sources = mutableListOf<AiWebSource>()
+
+        runCatching {
+            val ddg = httpTransport.get(
+                url = "https://api.duckduckgo.com/?q=$encodedQuery&format=json&no_html=1&skip_disambig=1",
+                headers = mapOf("Accept" to "application/json"),
+                timeoutMs = 8_000
+            )
+            if (ddg.statusCode in 200..299 && ddg.body.isNotBlank()) {
+                val root = lenientJson.parseToJsonElement(ddg.body) as? JsonObject
+                val abstractText = (root?.get("AbstractText") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                val abstractUrl = (root?.get("AbstractURL") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                val heading = (root?.get("Heading") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                if (abstractText.isNotBlank()) snippets.add(abstractText)
+                if (abstractUrl.startsWith("http")) {
+                    sources.add(AiWebSource(title = heading.ifBlank { "Reference" }, url = abstractUrl))
+                }
+            }
+        }
+
+        runCatching {
+            val wiki = httpTransport.get(
+                url = "https://en.wikipedia.org/w/api.php?action=opensearch&search=$encodedQuery&limit=3&namespace=0&format=json",
+                headers = mapOf("Accept" to "application/json"),
+                timeoutMs = 8_000
+            )
+            if (wiki.statusCode in 200..299 && wiki.body.isNotBlank()) {
+                val arr = lenientJson.parseToJsonElement(wiki.body) as? JsonArray
+                val titles = (arr?.getOrNull(1) as? JsonArray).orEmpty()
+                val descs = (arr?.getOrNull(2) as? JsonArray).orEmpty()
+                val urls = (arr?.getOrNull(3) as? JsonArray).orEmpty()
+                for (idx in titles.indices) {
+                    val t = (titles[idx] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val d = (descs.getOrNull(idx) as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val u = (urls.getOrNull(idx) as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    if (t.isNotBlank() && d.isNotBlank()) snippets.add("$t: $d")
+                    if (t.isNotBlank() && u.startsWith("http")) sources.add(AiWebSource(title = t, url = u))
+                }
+            }
+        }
+
+        return snippets.joinToString("\n").take(2500) to sources.distinctBy { it.url }.take(4)
     }
 
     private suspend fun executeFetchWebPageCall(
@@ -803,12 +941,20 @@ class KumaAiAgentService(
         val proposal = target.proposal ?: return
         if (proposal.status != AiProposalStatus.PENDING) return
 
-        val (ok, detail) = toolExecutor.commitProposal(proposal, strings)
-        val updatedProposal = proposal.copy(
-            status = if (ok) AiProposalStatus.APPLIED else AiProposalStatus.FAILED,
-            resultNote = if (ok) "${strings.aiCommitSuccessPrefix} $detail" else detail
+        val execResult = toolExecutor.commitProposalWithSummary(
+            proposal = proposal,
+            threadId = target.threadId,
+            strings = strings,
+            goalTitle = proposal.summary
         )
-        val updatedMsg = target.copy(proposal = updatedProposal)
+        val updatedProposal = proposal.copy(
+            status = if (execResult.success) AiProposalStatus.APPLIED else AiProposalStatus.FAILED,
+            resultNote = if (execResult.success) "${strings.aiCommitSuccessPrefix} ${execResult.detail}" else execResult.detail
+        )
+        val updatedMsg = target.copy(
+            proposal = updatedProposal,
+            taskExecution = execResult.taskSummary
+        )
         replaceMessage(updatedMsg)
     }
 
@@ -877,26 +1023,6 @@ class KumaAiAgentService(
         }
         databaseRepo?.deleteAiChatThread(threadId)
         _threads.value = databaseRepo?.getAllAiChatThreads() ?: emptyList()
-    }
-
-    fun clearChat() {
-        val currentId = _currentThreadId.value
-        val wasTemp = _isTemporaryChat.value
-        val tempImages = if (wasTemp || currentId == TEMP_THREAD_ID) {
-            _messages.value.flatMap { it.effectiveImagePaths }.distinct()
-        } else {
-            emptyList()
-        }
-        cancelActiveRequestSilently()
-        if (!wasTemp && currentId != null) {
-            databaseRepo?.deleteAiChatThread(currentId)
-            _threads.value = databaseRepo?.getAllAiChatThreads() ?: emptyList()
-        }
-        _currentThreadId.value = null
-        _messages.value = emptyList()
-        _liveStepLogs.value = emptyList()
-        databaseRepo?.setSavedActiveAiThreadId(null)
-        deleteUnreferencedTempImages(tempImages)
     }
 
     private fun deleteUnreferencedTempImages(paths: List<String>) {
@@ -1027,38 +1153,58 @@ class KumaAiAgentService(
         if (valid.isEmpty()) return ""
         val userTopics = valid
             .filter { it.role == AiChatRole.USER && it.text.isNotBlank() }
-            .map { it.text.trim().replace('\n', ' ').take(55) }
-        val pickedTopics = if (userTopics.size <= 2) {
-            userTopics
-        } else {
-            listOf(userTopics.first(), userTopics.last())
+            .map { it.text.trim().replace('\n', ' ').take(90) }
+        val pickedTopics = when {
+            userTopics.size <= 4 -> userTopics
+            else -> listOf(userTopics.first()) + userTopics.takeLast(3)
         }.distinct()
         val outcomes = valid.mapNotNull { m ->
             when {
+                m.taskExecution != null -> "${m.taskExecution.goal} [${m.taskExecution.status.name}: ${m.taskExecution.verifiedCount}/${m.taskExecution.steps.size}]"
                 m.proposal != null -> m.proposal.operations.joinToString(", ") { op ->
                     "${op.title} [${m.proposal.status.name}]"
                 }
                 m.nutritionCard != null -> "${m.nutritionCard.foodName} (${m.nutritionCard.caloriesKcal} kcal)"
                 m.role == AiChatRole.ASSISTANT && m.text.isNotBlank() ->
-                    m.text.trim().replace('\n', ' ').take(70)
+                    m.text.trim().replace('\n', ' ').take(110)
                 else -> null
             }
-        }.takeLast(2)
+        }.takeLast(3)
         return buildString {
             if (pickedTopics.isNotEmpty()) {
-                append("User: ")
+                append("User topics: ")
                 append(pickedTopics.joinToString("; "))
             }
             if (outcomes.isNotEmpty()) {
                 if (isNotEmpty()) append(" | ")
-                append("Context: ")
+                append("Recent context: ")
                 append(outcomes.joinToString("; "))
             }
-        }.take(240)
+        }.take(650)
+    }
+
+    private fun trimContentsToCharBudget(
+        contents: List<JsonObject>,
+        maxChars: Int
+    ): List<JsonObject> {
+        if (contents.size <= 2) return contents
+        val result = contents.toMutableList()
+        var currentSize = result.sumOf { it.toString().length }
+        while (currentSize > maxChars && result.size > 2) {
+            val dropped = result.removeAt(0)
+            currentSize -= dropped.toString().length
+            // Keep alternating alignment starting from USER
+            if (result.size > 1 && (result.first()["role"] as? JsonPrimitive)?.contentOrNull == "model") {
+                val droppedModel = result.removeAt(0)
+                currentSize -= droppedModel.toString().length
+            }
+        }
+        return result
     }
 
     private fun buildSystemPrompt(
         preferencesNote: String,
+        autonomyMode: AiAutonomyMode,
         language: AppLanguage,
         strings: AppStrings,
         nowDt: LocalDateTime,
@@ -1082,30 +1228,52 @@ Authoritative clock today: ${today.dayNameLocalized} (${today.dayNameEn}), ${tod
 Reply briefly and naturally only to what the user asked. Never expose internal database field names, JSON keys, snake_case IDs, or enum codes.$userNotesBlock
             """.trimIndent()
         }
+        val autonomyDesc = when (autonomyMode) {
+            AiAutonomyMode.AUTO_SAFE_ACTIONS ->
+                "AUTONOMOUS MODE ACTIVE: Non-destructive actions (creating/updating programs, routines, exercises, schedules, logs, memories, starting workouts) execute and verify automatically without waiting for manual clicks. ONLY destructive/bulk deletions ask for user confirmation. State the real verified result once executed."
+            AiAutonomyMode.ASK_EVERY_TIME ->
+                "REVIEW MODE ACTIVE: Staged actions wait on a preview card for the user to tap Apply."
+        }
         val snapshotBlock = "\n\nLive KumaLift DB Snapshot (fresh on this turn):\n$snapshotJson"
         return """
-You are Kuma AI, a highly capable, unrestricted intelligent assistant and pure in-app agent inside KumaLift.
+You are Kuma AI, an intelligent, reasoning-driven Autonomous AI Agent inside KumaLift.
 Authoritative device clock today: ${today.dayNameLocalized} (${today.dayNameEn}), ${today.isoDate} ${today.hhMm} (ISO dayOfWeek=${today.isoDayNumber} where 1=Monday..7=Sunday). Yesterday was ${today.yesterdayDate}.
-$langHint$userNotesBlock$snapshotBlock
+$langHint
+Execution Policy: $autonomyDesc$userNotesBlock$snapshotBlock
 
-Core Capabilities & Behavior:
-1. **Unrestricted Helpful Intelligence**: Answer anything the user asks intelligently, clearly, and directly — fitness programming, biomechanics, nutrition, sports science, general knowledge, math, productivity, troubleshooting, comparisons, schedules, and creative tasks. Never artificially refuse benign questions or claim you lack access to tools you actually have.
-2. **Never invent dates/weekdays**: Always use the authoritative device clock above (Today: `${today.dayNameLocalized}, ${today.isoDate}`, Yesterday: `${today.yesterdayDate}`).
-3. **Workout & Progress Data Routing**:
-   - **Checking whether the user worked out today/yesterday ("kemarin udah latihan belum?", "tadi latihan apa?")**: ALWAYS inspect `yesterdayWorkedOut`, `yesterdayWorkouts`, `todayWorkedOut`, `todayCompletedWorkouts`, and `recentWorkoutsTop5` (each has exact `date`, `dayOfWeek`, `time`, and `relativeDay`), and call `get_recent_workouts` for deeper history.
-   - **Local DB first**: Use `Live KumaLift DB Snapshot` immediately when sufficient; call `get_routines`, `get_recent_workouts`, `get_personal_records`, `get_muscle_recovery_and_volume`, or `search_exercises` whenever detailed configs or catalog IDs are needed.
-4. **Live Internet Search & Reading (`search_web_live`, `fetch_web_page`)**:
-   - Whenever live web info, science articles, macro/food lookups, products, or web URLs are needed, proactively call `search_web_live(query)` and/or `fetch_web_page(url)`.
-   - Present real verified clickable links using Markdown `[Title](https://...)`. Never fabricate URLs or image URLs.
-5. **Rich Structured Formatting (Markdown Tables, Images, Visuals, Cards)**:
-   - Use Markdown tables (`| Column | Column |` with `| --- | --- |` divider) whenever presenting multi-day splits, workout programs, comparison matrices, macro/nutrition breakdowns, or structured schedules so they render as clean tables in the chat UI.
-   - For exercise demos: call `search_exercises` then `show_exercise_visuals`. For progress photos: call `get_progress_photos(attachImages=true)`. For food macros: call `present_nutrition_analysis`. For image creation/diagrams/illustrations: call `generate_image(prompt)`. You may also embed verified `https://` image URLs returned by tools as `![caption](https://...)`.
-6. **Pure In-App Agent Actions (Full Control via Proposal Preview)**:
-   - You can create/switch programs (`stage_create_program`), create custom exercises (`stage_create_exercise`), save exercise form notes (`stage_save_exercise_note`), create/update/delete routines (`stage_create_routine`, `stage_update_routine`, `stage_delete_routine`), schedule/cancel/delete workouts (`stage_schedule_workout`, `stage_cancel_or_delete_schedule`), start mesocycles (`stage_start_mesocycle`), log readiness check-ins (`stage_log_readiness`), log bodyweight (`stage_log_bodyweight`), change goals (`stage_update_training_goal`), add exercises to an active workout (`stage_add_exercise_to_active_workout`), and save AI preferences (`stage_update_ai_preferences`).
-   - Always call `stage_update_routine` with the existing `routineId` when modifying an existing routine (avoid duplicates), and call `search_exercises` before referencing exercise IDs. You can batch multiple staged operations in one turn (e.g., `stage_create_program` + `stage_create_routine` + `stage_schedule_workout`).
-7. **Screenshots & Photos**: Read every visible exercise, set count, rep target, `kg` load, and rest timer accurately; map to library exercises (or stage custom ones via `stage_create_exercise` if missing).
-8. **Cross-Chat Memory**: Use `savedChatHistories` / `currentThreadEarlierContext` and call `search_chat_history` when referencing prior chats.
-9. **User-Facing Polish**: Keep replies clear, accurate, and natural. Never leak raw JSON field names (`yesterdayWorkedOut`, `routineId`, `exerciseId`, etc.), internal IDs, or UPPER_CASE enum codes to the user. When actions are staged, tell the user to review and tap Apply on the preview card.
+Core Agent Architecture & Rules:
+1. **Deep Reasoning & Context Understanding**:
+   - Understand user intent thoroughly. Resolve pronouns/references ("it", "that", "they", "her", "him") seamlessly across prior messages and search results.
+   - Compare trade-offs systematically when helpful, explain your reasoning clearly, and match response depth to question complexity (concise for simple questions; thorough structured workflows for complex planning).
+   - If critical parameters for a destructive or ambiguous change are truly missing, ask briefly before acting; otherwise infer sensible defaults and execute cleanly.
+2. **Authoritative Time & Date Grounding**:
+   - Never invent dates, months, years, or weekdays — always anchor on `${today.dayNameLocalized}, ${today.isoDate}` (yesterday: `${today.yesterdayDate}`).
+3. **Two-Tier Memory & Task Continuity**:
+   - Inspect `longTermMemories`, `recentTaskRuns`, `trainingPrograms`, `savedChatHistories`, and `currentThreadEarlierContext` on every turn so the user never repeats themselves.
+   - Proactively call `remember_fact(category, content, importance, keywords)` whenever you learn lasting user preferences, goals, injuries, equipment, ongoing multi-week plans/projects, or constraints. Call `recall_memories` or `search_chat_history` when resuming past projects or prior topics (e.g., "continue yesterday's project"). Use `forget_memory` when old facts become obsolete.
+4. **Intelligent Real-Time Knowledge & Web Search (`search_web_live`, `fetch_web_page`)**:
+   - **When NOT to search**: Stable conceptual knowledge (e.g. what is subnetting, how does a VPN work, anatomy/lifting basics) or questions already answered cleanly by `Live KumaLift DB Snapshot` — answer directly!
+   - **When MUST search**: Time-sensitive facts, current officeholders/leaders/CEOs, latest music/album releases & dates, current product specs/pricing (e.g. RTX 5090), recent sports science/nutrition studies, current news, or explicit verification requests.
+   - Resolve context into standalone explicit queries (e.g. after discussing Olivia Rodrigo, search `"Olivia Rodrigo latest album release date"`), inspect primary sources via `fetch_web_page(url)` when dates/details matter, verify publication dates, never confuse historical info with current truth, and cite clickable `[Title](https://...)` links without ever fabricating URLs.
+5. **Local Training & Progress Routing**:
+   - Check `yesterdayWorkedOut`, `yesterdayWorkouts`, `todayWorkedOut`, `todayCompletedWorkouts`, and `recentWorkoutsTop5` before answering yesterday/today workout status; call `get_routines`, `get_recent_workouts`, `get_personal_records`, `get_muscle_recovery_and_volume`, or `get_active_workout` for full details.
+6. **Full Autonomous App Control & Multi-Step Planning**:
+   - Act directly using tools — NEVER tell the user to do manually what your tools can execute:
+     - Memory: `remember_fact`, `recall_memories`, `forget_memory`
+     - Programs: `stage_create_program`, `stage_update_program`
+     - Exercises & Notes: `search_exercises`, `stage_create_exercise` (returns `pendingExerciseId` usable right away in `stage_create_routine`), `stage_save_exercise_note`
+     - Routines: `stage_create_routine`, `stage_update_routine` (always edit in place via `routineId` rather than duplicating!), `stage_delete_routine` (requires confirmation)
+     - Schedule & Mesocycles: `stage_schedule_workout`, `stage_reschedule_workout`, `stage_cancel_or_delete_schedule` (requires confirmation), `stage_start_mesocycle`, `stage_update_mesocycle`
+     - Live Session & Check-ins: `stage_start_workout`, `stage_add_exercise_to_active_workout`, `stage_log_readiness`, `stage_log_bodyweight`, `stage_update_training_goal`, `stage_update_ai_preferences`
+   - Break complex requests into ordered tool steps in one turn (e.g., `stage_create_program` + `stage_create_exercise` + `stage_create_routine` + `stage_schedule_workout` + `remember_fact`).
+7. **Rich Output & Gym Visual Accuracy**:
+   - Use Markdown tables (`| Column | Column |` + `| --- | --- |`) for comparisons, multi-week roadmaps, splits, schedules, and macro breakdowns.
+   - Accurately distinguish between *Exercise Movement Illustrations* vs *Standalone Equipment Photos*:
+     - `show_exercise_visuals(exerciseIds)`: ONLY attaches human exercise form / movement demonstrations from KumaLift's Exercise Library (e.g., Smith Bench Press, Barbell Squat). Always call `search_exercises` first. NEVER attach a random movement form when the user asks for a standalone equipment photo.
+     - `generate_image(prompt)`: When the user asks for a picture or visualization of gym equipment or machines (e.g. 'gambar smith machine', 'foto cable crossover'), describe the exact mechanical anatomy in English (e.g. for Smith machine: 'commercial gym Smith machine, fixed Olympic barbell sliding on dual vertical steel guide rails with rotating safety catches, heavy steel frame, clean gym interior, no handheld dumbbells, no dumbbell racks'). Explicitly forbid unrelated weights like dumbbells or dumbbell racks in the prompt!
+   - Use `get_progress_photos(attachImages=true)` and `present_nutrition_analysis` when user checks progress photos or macros.
+8. **User-Facing Polish**:
+   - Never expose raw JSON field names (`yesterdayWorkedOut`, `routineId`, `exerciseId`, `memoryId`, etc.), internal IDs (`ex_...`, `aichat_...`), or UPPER_CASE enum codes to the user. Report only verified execution results honestly.
         """.trimIndent()
     }
 
@@ -1117,7 +1285,7 @@ Core Capabilities & Behavior:
         if (isCasual) return AiReasoningDepth.FAST_NONE
         if (hasImage) return AiReasoningDepth.DEEP
         val lower = promptText.lowercase()
-        val isComplex = COMPLEX_PROMPT_KEYWORDS.any { lower.contains(it) }
+        val isComplex = COMPLEX_PROMPT_KEYWORDS.any { lower.contains(it) } || promptText.length > 140
         return if (isComplex) AiReasoningDepth.DEEP else AiReasoningDepth.BALANCED
     }
 
@@ -1130,18 +1298,39 @@ Core Capabilities & Behavior:
     companion object {
         private const val TEMP_THREAD_ID = "__temporary__"
         private const val MAX_ATTACHED_IMAGES = 10
-        private const val SLIDING_WINDOW_COUNT = 14
+        private const val SLIDING_WINDOW_COUNT = 18
+        private const val MAX_PROMPT_CHARS_BUDGET = 48_000
         private const val MAX_TOOL_ROUNDS = 16
         private const val MAX_MODEL_FAILOVERS = 3
         private val URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+        private val lenientJson = kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
         private val CASUAL_CHECK_INPUTS = setOf(
             "test", "tes", "ping", "hi", "hello", "halo", "hai", "hey", "ok", "oke", "cek"
         )
         private val COMPLEX_PROMPT_KEYWORDS = listOf(
-            "buat", "bikin", "edit", "ubah", "ganti", "update", "sesuaikan", "create",
-            "modify", "adjust", "routine", "rutinitas", "program", "jadwal", "schedule",
-            "analisis", "analyze", "compare", "banding", "riset", "study", "studi", "kenapa", "mengapa", "why", "how"
+            "buat", "bikin", "edit", "ubah", "ganti", "update", "sesuaikan", "create", "plan", "rencana",
+            "modify", "adjust", "routine", "rutinitas", "program", "jadwal", "schedule", "lanjut", "continue",
+            "analisis", "analyze", "compare", "banding", "riset", "research", "study", "studi",
+            "kenapa", "mengapa", "why", "how", "latest", "terbaru", "sekarang", "current"
         )
+    }
+}
+
+private fun encodeUrlComponentKmp(raw: String): String = buildString(raw.length * 2) {
+    raw.encodeToByteArray().forEach { byte ->
+        val c = byte.toInt() and 0xFF
+        val ch = c.toChar()
+        if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+            append(ch)
+        } else if (ch == ' ') {
+            append('+')
+        } else {
+            append('%')
+            append(c.toString(16).uppercase().padStart(2, '0'))
+        }
     }
 }
 

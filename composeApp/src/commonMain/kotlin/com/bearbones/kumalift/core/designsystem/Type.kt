@@ -255,8 +255,3 @@ fun createKumaCustomTypography(
 val LocalKumaCustomTypography = staticCompositionLocalOf {
     createKumaCustomTypography(FontFamily.Default, FontFamily.Default)
 }
-
-val KumaTypography: Typography = createKumaTypography(
-    barlowCondensed = FontFamily.Default,
-    barlow = FontFamily.Default
-)

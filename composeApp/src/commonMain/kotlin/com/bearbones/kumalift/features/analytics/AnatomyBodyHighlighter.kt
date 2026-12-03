@@ -95,7 +95,6 @@ fun AnatomyBodyHighlighter(
     val totalWeeklySets = statsMap.values.sumOf { it.weeklySets }
     val optimalCount = statsMap.values.count { it.status == MuscleVolumeStatus.OPTIMAL }
     val maintenanceCount = statsMap.values.count { it.status == MuscleVolumeStatus.MAINTENANCE }
-    val underCount = statsMap.values.count { it.status == MuscleVolumeStatus.RECOVERING }
 
     Column(
         modifier = modifier.fillMaxWidth(),

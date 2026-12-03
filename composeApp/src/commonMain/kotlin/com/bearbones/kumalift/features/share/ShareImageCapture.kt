@@ -103,11 +103,13 @@ fun SharePreviewStage(
         contentAlignment = Alignment.TopCenter
     ) {
         val availableWidthPx = constraints.maxWidth.coerceAtLeast(1)
-        val maxHeightPx = if (maxPreviewHeightDp != null) {
+        val boundedHeightPx = if (constraints.hasBoundedHeight) constraints.maxHeight.coerceAtLeast(1) else Int.MAX_VALUE
+        val requestedHeightPx = if (maxPreviewHeightDp != null) {
             with(hostDensity) { maxPreviewHeightDp.dp.roundToPx() }
         } else {
             Int.MAX_VALUE
         }
+        val maxHeightPx = minOf(boundedHeightPx, requestedHeightPx).coerceAtLeast(1)
 
         val fixedHeightPx = if (aspectRatio == ShareAspectRatio.TALL_LIST) null else aspectRatio.heightPx
 

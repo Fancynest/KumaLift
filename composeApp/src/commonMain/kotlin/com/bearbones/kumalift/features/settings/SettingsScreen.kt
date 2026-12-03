@@ -33,7 +33,6 @@ import com.bearbones.kumalift.core.data.rememberAudioPickerLauncher
 import com.bearbones.kumalift.core.data.rememberDataExportBytesLauncher
 import com.bearbones.kumalift.core.data.rememberDataExportLauncher
 import com.bearbones.kumalift.core.data.rememberDataImportBytesLauncher
-import com.bearbones.kumalift.core.data.rememberDataImportLauncher
 import com.bearbones.kumalift.core.data.rememberFolderPickerLauncher
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.currentEpochMillis
@@ -126,6 +125,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.ai.AiSecretStore
@@ -300,7 +300,10 @@ fun SettingsScreen(
                         secretStore = secretStore,
                         geminiClient = geminiClient,
                         onNavigateBack = popDestination,
-                        onOpenAiChat = onOpenAiChat
+                        onOpenAiChat = onOpenAiChat,
+                        onClearMemories = databaseRepo?.let { repo ->
+                            { repo.clearAllAiMemories() }
+                        }
                     )
                 }
                 SettingsDestination.ABOUT -> {
@@ -313,16 +316,12 @@ fun SettingsScreen(
     }
 }
 
-/**
- * Main Settings Menu matching settings.jpg (respecting red 'X' deletions)
- */
 @Composable
 private fun SettingsMainMenu(
     settingsRepository: SettingsRepository,
     onNavigateBack: () -> Unit,
     onNavigateTo: (SettingsDestination) -> Unit
 ) {
-    val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
@@ -332,42 +331,12 @@ private fun SettingsMainMenu(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.settingsTitle,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.settingsTitle,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack,
+                titleStyle = MaterialTheme.typography.titleLarge
+            )
 
             LazyColumn(
                 modifier = Modifier
@@ -545,7 +514,25 @@ private fun SettingsNavigationRow(
 }
 
 @Composable
-private fun SettingsDivider() {
+private fun SettingsTopBar(
+    title: String,
+    backContentDescription: String,
+    onNavigateBack: () -> Unit,
+    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleMedium
+) {
+    KumaPageTopBar(
+        title = title,
+        backContentDescription = backContentDescription,
+        onNavigateBack = {
+            SoundManager.stopSound()
+            onNavigateBack()
+        },
+        titleStyle = titleStyle
+    )
+}
+
+@Composable
+internal fun SettingsDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -554,9 +541,6 @@ private fun SettingsDivider() {
     )
 }
 
-/**
- * Edit Profile Page matching profile.jpg
- */
 @Composable
 private fun ProfileSettingsPage(
     settingsRepository: SettingsRepository,
@@ -1023,42 +1007,11 @@ private fun ChangeUsernamePage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.accountSettingsRow,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.accountSettingsRow,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
 
             Column(
                 modifier = Modifier
@@ -1204,42 +1157,12 @@ private fun NotificationSettingsPage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.notificationsSettingsRow,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.notificationsSettingsRow,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack,
+                titleStyle = MaterialTheme.typography.titleLarge
+            )
 
             LazyColumn(
                 modifier = Modifier
@@ -2302,9 +2225,6 @@ private fun NotificationSettingsPage(
     }
 }
 
-/**
- * Workout Settings Page matching workoutsettings.jpg (omitting 'Wearable Sensor' per red X)
- */
 @Composable
 private fun WorkoutSettingsPage(
     settingsRepository: SettingsRepository,
@@ -2321,42 +2241,11 @@ private fun WorkoutSettingsPage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.workoutsSettingsRow,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.workoutsSettingsRow,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
 
             LazyColumn(
                 modifier = Modifier
@@ -2785,9 +2674,6 @@ private fun WorkoutSettingToggle(
     }
 }
 
-/**
- * Select Units Page matching units.jpg
- */
 @Composable
 private fun UnitsSettingsPage(
     settingsRepository: SettingsRepository,
@@ -2803,42 +2689,11 @@ private fun UnitsSettingsPage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.selectUnitsTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.selectUnitsTitle,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
 
             Column(
                 modifier = Modifier
@@ -2961,42 +2816,11 @@ private fun LanguageSettingsPage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.languageSettingsRow,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.languageSettingsRow,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
 
             Column(
                 modifier = Modifier
@@ -3057,9 +2881,6 @@ private fun LanguageSettingsPage(
     }
 }
 
-/**
- * Theme Settings Page matching theme.jpg
- */
 @Composable
 private fun ThemeSettingsPage(
     settingsRepository: SettingsRepository,
@@ -3075,42 +2896,11 @@ private fun ThemeSettingsPage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.selectThemeTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.selectThemeTitle,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
 
             Column(
                 modifier = Modifier
@@ -3304,14 +3094,6 @@ private fun ExportImportDataPage(
         }
         pendingExportHash = null
         pendingExportFileName = null
-    }
-
-    val importLauncher = rememberDataImportLauncher { content ->
-        if (content != null) {
-            pendingImportContent = content
-        } else {
-            statusMessage = s.importCancelledOrNoFile
-        }
     }
 
     val storageUsage = remember(settings, statusMessage) {
@@ -3691,42 +3473,11 @@ private fun ExportImportDataPage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.exportImportSettingsRow,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.exportImportSettingsRow,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
 
             LazyColumn(
                 modifier = Modifier
@@ -4055,7 +3806,6 @@ private fun ExportImportDataPage(
                             ) {
                                 val lastEpoch = settings.dataBackup.lastBackupEpochMs
                                 val lastSuccess = settings.dataBackup.lastBackupResultSuccess
-                                val lastError = settings.dataBackup.lastBackupResultError
                                 val lastFileName = settings.dataBackup.lastBackupFileName
 
                                 Text(
@@ -4509,42 +4259,11 @@ private fun AboutSettingsPage(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = {
-                            SoundManager.stopSound()
-                            onNavigateBack()
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = s.aboutTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SettingsTopBar(
+                title = s.aboutTitle,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
 
             LazyColumn(
                 modifier = Modifier
@@ -4611,24 +4330,23 @@ private fun AboutSettingsPage(
                     Spacer(modifier = Modifier.height(8.dp))
                     KumaCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.Top
                         ) {
-                            listOf(
-                                "exercises-dataset" to "Hasan Eyldrm (MIT License)",
-                                "Compose Multiplatform" to "JetBrains / Google (Apache 2.0)",
-                                "SQLDelight" to "Cash App (Apache 2.0)",
-                                "Coil" to "Coil-kt Contributors (Apache 2.0)",
-                                "Koin" to "Kotzilla (Apache 2.0)"
-                            ).forEach { (lib, lic) ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            val licenses = listOf(
+                                "exercises-dataset" to "Hasan Eyldrm · MIT",
+                                "Compose Multiplatform" to "JetBrains / Google · Apache 2.0",
+                                "SQLDelight" to "Cash App · Apache 2.0",
+                                "Coil" to "Coil-kt Contributors · Apache 2.0"
+                            )
+                            licenses.forEachIndexed { index, (lib, lic) ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
                                 ) {
                                     Text(
                                         text = lib,
-                                        modifier = Modifier.weight(1f, fill = false),
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.SemiBold,
                                             color = colors.textPrimary
@@ -4636,12 +4354,13 @@ private fun AboutSettingsPage(
                                     )
                                     Text(
                                         text = lic,
-                                        modifier = Modifier.weight(1f),
-                                        textAlign = TextAlign.End,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = colors.textSecondary
                                         )
                                     )
+                                }
+                                if (index < licenses.lastIndex) {
+                                    SettingsDivider()
                                 }
                             }
                         }

@@ -26,10 +26,6 @@ class WorkoutScheduleRepository(
         _events.value = databaseRepo?.getAllScheduleEvents() ?: emptyList()
     }
 
-    fun setEventsForTesting(testEvents: List<WorkoutScheduleEvent>) {
-        _events.value = testEvents
-    }
-
     fun scheduleRoutine(
         routineId: String?,
         routineTitle: String,
@@ -77,25 +73,17 @@ class WorkoutScheduleRepository(
         }
     }
 
-    fun cancelEvent(eventId: String) {
-        val now = currentEpochMillis()
-        databaseRepo?.updateScheduleEventStatus(eventId, ScheduleStatus.CANCELLED, null, now)
-        _events.update { list ->
-            list.map { ev ->
-                if (ev.id == eventId) {
-                    ev.copy(status = ScheduleStatus.CANCELLED, linkedWorkoutId = null, updatedAtEpochMs = now)
-                } else ev
-            }
-        }
-    }
+    fun cancelEvent(eventId: String) = updateEventStatus(eventId, ScheduleStatus.CANCELLED)
 
-    fun uncancelEvent(eventId: String) {
+    fun uncancelEvent(eventId: String) = updateEventStatus(eventId, ScheduleStatus.PLANNED)
+
+    private fun updateEventStatus(eventId: String, status: ScheduleStatus) {
         val now = currentEpochMillis()
-        databaseRepo?.updateScheduleEventStatus(eventId, ScheduleStatus.PLANNED, null, now)
+        databaseRepo?.updateScheduleEventStatus(eventId, status, null, now)
         _events.update { list ->
             list.map { ev ->
                 if (ev.id == eventId) {
-                    ev.copy(status = ScheduleStatus.PLANNED, linkedWorkoutId = null, updatedAtEpochMs = now)
+                    ev.copy(status = status, linkedWorkoutId = null, updatedAtEpochMs = now)
                 } else ev
             }
         }
@@ -125,12 +113,5 @@ class WorkoutScheduleRepository(
     fun getEventsForDate(date: LocalDate): List<WorkoutScheduleEvent> {
         val dateStr = date.toString()
         return _events.value.filter { it.scheduledDate == dateStr }
-    }
-
-    fun getEventsForMonth(year: Int, month: Int): List<WorkoutScheduleEvent> {
-        return _events.value.filter { ev ->
-            val ld = ev.localDate ?: return@filter false
-            ld.year == year && ld.monthNumber == month
-        }
     }
 }

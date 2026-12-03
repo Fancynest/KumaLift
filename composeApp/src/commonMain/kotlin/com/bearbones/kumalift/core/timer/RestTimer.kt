@@ -34,22 +34,6 @@ data class RestTimerState(
     val isFinished: Boolean get() = status == TimerStatus.COMPLETED
     val isVisible: Boolean get() = status == TimerStatus.RUNNING || status == TimerStatus.PAUSED || status == TimerStatus.COMPLETED
 
-    constructor(
-        totalSeconds: Int = 90,
-        remainingSeconds: Int = 90,
-        isRunning: Boolean = false,
-        isFinished: Boolean = false
-    ) : this(
-        totalSeconds = totalSeconds,
-        remainingSeconds = remainingSeconds,
-        status = when {
-            isFinished -> TimerStatus.COMPLETED
-            isRunning -> TimerStatus.RUNNING
-            else -> TimerStatus.IDLE
-        },
-        exerciseName = null
-    )
-
     val progressFraction: Float
         get() = if (status == TimerStatus.COMPLETED) {
             1f
@@ -274,36 +258,16 @@ class RestTimer(private val scope: CoroutineScope) {
         }
     }
 
-    fun stop() {
-        runGeneration++
-        countdownJob?.cancel()
-        countdownJob = null
-        lastTickedSecond = -1
-        _state.value = _state.value.copy(status = TimerStatus.IDLE)
-        notifyRestTimerStopped()
-        if (RestTimerCoordinator.activeRestTimer === this) {
-            RestTimerCoordinator.activeRestTimer = null
-        }
-    }
+    fun stop() = halt(TimerStatus.IDLE)
 
-    fun reset() {
-        runGeneration++
-        countdownJob?.cancel()
-        countdownJob = null
-        lastTickedSecond = -1
-        _state.value = RestTimerState(status = TimerStatus.IDLE)
-        notifyRestTimerStopped()
-        if (RestTimerCoordinator.activeRestTimer === this) {
-            RestTimerCoordinator.activeRestTimer = null
-        }
-    }
+    fun dismiss() = halt(TimerStatus.DISMISSED)
 
-    fun dismiss() {
+    private fun halt(targetStatus: TimerStatus) {
         runGeneration++
         countdownJob?.cancel()
         countdownJob = null
         lastTickedSecond = -1
-        _state.value = _state.value.copy(status = TimerStatus.DISMISSED)
+        _state.value = _state.value.copy(status = targetStatus)
         notifyRestTimerStopped()
         if (RestTimerCoordinator.activeRestTimer === this) {
             RestTimerCoordinator.activeRestTimer = null

@@ -53,56 +53,22 @@ class SpriteAnimation(
         totalDurationMs = cum
     }
 
-    /**
-     * Finds the active frame index for the given playback time in milliseconds.
-     */
-    fun findFrameIndex(timeMs: Long): Int {
-        if (meta.count <= 0) return -1
-        if (meta.count == 1 || totalDurationMs <= 0) return 0
+    fun findFrameIndex(timeMs: Long): Int = findAnimationFrameIndex(
+        frameCount = meta.count,
+        totalDurationMs = totalDurationMs,
+        timeMs = timeMs,
+        frameStartAt = { cumulativeDelays[it] },
+        frameDelayAt = { meta.delays[it] }
+    )
 
-        val loopedTime = (timeMs % totalDurationMs).toInt()
-        var low = 0
-        var high = meta.count - 1
-
-        while (low <= high) {
-            val mid = (low + high) ushr 1
-            val start = cumulativeDelays[mid]
-            val end = start + meta.delays[mid]
-
-            if (loopedTime in start until end) {
-                return mid
-            } else if (loopedTime < start) {
-                high = mid - 1
-            } else {
-                low = mid + 1
-            }
-        }
-        return (meta.count - 1).coerceAtLeast(0)
-    }
-
-    /**
-     * Computes crossfade blend ratio for the transition between current frame and next frame.
-     * Prevents ghosting by only ramping alpha in the final window of the frame duration.
-     */
-    fun calculateTransitionAlpha(timeMs: Long, currentFrameIndex: Int): Float {
-        if (meta.count <= 1 || totalDurationMs <= 0 || currentFrameIndex !in 0 until meta.count) {
-            return 0f
-        }
-        val currentDelay = meta.delays[currentFrameIndex]
-        val transitionWindowMs = (currentDelay * 0.25f).toInt().coerceIn(0, 50)
-        if (transitionWindowMs <= 0) return 0f
-
-        val loopedTime = (timeMs % totalDurationMs).toInt()
-        val frameStart = cumulativeDelays[currentFrameIndex]
-        val frameEnd = frameStart + currentDelay
-        val transitionStart = frameEnd - transitionWindowMs
-
-        if (loopedTime >= transitionStart) {
-            val elapsed = (loopedTime - transitionStart).toFloat()
-            return (elapsed / transitionWindowMs).coerceIn(0f, 1f)
-        }
-        return 0f
-    }
+    fun calculateTransitionAlpha(timeMs: Long, currentFrameIndex: Int): Float = calculateAnimationTransitionAlpha(
+        frameCount = meta.count,
+        totalDurationMs = totalDurationMs,
+        timeMs = timeMs,
+        currentFrameIndex = currentFrameIndex,
+        frameStartAt = { cumulativeDelays[it] },
+        frameDelayAt = { meta.delays[it] }
+    )
 
     /**
      * Computes source top-left pixel offset within the packed sprite sheet for frame index.

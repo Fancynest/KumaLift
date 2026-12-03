@@ -111,6 +111,12 @@ class GeminiApiClient(
     private val searchBlockMutex = Mutex()
     private val searchBlockedKeys = mutableSetOf<String>()
 
+    suspend fun isSearchBlockedForKey(apiKey: String): Boolean {
+        val clean = apiKey.trim()
+        if (clean.isBlank()) return true
+        return searchBlockMutex.withLock { searchBlockedKeys.contains(clean) }
+    }
+
     suspend fun generateContent(
         apiKey: String,
         modelId: String,
@@ -162,7 +168,8 @@ class GeminiApiClient(
             }
             put("generationConfig", buildJsonObject {
                 if (!isThinkingGeneration) {
-                    put("temperature", 0.55)
+                    val temp = if (functionDeclarations.isNotEmpty()) 0.35 else 0.55
+                    put("temperature", temp)
                 }
                 if (includeExtras) {
                     applyThinkingConfig(cleanModel, reasoningDepth)
@@ -195,6 +202,10 @@ class GeminiApiClient(
         if (response.statusCode in TRANSIENT_SERVER_CODES) {
             delay(450)
             response = send(buildBody(useExtras, useSearch, useUrlContext))
+            if (response.statusCode in TRANSIENT_SERVER_CODES) {
+                delay(950)
+                response = send(buildBody(useExtras, useSearch, useUrlContext))
+            }
         }
 
         if (response.statusCode == 400 && (
@@ -743,7 +754,7 @@ class GeminiApiClient(
                     val level = when (reasoningDepth) {
                         AiReasoningDepth.FAST_NONE -> "minimal"
                         AiReasoningDepth.BALANCED -> "low"
-                        AiReasoningDepth.DEEP -> "medium"
+                        AiReasoningDepth.DEEP -> "high"
                     }
                     put("thinkingConfig", buildJsonObject {
                         put("thinkingLevel", level)
@@ -753,7 +764,7 @@ class GeminiApiClient(
                     val level = when (reasoningDepth) {
                         AiReasoningDepth.FAST_NONE,
                         AiReasoningDepth.BALANCED -> "low"
-                        AiReasoningDepth.DEEP -> "medium"
+                        AiReasoningDepth.DEEP -> "high"
                     }
                     put("thinkingConfig", buildJsonObject {
                         put("thinkingLevel", level)

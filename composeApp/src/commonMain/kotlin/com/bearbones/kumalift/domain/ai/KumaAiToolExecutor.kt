@@ -26,6 +26,7 @@ import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
 import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.RpeTier
+import com.bearbones.kumalift.domain.model.ScheduleStatus
 import com.bearbones.kumalift.domain.model.TrainingGoal
 import com.bearbones.kumalift.domain.model.TrainingProgram
 import com.bearbones.kumalift.domain.model.Workout
@@ -167,6 +168,41 @@ private data class StageLogReadinessPayload(
     val energy: Int,
     val stress: Int,
     val notes: String = ""
+)
+
+@Serializable
+private data class StageUpdateProgramPayload(
+    val programId: String,
+    val name: String? = null,
+    val description: String? = null,
+    val category: TrainingGoal? = null,
+    val activeDays: List<Int>? = null,
+    val setActive: Boolean = false
+)
+
+@Serializable
+private data class StageRescheduleWorkoutPayload(
+    val eventId: String,
+    val scheduledDate: String,
+    val notes: String? = null
+)
+
+@Serializable
+private data class StageUpdateMesocyclePayload(
+    val action: String,
+    val forceDeloadActive: Boolean? = null
+)
+
+@Serializable
+private data class StageStartWorkoutPayload(
+    val routineId: String? = null,
+    val title: String? = null
+)
+
+data class CommitExecutionResult(
+    val success: Boolean,
+    val detail: String,
+    val taskSummary: AiTaskExecutionSummary
 )
 
 class KumaAiToolSessionState {
@@ -442,7 +478,7 @@ class KumaAiToolExecutor(
 
         add(fnDecl(
             name = "show_exercise_visuals",
-            toolDoc = "Attach exercise form/movement illustrations from KumaLift Exercise Library directly into your reply bubble. Always call search_exercises first to get exact exerciseId values.",
+            toolDoc = "Attach exercise form/movement illustrations from KumaLift Exercise Library directly into your reply bubble. Use this when the user asks for exercise movement demonstrations or lifting form. Always call search_exercises first to get exact exerciseId values. Do not use for standalone gym equipment photos.",
             props = {
                 putJsonObject("exerciseIds") {
                     put("type", "ARRAY")
@@ -464,7 +500,7 @@ class KumaAiToolExecutor(
 
         add(fnDecl(
             name = "generate_image",
-            toolDoc = "Generate a custom image or illustration using Gemini when the user asks to create, draw, visualize, or generate an image.",
+            toolDoc = "Generate a custom image or illustration using Gemini when the user asks to create, draw, or visualize an image or gym equipment. When generating gym machines or equipment (e.g. Smith machine, cable crossover, leg press), specify mechanical details in English (guide rails, fixed bars, steel frames) and explicitly exclude unrelated weights like dumbbells or dumbbell racks.",
             props = {
                 putJsonObject("prompt") { put("type", "STRING"); put("description", "Detailed visual description in English for generating the image") }
             },
@@ -536,6 +572,81 @@ class KumaAiToolExecutor(
             },
             required = listOf("url")
         ))
+
+        add(fnDecl(
+            name = "remember_fact",
+            toolDoc = "Save a structured durable long-term memory across conversations (user preferences, ongoing projects/roadmaps, injuries/constraints, equipment, goals, or personal facts).",
+            props = {
+                putJsonObject("category") { put("type", "STRING"); put("description", "PREFERENCE, GOAL, CONSTRAINT_INJURY, PROJECT_PLAN, EQUIPMENT, FACT, or ROUTINE_CONTEXT") }
+                putJsonObject("content") { put("type", "STRING"); put("description", "Concise clear statement to remember across future chats") }
+                putJsonObject("keywords") { put("type", "STRING"); put("description", "Comma-separated search keywords") }
+                putJsonObject("importance") { put("type", "INTEGER"); put("description", "1 (low) to 5 (critical constraint/goal, default 4)") }
+            },
+            required = listOf("category", "content")
+        ))
+
+        add(fnDecl(
+            name = "recall_memories",
+            toolDoc = "Search long-term structured memories and active project/conversation records across sessions.",
+            props = {
+                putJsonObject("query") { put("type", "STRING"); put("description", "Optional keyword or topic filter") }
+                putJsonObject("category") { put("type", "STRING"); put("description", "Optional category filter") }
+                putJsonObject("limit") { put("type", "INTEGER"); put("description", "Max memories (default 12)") }
+            }
+        ))
+
+        add(fnDecl(
+            name = "forget_memory",
+            toolDoc = "Deactivate an outdated or incorrect long-term memory entry by memoryId or matching query.",
+            props = {
+                putJsonObject("memoryId") { put("type", "STRING") }
+                putJsonObject("query") { put("type", "STRING") }
+            }
+        ))
+
+        add(fnDecl(
+            name = "stage_update_program",
+            toolDoc = "Update an existing training program's name, goal category, description, active days, or make it the active program.",
+            props = {
+                putJsonObject("programId") { put("type", "STRING") }
+                putJsonObject("name") { put("type", "STRING") }
+                putJsonObject("description") { put("type", "STRING") }
+                putJsonObject("category") { put("type", "STRING") }
+                putJsonObject("activeDays") { put("type", "ARRAY"); putJsonObject("items") { put("type", "INTEGER") } }
+                putJsonObject("setActive") { put("type", "BOOLEAN") }
+            },
+            required = listOf("programId")
+        ))
+
+        add(fnDecl(
+            name = "stage_reschedule_workout",
+            toolDoc = "Move an existing scheduled workout event on the calendar to a new YYYY-MM-DD date.",
+            props = {
+                putJsonObject("eventId") { put("type", "STRING") }
+                putJsonObject("scheduledDate") { put("type", "STRING"); put("description", "YYYY-MM-DD") }
+                putJsonObject("notes") { put("type", "STRING") }
+            },
+            required = listOf("eventId", "scheduledDate")
+        ))
+
+        add(fnDecl(
+            name = "stage_update_mesocycle",
+            toolDoc = "Update the currently active mesocycle: advance week, toggle deload status, or complete the block.",
+            props = {
+                putJsonObject("action") { put("type", "STRING"); put("description", "ADVANCE_WEEK, TOGGLE_DELOAD, or COMPLETE") }
+                putJsonObject("forceDeloadActive") { put("type", "BOOLEAN") }
+            },
+            required = listOf("action")
+        ))
+
+        add(fnDecl(
+            name = "stage_start_workout",
+            toolDoc = "Start an active workout session right now from a saved routineId (or omit routineId to start a freestyle workout).",
+            props = {
+                putJsonObject("routineId") { put("type", "STRING") }
+                putJsonObject("title") { put("type", "STRING") }
+            }
+        ))
     }
 
     fun stepLabelForCall(name: String, strings: AppStrings): String = when (name) {
@@ -550,6 +661,8 @@ class KumaAiToolExecutor(
         "generate_image" -> strings.aiStepGeneratingImage
         "search_web_live" -> strings.aiStepSearchingWeb
         "fetch_web_page" -> strings.aiStepReadingWebPage
+        "remember_fact", "recall_memories", "forget_memory" -> strings.aiStepRememberingMemory
+        "stage_start_workout" -> strings.aiStepStartingWorkout
         else -> strings.aiStepStagingDraft
     }
 
@@ -571,19 +684,26 @@ class KumaAiToolExecutor(
             "show_exercise_visuals" -> handleShowExerciseVisuals(call.args, session)
             "get_progress_photos" -> handleGetProgressPhotos(call.args, session)
             "present_nutrition_analysis" -> handlePresentNutritionAnalysis(call.args, session)
+            "remember_fact" -> handleRememberFact(call.args)
+            "recall_memories" -> handleRecallMemories(call.args)
+            "forget_memory" -> handleForgetMemory(call.args)
             "stage_create_routine" -> handleStageCreateRoutine(call.args, session, strings)
             "stage_update_routine" -> handleStageUpdateRoutine(call.args, session, strings)
             "stage_delete_routine" -> handleStageDeleteRoutine(call.args, session, strings)
             "stage_create_program" -> handleStageCreateProgram(call.args, session, strings)
+            "stage_update_program" -> handleStageUpdateProgram(call.args, session, strings)
             "stage_create_exercise" -> handleStageCreateExercise(call.args, session)
             "stage_save_exercise_note" -> handleStageSaveExerciseNote(call.args, session, strings)
             "stage_log_readiness" -> handleStageLogReadiness(call.args, session, strings)
             "stage_schedule_workout" -> handleStageScheduleWorkout(call.args, session, strings)
+            "stage_reschedule_workout" -> handleStageRescheduleWorkout(call.args, session, strings)
             "stage_cancel_or_delete_schedule" -> handleStageCancelOrDeleteSchedule(call.args, session, strings)
             "stage_start_mesocycle" -> handleStageStartMesocycle(call.args, session, strings)
+            "stage_update_mesocycle" -> handleStageUpdateMesocycle(call.args, session, strings)
             "stage_log_bodyweight" -> handleStageLogBodyweight(call.args, session, strings)
             "stage_update_training_goal" -> handleStageUpdateGoal(call.args, session, strings)
             "stage_add_exercise_to_active_workout" -> handleStageAddExerciseToActiveWorkout(call.args, session)
+            "stage_start_workout" -> handleStageStartWorkout(call.args, session, strings)
             "stage_update_ai_preferences" -> handleStageUpdateAiPreferences(call.args, session, strings)
             else -> errorJson("Unknown function: ${call.name}")
         }
@@ -772,14 +892,55 @@ class KumaAiToolExecutor(
         }
         val prs = personalRecordRepository.personalRecords.value
         val active = workoutRepository.activeWorkout.value
+        val programs = trainingProgramRepository.programs.value
+        val activeProgramId = trainingProgramRepository.activeProgram.id
         val savedThreads = if (includeChatHistories) {
             databaseRepo?.getAllAiChatThreads().orEmpty().take(10)
         } else {
             emptyList()
         }
+        val activeMemories = databaseRepo?.getActiveAiMemories(12).orEmpty()
+        val recentTasks = databaseRepo?.getRecentAiTaskRuns(4).orEmpty()
 
         return buildJsonObject {
             base.forEach { (k, v) -> put(k, v) }
+            if (programs.isNotEmpty()) {
+                putJsonArray("trainingPrograms") {
+                    programs.take(8).forEach { prog ->
+                        add(buildJsonObject {
+                            put("id", prog.id)
+                            put("name", prog.name)
+                            put("goal", prog.category.name)
+                            putJsonArray("activeDays") { prog.activeDays.forEach { add(JsonPrimitive(it)) } }
+                            put("isActive", prog.id == activeProgramId)
+                        })
+                    }
+                }
+            }
+            if (activeMemories.isNotEmpty()) {
+                putJsonArray("longTermMemories") {
+                    activeMemories.forEach { mem ->
+                        add(buildJsonObject {
+                            put("memoryId", mem.id)
+                            put("category", mem.category.name)
+                            put("importance", mem.importance)
+                            put("content", mem.content)
+                        })
+                    }
+                }
+            }
+            if (recentTasks.isNotEmpty()) {
+                putJsonArray("recentTaskRuns") {
+                    recentTasks.forEach { run ->
+                        add(buildJsonObject {
+                            put("goal", run.goal)
+                            put("status", run.status.name)
+                            put("verifiedCount", run.verifiedCount)
+                            put("failedCount", run.failedCount)
+                        })
+                    }
+                }
+            }
             put("todayWorkedOut", todayWorkouts.isNotEmpty())
             if (todayWorkouts.isNotEmpty()) {
                 putJsonArray("todayCompletedWorkouts") {
@@ -1260,6 +1421,18 @@ class KumaAiToolExecutor(
         return buildJsonObject { put("displayed", true) }
     }
 
+    private fun findExerciseByIdOrPending(exerciseId: String, session: KumaAiToolSessionState): Pair<Exercise?, StageCreateExercisePayload?> {
+        exerciseRepository.getExerciseById(exerciseId)?.let { return it to null }
+        val stagedCreate = session.stagedOperations.firstOrNull {
+            it.actionType == AiActionType.CREATE_EXERCISE && it.id == exerciseId
+        }
+        if (stagedCreate != null) {
+            val dto = runCatching { json.decodeFromString<StageCreateExercisePayload>(stagedCreate.payloadJson) }.getOrNull()
+            return null to dto
+        }
+        return null to null
+    }
+
     private fun handleStageCreateRoutine(
         args: JsonObject,
         session: KumaAiToolSessionState,
@@ -1267,13 +1440,15 @@ class KumaAiToolExecutor(
     ): JsonElement {
         val title = args.str("title")?.trim()?.takeIf { it.isNotBlank() } ?: return errorJson("Routine title cannot be blank")
         val exList = parseExercisesArg(args["exercises"]) ?: return errorJson("exercises must be a non-empty array")
-        val missing = exList.filter { exerciseRepository.getExerciseById(it.exerciseId) == null }.map { it.exerciseId }
+        val missing = exList.filter { item ->
+            val (existingEx, pendingDto) = findExerciseByIdOrPending(item.exerciseId, session)
+            existingEx == null && pendingDto == null
+        }.map { it.exerciseId }
         if (missing.isNotEmpty()) {
-            return errorJson("Unknown exerciseId(s): ${missing.joinToString()}. Call search_exercises to get valid IDs.")
+            return errorJson("Unknown exerciseId(s): ${missing.joinToString()}. Call search_exercises or stage_create_exercise first.")
         }
 
         val duration = (args.intVal("estimatedDurationMinutes") ?: 45).coerceIn(10, 180)
-        val totalSets = exList.sumOf { it.targetSets.coerceIn(1, 10) }
         val payload = StageCreateRoutinePayload(
             title = title,
             splitCategory = args.str("splitCategory")?.ifBlank { "Custom" } ?: "Custom",
@@ -1290,7 +1465,7 @@ class KumaAiToolExecutor(
             title = "${strings.createRoutineTitle}: $title",
             subtitle = strings.routineSubtitle(exList.size, duration),
             payloadJson = json.encodeToString(payload),
-            previewDetail = buildCreateRoutinePreview(payload)
+            previewDetail = buildCreateRoutinePreview(payload, session)
         )
         session.stagedOperations.add(op)
         return buildJsonObject {
@@ -1310,7 +1485,10 @@ class KumaAiToolExecutor(
         val existing = routineRepository.getRoutineById(routineId) ?: return errorJson("Routine not found: $routineId")
         val exercises = args["exercises"]?.let { elem ->
             val parsed = parseExercisesArg(elem) ?: return errorJson("Invalid exercises array")
-            val missing = parsed.filter { exerciseRepository.getExerciseById(it.exerciseId) == null }.map { it.exerciseId }
+            val missing = parsed.filter { item ->
+                val (ex, pending) = findExerciseByIdOrPending(item.exerciseId, session)
+                ex == null && pending == null
+            }.map { it.exerciseId }
             if (missing.isNotEmpty()) return errorJson("Unknown exerciseId(s): ${missing.joinToString()}")
             parsed
         }
@@ -1638,6 +1816,121 @@ class KumaAiToolExecutor(
         return stagedAck(op)
     }
 
+    private fun handleRememberFact(args: JsonObject): JsonElement {
+        val repo = databaseRepo ?: return errorJson("Memory database unavailable")
+        val content = args.str("content")?.trim()?.takeIf { it.isNotBlank() }
+            ?: return errorJson("Memory content cannot be blank")
+        val catRaw = args.str("category")?.uppercase()
+        val category = AiMemoryCategory.entries.firstOrNull { it.name == catRaw } ?: AiMemoryCategory.FACT
+        val importance = (args.intVal("importance") ?: 4).coerceIn(1, 5)
+        val keywords = args.str("keywords")?.trim().orEmpty()
+        val now = currentEpochMillis()
+
+        val existing = repo.getActiveAiMemories(50).firstOrNull {
+            it.content.equals(content, ignoreCase = true)
+        }
+        val entry = if (existing != null) {
+            existing.copy(
+                category = category,
+                keywords = keywords.ifBlank { existing.keywords },
+                importance = maxOf(existing.importance, importance),
+                updatedAtEpochMs = now
+            )
+        } else {
+            AiMemoryEntry(
+                id = IdGenerator.nextId("aimem"),
+                category = category,
+                content = content,
+                keywords = keywords,
+                importance = importance,
+                isActive = true,
+                hitCount = 0,
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now
+            )
+        }
+        repo.saveAiMemory(entry)
+        val verified = repo.getActiveAiMemories(50).any { it.id == entry.id }
+        repo.saveAiAuditLog(
+            AiAuditLogEntry(
+                id = IdGenerator.nextId("aiaudit"),
+                actionName = "remember_fact",
+                riskLevel = AiActionRiskLevel.SAFE_WRITE,
+                outcome = if (verified) "VERIFIED" else "FAILED",
+                detail = entry.content.take(160),
+                createdAtEpochMs = now
+            )
+        )
+        return buildJsonObject {
+            put("saved", true)
+            put("verified", verified)
+            put("memoryId", entry.id)
+            put("category", entry.category.name)
+            put("content", entry.content)
+        }
+    }
+
+    private fun handleRecallMemories(args: JsonObject): JsonElement {
+        val repo = databaseRepo ?: return buildJsonObject {
+            put("count", 0)
+            putJsonArray("memories") {}
+        }
+        val query = args.str("query").orEmpty()
+        val categoryFilter = args.str("category")?.uppercase()?.let { raw ->
+            AiMemoryCategory.entries.firstOrNull { it.name == raw }
+        }
+        val limit = (args.intVal("limit") ?: 12).coerceIn(1, 30)
+        val rawMatches = if (query.isBlank()) {
+            repo.getActiveAiMemories(limit * 2)
+        } else {
+            val direct = repo.searchAiMemories(query, limit * 2)
+            if (direct.isNotEmpty()) direct
+            else {
+                val tokens = query.split(Regex("""\s+""")).filter { it.length >= 2 }
+                tokens.flatMap { repo.searchAiMemories(it, 10) }.distinctBy { it.id }
+            }
+        }
+        val filtered = rawMatches
+            .filter { categoryFilter == null || it.category == categoryFilter }
+            .take(limit)
+        filtered.forEach { repo.bumpAiMemoryHit(it.id) }
+        return buildJsonObject {
+            put("count", filtered.size)
+            putJsonArray("memories") {
+                filtered.forEach { m ->
+                    add(buildJsonObject {
+                        put("memoryId", m.id)
+                        put("category", m.category.name)
+                        put("importance", m.importance)
+                        put("content", m.content)
+                        if (m.keywords.isNotBlank()) put("keywords", m.keywords)
+                    })
+                }
+            }
+        }
+    }
+
+    private fun handleForgetMemory(args: JsonObject): JsonElement {
+        val repo = databaseRepo ?: return errorJson("Memory database unavailable")
+        val targetId = args.str("memoryId")
+        val query = args.str("query")
+        val toDeactivate = when {
+            targetId != null -> repo.getActiveAiMemories(60).filter { it.id == targetId }
+            !query.isNullOrBlank() -> repo.searchAiMemories(query, 5)
+            else -> return errorJson("Provide memoryId or query")
+        }
+        if (toDeactivate.isEmpty()) {
+            return errorJson("No matching active memory found")
+        }
+        toDeactivate.forEach { repo.deactivateAiMemory(it.id) }
+        val activeAfter = repo.getActiveAiMemories(60).map { it.id }.toSet()
+        val verifiedCount = toDeactivate.count { it.id !in activeAfter }
+        return buildJsonObject {
+            put("deactivatedCount", verifiedCount)
+            put("verified", verifiedCount == toDeactivate.size)
+        }
+    }
+
     private fun handleStageCreateProgram(
         args: JsonObject,
         session: KumaAiToolSessionState,
@@ -1668,7 +1961,12 @@ class KumaAiToolExecutor(
             previewDetail = preview
         )
         session.stagedOperations.add(op)
-        return stagedAck(op)
+        return buildJsonObject {
+            put("status", "DRAFTED_FOR_USER_REVIEW")
+            put("operationId", op.id)
+            put("pendingProgramId", op.id)
+            put("title", op.title)
+        }
     }
 
     private fun handleStageCreateExercise(
@@ -1711,7 +2009,12 @@ class KumaAiToolExecutor(
             previewDetail = preview
         )
         session.stagedOperations.add(op)
-        return stagedAck(op)
+        return buildJsonObject {
+            put("status", "DRAFTED_FOR_USER_REVIEW")
+            put("operationId", op.id)
+            put("pendingExerciseId", op.id)
+            put("title", op.title)
+        }
     }
 
     private fun handleStageSaveExerciseNote(
@@ -1721,13 +2024,15 @@ class KumaAiToolExecutor(
     ): JsonElement {
         val exerciseId = args.str("exerciseId") ?: return errorJson("Missing exerciseId")
         val note = args.str("note")?.trim() ?: return errorJson("Missing note")
-        val ex = exerciseRepository.getExerciseById(exerciseId)
+        val (existingEx, pendingDto) = findExerciseByIdOrPending(exerciseId, session)
+        val exName = existingEx?.name ?: pendingDto?.name
             ?: return errorJson("Exercise not found: $exerciseId")
-        val payload = StageSaveExerciseNotePayload(exerciseId = ex.id, note = note)
-        val beforeNote = ex.pinnedNote.trim().takeIf { it.isNotBlank() }
+        val resolvedId = existingEx?.id ?: exerciseId
+        val payload = StageSaveExerciseNotePayload(exerciseId = resolvedId, note = note)
+        val beforeNote = existingEx?.pinnedNote?.trim()?.takeIf { it.isNotBlank() }
         val preview = AiOperationPreviewDetail(
             fieldChanges = listOf(
-                AiFieldChangePreview("exercise", afterValue = ex.name),
+                AiFieldChangePreview("exercise", afterValue = exName),
                 AiFieldChangePreview("notes", beforeValue = beforeNote, afterValue = note)
             )
         )
@@ -1735,8 +2040,190 @@ class KumaAiToolExecutor(
             id = IdGenerator.nextId("aiop"),
             actionType = AiActionType.SAVE_EXERCISE_NOTE,
             operationKind = AiOperationKind.UPDATE,
-            title = ex.name,
+            title = exName,
             subtitle = strings.aiPreviewFieldNotes,
+            payloadJson = json.encodeToString(payload),
+            previewDetail = preview
+        )
+        session.stagedOperations.add(op)
+        return stagedAck(op)
+    }
+
+    private fun handleStageUpdateProgram(
+        args: JsonObject,
+        session: KumaAiToolSessionState,
+        strings: AppStrings
+    ): JsonElement {
+        val programId = args.str("programId") ?: return errorJson("Missing programId")
+        val existing = trainingProgramRepository.getProgramById(programId)
+            ?: return errorJson("Program not found: $programId")
+        val newName = args.str("name")?.trim()?.takeIf { it.isNotBlank() }
+        val newDesc = args.str("description")?.trim()
+        val catRaw = args.str("category")?.uppercase()
+        val newCat = catRaw?.let { raw ->
+            TrainingGoal.entries.firstOrNull { it.name == raw }
+                ?: return errorJson("Invalid category: $raw")
+        }
+        val newDays = args["activeDays"]?.let { el ->
+            parseIntList(el).filter { it in 1..7 }.distinct().sorted().ifEmpty { null }
+        }
+        val setActive = (args["setActive"] as? JsonPrimitive)?.booleanOrNull == true
+        val payload = StageUpdateProgramPayload(
+            programId = programId,
+            name = newName,
+            description = newDesc,
+            category = newCat,
+            activeDays = newDays,
+            setActive = setActive
+        )
+        val targetName = newName ?: existing.name
+        val preview = AiOperationPreviewDetail(
+            routineName = targetName,
+            scheduledDays = newDays ?: existing.activeDays,
+            fieldChanges = buildList {
+                add(AiFieldChangePreview("routine_name", beforeValue = existing.name, afterValue = targetName))
+                val targetCat = newCat ?: existing.category
+                if (newCat != null) {
+                    add(AiFieldChangePreview("goal", beforeValue = existing.category.name, afterValue = targetCat.name))
+                }
+                if (newDays != null) {
+                    add(AiFieldChangePreview("scheduled_days", beforeValue = existing.activeDays.joinToString(","), afterValue = newDays.joinToString(",")))
+                }
+                if (!newDesc.isNullOrBlank()) {
+                    add(AiFieldChangePreview("notes", beforeValue = existing.description.takeIf { it.isNotBlank() }, afterValue = newDesc))
+                }
+            }
+        )
+        val op = AiProposedOperation(
+            id = IdGenerator.nextId("aiop"),
+            actionType = AiActionType.UPDATE_PROGRAM,
+            operationKind = AiOperationKind.UPDATE,
+            title = "${strings.aiActionUpdateProgram}: $targetName",
+            subtitle = (newCat ?: existing.category).label(strings),
+            payloadJson = json.encodeToString(payload),
+            previewDetail = preview
+        )
+        session.stagedOperations.add(op)
+        return stagedAck(op)
+    }
+
+    private fun handleStageRescheduleWorkout(
+        args: JsonObject,
+        session: KumaAiToolSessionState,
+        strings: AppStrings
+    ): JsonElement {
+        val eventId = args.str("eventId") ?: return errorJson("Missing eventId")
+        val dateStr = args.str("scheduledDate") ?: return errorJson("Missing scheduledDate")
+        val parsedDate = try { LocalDate.parse(dateStr) } catch (_: Exception) {
+            return errorJson("Invalid date '$dateStr'. Expected YYYY-MM-DD.")
+        }
+        val existing = workoutScheduleRepository.events.value.find { it.id == eventId }
+            ?: return errorJson("Schedule event not found: $eventId")
+        val notes = args.str("notes")
+        val payload = StageRescheduleWorkoutPayload(
+            eventId = eventId,
+            scheduledDate = parsedDate.toString(),
+            notes = notes
+        )
+        val preview = AiOperationPreviewDetail(
+            routineName = existing.routineTitleSnapshot,
+            fieldChanges = buildList {
+                add(AiFieldChangePreview("routine_name", afterValue = existing.routineTitleSnapshot))
+                add(AiFieldChangePreview("schedule_date", beforeValue = existing.scheduledDate, afterValue = parsedDate.toString()))
+                if (!notes.isNullOrBlank()) {
+                    add(AiFieldChangePreview("notes", beforeValue = existing.notes, afterValue = notes))
+                }
+            }
+        )
+        val op = AiProposedOperation(
+            id = IdGenerator.nextId("aiop"),
+            actionType = AiActionType.RESCHEDULE_WORKOUT,
+            operationKind = AiOperationKind.UPDATE,
+            title = "${strings.aiActionRescheduleWorkout}: $parsedDate",
+            subtitle = existing.routineTitleSnapshot,
+            payloadJson = json.encodeToString(payload),
+            previewDetail = preview
+        )
+        session.stagedOperations.add(op)
+        return stagedAck(op)
+    }
+
+    private fun handleStageUpdateMesocycle(
+        args: JsonObject,
+        session: KumaAiToolSessionState,
+        strings: AppStrings
+    ): JsonElement {
+        val actionRaw = args.str("action")?.uppercase() ?: return errorJson("Missing action")
+        if (actionRaw !in setOf("ADVANCE_WEEK", "TOGGLE_DELOAD", "COMPLETE")) {
+            return errorJson("Invalid action '$actionRaw'. Use ADVANCE_WEEK, TOGGLE_DELOAD, or COMPLETE.")
+        }
+        val active = mesocycleRepository.activeMesocycle.value
+            ?: return errorJson("No active mesocycle block to update.")
+        val forceDeload = (args["forceDeloadActive"] as? JsonPrimitive)?.booleanOrNull
+        val payload = StageUpdateMesocyclePayload(action = actionRaw, forceDeloadActive = forceDeload)
+        val title = when (actionRaw) {
+            "ADVANCE_WEEK" -> "${strings.aiActionAdvanceMesocycle}: ${active.name}"
+            "TOGGLE_DELOAD" -> "${strings.aiActionToggleDeload}: ${active.name}"
+            else -> "${active.name} (${strings.aiTaskStatusCompleted})"
+        }
+        val preview = AiOperationPreviewDetail(
+            fieldChanges = buildList {
+                add(AiFieldChangePreview("routine_name", afterValue = active.name))
+                when (actionRaw) {
+                    "ADVANCE_WEEK" -> add(
+                        AiFieldChangePreview(
+                            fieldKey = "weeks",
+                            beforeValue = active.currentWeek.toString(),
+                            afterValue = (active.currentWeek + 1).coerceAtMost(active.totalWeeks).toString()
+                        )
+                    )
+                    "TOGGLE_DELOAD" -> add(
+                        AiFieldChangePreview(
+                            fieldKey = "notes",
+                            afterValue = if (forceDeload ?: !active.isDeloadActive) strings.phaseDeload else active.name
+                        )
+                    )
+                    else -> add(AiFieldChangePreview("notes", afterValue = strings.aiTaskStatusCompleted))
+                }
+            }
+        )
+        val op = AiProposedOperation(
+            id = IdGenerator.nextId("aiop"),
+            actionType = AiActionType.UPDATE_MESOCYCLE,
+            operationKind = AiOperationKind.UPDATE,
+            title = title,
+            subtitle = active.name,
+            payloadJson = json.encodeToString(payload),
+            previewDetail = preview
+        )
+        session.stagedOperations.add(op)
+        return stagedAck(op)
+    }
+
+    private fun handleStageStartWorkout(
+        args: JsonObject,
+        session: KumaAiToolSessionState,
+        strings: AppStrings
+    ): JsonElement {
+        val routineId = args.str("routineId")
+        val routine = routineId?.let {
+            routineRepository.getRoutineById(it)
+                ?: return errorJson("Routine not found: $it")
+        }
+        val customTitle = args.str("title")?.trim()
+        val displayTitle = routine?.localizedTitle(strings) ?: customTitle?.ifBlank { null } ?: "Freestyle Workout"
+        val payload = StageStartWorkoutPayload(routineId = routine?.id, title = displayTitle)
+        val preview = AiOperationPreviewDetail(
+            routineId = routine?.id,
+            routineName = displayTitle,
+            fieldChanges = listOf(AiFieldChangePreview("routine_name", afterValue = displayTitle))
+        )
+        val op = AiProposedOperation(
+            id = IdGenerator.nextId("aiop"),
+            actionType = AiActionType.START_WORKOUT_SESSION,
+            operationKind = AiOperationKind.ADD,
+            title = "${strings.aiActionStartWorkout}: $displayTitle",
+            subtitle = strings.aiStepStartingWorkout,
             payloadJson = json.encodeToString(payload),
             previewDetail = preview
         )
@@ -1776,36 +2263,87 @@ class KumaAiToolExecutor(
         return stagedAck(op)
     }
 
+    fun riskLevelForOperation(op: AiProposedOperation, totalBatchOps: Int = 1): AiActionRiskLevel {
+        if (totalBatchOps > 6) return AiActionRiskLevel.CONFIRM_DESTRUCTIVE
+        return when (op.actionType) {
+            AiActionType.DELETE_ROUTINE,
+            AiActionType.DELETE_SCHEDULE,
+            AiActionType.CANCEL_SCHEDULE -> AiActionRiskLevel.CONFIRM_DESTRUCTIVE
+            else -> AiActionRiskLevel.SAFE_WRITE
+        }
+    }
+
+    fun requiresExplicitConfirmation(operations: List<AiProposedOperation>): Boolean {
+        return operations.any { riskLevelForOperation(it, operations.size) == AiActionRiskLevel.CONFIRM_DESTRUCTIVE }
+    }
+
     fun commitProposal(proposal: AiActionProposal, strings: AppStrings? = null): Pair<Boolean, String> {
+        val result = commitProposalWithSummary(proposal = proposal, strings = strings)
+        return result.success to result.detail
+    }
+
+    fun commitProposalWithSummary(
+        proposal: AiActionProposal,
+        threadId: String = "",
+        strings: AppStrings? = null,
+        goalTitle: String = proposal.summary.ifBlank { proposal.operations.firstOrNull()?.title.orEmpty() }
+    ): CommitExecutionResult {
+        val taskId = IdGenerator.nextId("aitask")
+        val cleanGoal = goalTitle.take(120).ifBlank { "Agent Task" }
         if (proposal.operations.isEmpty()) {
-            return false to (strings?.aiCommitErrorGeneric ?: "No operations")
+            val emptySummary = AiTaskExecutionSummary(
+                taskId = taskId,
+                goal = cleanGoal,
+                status = AiTaskStatus.FAILED,
+                errorMessage = strings?.aiCommitErrorGeneric ?: "No operations"
+            )
+            return CommitExecutionResult(false, emptySummary.errorMessage.orEmpty(), emptySummary)
         }
         var lastCreatedRoutineId: String? = null
         var createdProgramId: String? = null
         val createdRoutinesByOpId = mutableMapOf<String, String>()
+        val createdExercisesByOpId = mutableMapOf<String, String>()
         val appliedTitles = mutableListOf<String>()
+        val stepStates = proposal.operations.mapIndexed { idx, op ->
+            AiTaskStepState(
+                stepNumber = idx + 1,
+                title = op.title,
+                actionName = op.actionType.name,
+                status = AiTaskStatus.PENDING
+            )
+        }.toMutableList()
 
         return try {
             // Pre-validate all operations before mutating any repository so batches remain atomic
             var pendingRoutineCreates = 0
-            val pendingCreateOpIds = mutableSetOf<String>()
+            val pendingCreateRoutineOpIds = mutableSetOf<String>()
+            val pendingCreateExerciseOpIds = mutableSetOf<String>()
             proposal.operations.forEach { op ->
                 when (op.actionType) {
+                    AiActionType.CREATE_EXERCISE -> {
+                        val dto = json.decodeFromString<StageCreateExercisePayload>(op.payloadJson)
+                        require(dto.name.isNotBlank()) { "Exercise name required" }
+                        pendingCreateExerciseOpIds.add(op.id)
+                    }
                     AiActionType.CREATE_ROUTINE -> {
                         val dto = json.decodeFromString<StageCreateRoutinePayload>(op.payloadJson)
-                        val validCount = dto.exercises.count { exerciseRepository.getExerciseById(it.exerciseId) != null }
+                        val validCount = dto.exercises.count {
+                            exerciseRepository.getExerciseById(it.exerciseId) != null || it.exerciseId in pendingCreateExerciseOpIds
+                        }
                         require(validCount > 0) {
                             strings?.aiCommitErrorNoValidExercises ?: "No valid exercises in routine ${dto.title}"
                         }
                         pendingRoutineCreates++
-                        pendingCreateOpIds.add(op.id)
+                        pendingCreateRoutineOpIds.add(op.id)
                     }
                     AiActionType.UPDATE_ROUTINE -> {
                         val dto = json.decodeFromString<StageUpdateRoutinePayload>(op.payloadJson)
                         routineRepository.getRoutineById(dto.routineId)
                             ?: throw IllegalStateException(strings?.aiCommitErrorRoutineMissing ?: "Routine no longer exists")
                         dto.exercises?.let { list ->
-                            val validCount = list.count { exerciseRepository.getExerciseById(it.exerciseId) != null }
+                            val validCount = list.count {
+                                exerciseRepository.getExerciseById(it.exerciseId) != null || it.exerciseId in pendingCreateExerciseOpIds
+                            }
                             require(validCount > 0) {
                                 strings?.aiCommitErrorNoValidExercises ?: "No valid exercises in routine update"
                             }
@@ -1814,10 +2352,17 @@ class KumaAiToolExecutor(
                     AiActionType.SCHEDULE_WORKOUT -> {
                         val dto = json.decodeFromString<StageScheduleWorkoutPayload>(op.payloadJson)
                         val hasRoutine = routineRepository.getRoutineById(dto.routineId) != null ||
-                            dto.routineId in pendingCreateOpIds ||
+                            dto.routineId in pendingCreateRoutineOpIds ||
                             pendingRoutineCreates > 0
                         require(hasRoutine) {
                             strings?.aiCommitErrorRoutineMissing ?: "Routine not found for scheduling"
+                        }
+                        LocalDate.parse(dto.scheduledDate)
+                    }
+                    AiActionType.RESCHEDULE_WORKOUT -> {
+                        val dto = json.decodeFromString<StageRescheduleWorkoutPayload>(op.payloadJson)
+                        check(workoutScheduleRepository.events.value.any { it.id == dto.eventId }) {
+                            strings?.aiCommitErrorGeneric ?: "Scheduled event not found"
                         }
                         LocalDate.parse(dto.scheduledDate)
                     }
@@ -1826,8 +2371,18 @@ class KumaAiToolExecutor(
                         check(workoutRepository.activeWorkout.value != null) {
                             strings?.aiCommitErrorNoActiveWorkout ?: "No active workout session"
                         }
-                        exerciseRepository.getExerciseById(dto.id)
-                            ?: throw IllegalStateException(strings?.aiCommitErrorGeneric ?: "Exercise not found")
+                        require(exerciseRepository.getExerciseById(dto.id) != null || dto.id in pendingCreateExerciseOpIds) {
+                            strings?.aiCommitErrorGeneric ?: "Exercise not found"
+                        }
+                    }
+                    AiActionType.START_WORKOUT_SESSION -> {
+                        val dto = json.decodeFromString<StageStartWorkoutPayload>(op.payloadJson)
+                        dto.routineId?.let { rid ->
+                            val hasRoutine = routineRepository.getRoutineById(rid) != null ||
+                                rid in pendingCreateRoutineOpIds ||
+                                pendingRoutineCreates > 0
+                            require(hasRoutine) { strings?.aiCommitErrorRoutineMissing ?: "Routine not found" }
+                        }
                     }
                     AiActionType.DELETE_ROUTINE -> {
                         json.decodeFromString<StageIdPayload>(op.payloadJson)
@@ -1842,6 +2397,12 @@ class KumaAiToolExecutor(
                     AiActionType.START_MESOCYCLE -> {
                         json.decodeFromString<StageStartMesocyclePayload>(op.payloadJson)
                     }
+                    AiActionType.UPDATE_MESOCYCLE -> {
+                        json.decodeFromString<StageUpdateMesocyclePayload>(op.payloadJson)
+                        check(mesocycleRepository.activeMesocycle.value != null) {
+                            strings?.aiCommitErrorGeneric ?: "No active mesocycle"
+                        }
+                    }
                     AiActionType.LOG_BODYWEIGHT -> {
                         json.decodeFromString<StageLogBodyweightPayload>(op.payloadJson)
                     }
@@ -1855,14 +2416,17 @@ class KumaAiToolExecutor(
                         val dto = json.decodeFromString<StageCreateProgramPayload>(op.payloadJson)
                         require(dto.name.isNotBlank()) { "Program name required" }
                     }
-                    AiActionType.CREATE_EXERCISE -> {
-                        val dto = json.decodeFromString<StageCreateExercisePayload>(op.payloadJson)
-                        require(dto.name.isNotBlank()) { "Exercise name required" }
+                    AiActionType.UPDATE_PROGRAM -> {
+                        val dto = json.decodeFromString<StageUpdateProgramPayload>(op.payloadJson)
+                        check(trainingProgramRepository.getProgramById(dto.programId) != null) {
+                            strings?.aiCommitErrorGeneric ?: "Program not found"
+                        }
                     }
                     AiActionType.SAVE_EXERCISE_NOTE -> {
                         val dto = json.decodeFromString<StageSaveExerciseNotePayload>(op.payloadJson)
-                        exerciseRepository.getExerciseById(dto.exerciseId)
-                            ?: throw IllegalStateException(strings?.aiCommitErrorGeneric ?: "Exercise not found")
+                        require(exerciseRepository.getExerciseById(dto.exerciseId) != null || dto.exerciseId in pendingCreateExerciseOpIds) {
+                            strings?.aiCommitErrorGeneric ?: "Exercise not found"
+                        }
                     }
                     AiActionType.LOG_READINESS -> {
                         json.decodeFromString<StageLogReadinessPayload>(op.payloadJson)
@@ -1870,7 +2434,12 @@ class KumaAiToolExecutor(
                 }
             }
 
-            proposal.operations.forEach { op ->
+            fun resolveExerciseForExec(rawId: String): Exercise? =
+                exerciseRepository.getExerciseById(rawId)
+                    ?: createdExercisesByOpId[rawId]?.let { exerciseRepository.getExerciseById(it) }
+
+            proposal.operations.forEachIndexed { idx, op ->
+                stepStates[idx] = stepStates[idx].copy(status = AiTaskStatus.RUNNING)
                 when (op.actionType) {
                     AiActionType.CREATE_PROGRAM -> {
                         val dto = json.decodeFromString<StageCreateProgramPayload>(op.payloadJson)
@@ -1883,8 +2452,32 @@ class KumaAiToolExecutor(
                         if (dto.setActive) {
                             trainingProgramRepository.setActiveProgramId(created.id)
                         }
+                        check(trainingProgramRepository.getProgramById(created.id) != null) {
+                            strings?.aiCommitErrorGeneric ?: "Program save verification failed"
+                        }
                         createdProgramId = created.id
                         appliedTitles.add(created.name)
+                    }
+                    AiActionType.UPDATE_PROGRAM -> {
+                        val dto = json.decodeFromString<StageUpdateProgramPayload>(op.payloadJson)
+                        val existing = trainingProgramRepository.getProgramById(dto.programId)
+                            ?: throw IllegalStateException(strings?.aiCommitErrorGeneric ?: "Program not found")
+                        val updated = existing.copy(
+                            name = dto.name ?: existing.name,
+                            description = dto.description ?: existing.description,
+                            category = dto.category ?: existing.category,
+                            activeDays = dto.activeDays ?: existing.activeDays,
+                            isUserRenamed = dto.name != null || existing.isUserRenamed
+                        )
+                        trainingProgramRepository.updateProgram(updated)
+                        if (dto.setActive) {
+                            trainingProgramRepository.setActiveProgramId(updated.id)
+                        }
+                        val persisted = trainingProgramRepository.getProgramById(updated.id)
+                        check(persisted != null && persisted.name == updated.name) {
+                            strings?.aiCommitErrorGeneric ?: "Program update verification failed"
+                        }
+                        appliedTitles.add(persisted.name)
                     }
                     AiActionType.CREATE_EXERCISE -> {
                         val dto = json.decodeFromString<StageCreateExercisePayload>(op.payloadJson)
@@ -1894,13 +2487,20 @@ class KumaAiToolExecutor(
                             equipment = dto.equipment,
                             secondaryMuscles = dto.secondaryMuscles
                         )
+                        check(exerciseRepository.getExerciseById(created.id) != null) {
+                            strings?.aiCommitErrorGeneric ?: "Exercise save verification failed"
+                        }
+                        createdExercisesByOpId[op.id] = created.id
                         appliedTitles.add(created.name)
                     }
                     AiActionType.SAVE_EXERCISE_NOTE -> {
                         val dto = json.decodeFromString<StageSaveExerciseNotePayload>(op.payloadJson)
-                        val ex = exerciseRepository.getExerciseById(dto.exerciseId)
+                        val ex = resolveExerciseForExec(dto.exerciseId)
                             ?: throw IllegalStateException(strings?.aiCommitErrorGeneric ?: "Exercise not found")
                         exerciseRepository.updatePinnedNote(ex.id, dto.note)
+                        check(exerciseRepository.getExerciseById(ex.id)?.pinnedNote == dto.note) {
+                            strings?.aiCommitErrorGeneric ?: "Exercise note verification failed"
+                        }
                         appliedTitles.add(ex.name)
                     }
                     AiActionType.LOG_READINESS -> {
@@ -1912,12 +2512,15 @@ class KumaAiToolExecutor(
                             stress = dto.stress,
                             notes = dto.notes
                         )
+                        check(dailyReadinessRepository.getCheckInForDate(checkIn.dateString)?.id == checkIn.id) {
+                            strings?.aiCommitErrorGeneric ?: "Readiness save verification failed"
+                        }
                         appliedTitles.add("${strings?.dailyReadinessTitle ?: "Daily Readiness"} (${checkIn.overallPercentage}%)")
                     }
                     AiActionType.CREATE_ROUTINE -> {
                         val dto = json.decodeFromString<StageCreateRoutinePayload>(op.payloadJson)
                         val configs = dto.exercises.mapNotNull { item ->
-                            val ex = exerciseRepository.getExerciseById(item.exerciseId) ?: return@mapNotNull null
+                            val ex = resolveExerciseForExec(item.exerciseId) ?: return@mapNotNull null
                             item.toRoutineExerciseConfig(ex)
                         }
                         require(configs.isNotEmpty()) {
@@ -1952,7 +2555,7 @@ class KumaAiToolExecutor(
                             ?: throw IllegalStateException(strings?.aiCommitErrorRoutineMissing ?: "Routine no longer exists")
                         val newConfigs = dto.exercises?.let { list ->
                             val resolved = list.mapNotNull { item ->
-                                val ex = exerciseRepository.getExerciseById(item.exerciseId) ?: return@mapNotNull null
+                                val ex = resolveExerciseForExec(item.exerciseId) ?: return@mapNotNull null
                                 item.toRoutineExerciseConfig(ex)
                             }
                             require(resolved.isNotEmpty()) {
@@ -1999,44 +2602,85 @@ class KumaAiToolExecutor(
                             ?: throw IllegalStateException(strings?.aiCommitErrorRoutineMissing ?: "Routine not found for scheduling")
                         val date = LocalDate.parse(dto.scheduledDate)
                         val displayTitle = strings?.let { resolvedRoutine.localizedTitle(it) } ?: resolvedRoutine.title
-                        workoutScheduleRepository.scheduleRoutine(
+                        val createdEv = workoutScheduleRepository.scheduleRoutine(
                             routineId = resolvedRoutine.id,
                             routineTitle = displayTitle,
                             splitType = resolvedRoutine.splitCategory,
                             scheduledDate = date,
                             notes = dto.notes
                         )
+                        check(workoutScheduleRepository.events.value.any { it.id == createdEv.id }) {
+                            strings?.aiCommitErrorGeneric ?: "Schedule save verification failed"
+                        }
                         appliedTitles.add("$displayTitle (${dto.scheduledDate})")
+                    }
+                    AiActionType.RESCHEDULE_WORKOUT -> {
+                        val dto = json.decodeFromString<StageRescheduleWorkoutPayload>(op.payloadJson)
+                        val newDate = LocalDate.parse(dto.scheduledDate)
+                        workoutScheduleRepository.rescheduleEvent(dto.eventId, newDate)
+                        dto.notes?.let { workoutScheduleRepository.updateEventNotes(dto.eventId, it) }
+                        val verifiedEv = workoutScheduleRepository.events.value.firstOrNull { it.id == dto.eventId }
+                        check(verifiedEv?.scheduledDate == newDate.toString()) {
+                            strings?.aiCommitErrorGeneric ?: "Reschedule verification failed"
+                        }
+                        appliedTitles.add("${verifiedEv?.routineTitleSnapshot ?: op.title} ($newDate)")
                     }
                     AiActionType.CANCEL_SCHEDULE -> {
                         val dto = json.decodeFromString<StageCancelOrDeleteSchedulePayload>(op.payloadJson)
                         workoutScheduleRepository.cancelEvent(dto.eventId)
+                        check(workoutScheduleRepository.events.value.firstOrNull { it.id == dto.eventId }?.status == ScheduleStatus.CANCELLED) {
+                            strings?.aiCommitErrorGeneric ?: "Schedule cancel verification failed"
+                        }
                         appliedTitles.add(op.title)
                     }
                     AiActionType.DELETE_SCHEDULE -> {
                         val dto = json.decodeFromString<StageCancelOrDeleteSchedulePayload>(op.payloadJson)
                         workoutScheduleRepository.deleteEvent(dto.eventId)
+                        check(workoutScheduleRepository.events.value.none { it.id == dto.eventId }) {
+                            strings?.aiCommitErrorGeneric ?: "Schedule delete verification failed"
+                        }
                         appliedTitles.add(op.title)
                     }
                     AiActionType.START_MESOCYCLE -> {
                         val dto = json.decodeFromString<StageStartMesocyclePayload>(op.payloadJson)
-                        mesocycleRepository.startNewMesocycle(
+                        val started = mesocycleRepository.startNewMesocycle(
                             name = dto.name,
                             totalWeeks = dto.totalWeeks,
-                            programId = trainingProgramRepository.activeProgram.id,
+                            programId = createdProgramId ?: trainingProgramRepository.activeProgram.id,
                             deloadWeek = dto.deloadWeek,
                             notes = dto.notes
                         )
+                        check(mesocycleRepository.activeMesocycle.value?.id == started.id) {
+                            strings?.aiCommitErrorGeneric ?: "Mesocycle save verification failed"
+                        }
                         appliedTitles.add(dto.name)
+                    }
+                    AiActionType.UPDATE_MESOCYCLE -> {
+                        val dto = json.decodeFromString<StageUpdateMesocyclePayload>(op.payloadJson)
+                        val current = mesocycleRepository.activeMesocycle.value
+                            ?: throw IllegalStateException(strings?.aiCommitErrorGeneric ?: "No active mesocycle")
+                        val updatedBlock = when (dto.action) {
+                            "ADVANCE_WEEK" -> mesocycleRepository.advanceWeek()
+                            "TOGGLE_DELOAD" -> mesocycleRepository.toggleDeload(dto.forceDeloadActive)
+                            else -> mesocycleRepository.completeMesocycle(current.id)
+                        }
+                        check(updatedBlock != null) { strings?.aiCommitErrorGeneric ?: "Mesocycle update failed" }
+                        appliedTitles.add(updatedBlock.name)
                     }
                     AiActionType.LOG_BODYWEIGHT -> {
                         val dto = json.decodeFromString<StageLogBodyweightPayload>(op.payloadJson)
                         settingsRepository.updateProfile { it.copy(bodyweightKg = dto.weightKg) }
+                        check(settingsRepository.settings.value.profile.bodyweightKg == dto.weightKg) {
+                            strings?.aiCommitErrorGeneric ?: "Bodyweight verification failed"
+                        }
                         appliedTitles.add("${dto.weightKg} ${strings?.unitKg ?: "kg"}")
                     }
                     AiActionType.UPDATE_TRAINING_GOAL -> {
                         val dto = json.decodeFromString<StageUpdateGoalPayload>(op.payloadJson)
                         settingsRepository.updateProfile { it.copy(goal = dto.goal) }
+                        check(settingsRepository.settings.value.profile.goal == dto.goal) {
+                            strings?.aiCommitErrorGeneric ?: "Goal update verification failed"
+                        }
                         appliedTitles.add(strings?.let { dto.goal.label(it) } ?: dto.goal.name)
                     }
                     AiActionType.ADD_EXERCISE_TO_ACTIVE_WORKOUT -> {
@@ -2044,20 +2688,70 @@ class KumaAiToolExecutor(
                         check(workoutRepository.activeWorkout.value != null) {
                             strings?.aiCommitErrorNoActiveWorkout ?: "No active workout session"
                         }
-                        val ex = exerciseRepository.getExerciseById(dto.id)
+                        val ex = resolveExerciseForExec(dto.id)
                             ?: throw IllegalStateException(strings?.aiCommitErrorGeneric ?: "Exercise not found")
                         workoutRepository.addExerciseToActiveWorkout(ex)
+                        check(workoutRepository.activeWorkout.value?.exercises?.any { it.exercise.id == ex.id } == true) {
+                            strings?.aiCommitErrorGeneric ?: "Add exercise verification failed"
+                        }
                         appliedTitles.add(ex.name)
+                    }
+                    AiActionType.START_WORKOUT_SESSION -> {
+                        val dto = json.decodeFromString<StageStartWorkoutPayload>(op.payloadJson)
+                        val resolvedRoutine = dto.routineId?.let { rid ->
+                            routineRepository.getRoutineById(rid)
+                                ?: createdRoutinesByOpId[rid]?.let { routineRepository.getRoutineById(it) }
+                                ?: lastCreatedRoutineId?.let { routineRepository.getRoutineById(it) }
+                        }
+                        if (resolvedRoutine != null) {
+                            workoutRepository.startWorkoutFromRoutine(resolvedRoutine)
+                            appliedTitles.add(strings?.let { resolvedRoutine.localizedTitle(it) } ?: resolvedRoutine.title)
+                        } else {
+                            val title = dto.title?.ifBlank { null } ?: "Freestyle Workout"
+                            workoutRepository.startEmptyWorkout(title)
+                            appliedTitles.add(title)
+                        }
+                        check(workoutRepository.activeWorkout.value != null) {
+                            strings?.aiCommitErrorGeneric ?: "Start workout verification failed"
+                        }
                     }
                     AiActionType.UPDATE_AI_PREFERENCES -> {
                         val dto = json.decodeFromString<StageTextPayload>(op.payloadJson)
                         settingsRepository.update { s -> s.copy(ai = s.ai.copy(preferencesNote = dto.text)) }
+                        check(settingsRepository.settings.value.ai.preferencesNote == dto.text) {
+                            strings?.aiCommitErrorGeneric ?: "Preferences update verification failed"
+                        }
                         appliedTitles.add(op.title)
                     }
                 }
+                stepStates[idx] = stepStates[idx].copy(
+                    status = AiTaskStatus.COMPLETED,
+                    detail = appliedTitles.lastOrNull().orEmpty()
+                )
+                databaseRepo?.saveAiAuditLog(
+                    AiAuditLogEntry(
+                        id = IdGenerator.nextId("aiaudit"),
+                        threadId = threadId,
+                        actionName = op.actionType.name,
+                        riskLevel = riskLevelForOperation(op, proposal.operations.size),
+                        outcome = "VERIFIED",
+                        detail = appliedTitles.lastOrNull().orEmpty()
+                    )
+                )
             }
+
+            val completedSummary = AiTaskExecutionSummary(
+                taskId = taskId,
+                goal = cleanGoal,
+                status = AiTaskStatus.COMPLETED,
+                steps = stepStates.toList(),
+                verifiedCount = stepStates.size,
+                failedCount = 0
+            )
+            databaseRepo?.saveAiTaskRun(threadId, completedSummary)
             val joined = appliedTitles.joinToString(", ")
-            true to (if (strings != null) sanitizeUserFacingText(joined, strings) else joined)
+            val cleanJoined = if (strings != null) sanitizeUserFacingText(joined, strings) else joined
+            CommitExecutionResult(true, cleanJoined, completedSummary)
         } catch (e: Exception) {
             val rawMsg = e.message
             val safeError = if (strings != null) {
@@ -2070,7 +2764,31 @@ class KumaAiToolExecutor(
             } else {
                 rawMsg ?: "Commit failed"
             }
-            false to safeError
+            val failedIdx = stepStates.indexOfFirst { it.status == AiTaskStatus.RUNNING }.coerceAtLeast(0)
+            if (failedIdx < stepStates.size) {
+                stepStates[failedIdx] = stepStates[failedIdx].copy(status = AiTaskStatus.FAILED, detail = safeError)
+            }
+            val failedSummary = AiTaskExecutionSummary(
+                taskId = taskId,
+                goal = cleanGoal,
+                status = AiTaskStatus.FAILED,
+                steps = stepStates.toList(),
+                verifiedCount = stepStates.count { it.status == AiTaskStatus.COMPLETED },
+                failedCount = stepStates.count { it.status == AiTaskStatus.FAILED }.coerceAtLeast(1),
+                errorMessage = safeError
+            )
+            databaseRepo?.saveAiTaskRun(threadId, failedSummary)
+            databaseRepo?.saveAiAuditLog(
+                AiAuditLogEntry(
+                    id = IdGenerator.nextId("aiaudit"),
+                    threadId = threadId,
+                    actionName = stepStates.getOrNull(failedIdx)?.actionName ?: "BATCH",
+                    riskLevel = AiActionRiskLevel.SAFE_WRITE,
+                    outcome = "FAILED",
+                    detail = safeError
+                )
+            )
+            CommitExecutionResult(false, safeError, failedSummary)
         }
     }
 
@@ -2236,6 +2954,41 @@ class KumaAiToolExecutor(
                     val dto = json.decodeFromString<StageLogReadinessPayload>(op.payloadJson)
                     buildLogReadinessPreview(dto)
                 }
+                AiActionType.UPDATE_PROGRAM -> {
+                    val dto = json.decodeFromString<StageUpdateProgramPayload>(op.payloadJson)
+                    val target = dto.name ?: trainingProgramRepository.getProgramById(dto.programId)?.name ?: op.title
+                    AiOperationPreviewDetail(
+                        routineName = target,
+                        fieldChanges = listOf(AiFieldChangePreview("routine_name", afterValue = target))
+                    )
+                }
+                AiActionType.RESCHEDULE_WORKOUT -> {
+                    val dto = json.decodeFromString<StageRescheduleWorkoutPayload>(op.payloadJson)
+                    AiOperationPreviewDetail(
+                        fieldChanges = listOf(
+                            AiFieldChangePreview("routine_name", afterValue = op.subtitle.ifBlank { op.title }),
+                            AiFieldChangePreview("schedule_date", afterValue = dto.scheduledDate)
+                        )
+                    )
+                }
+                AiActionType.UPDATE_MESOCYCLE -> {
+                    val dto = json.decodeFromString<StageUpdateMesocyclePayload>(op.payloadJson)
+                    AiOperationPreviewDetail(
+                        fieldChanges = listOf(
+                            AiFieldChangePreview("routine_name", afterValue = op.subtitle.ifBlank { op.title }),
+                            AiFieldChangePreview("notes", afterValue = dto.action)
+                        )
+                    )
+                }
+                AiActionType.START_WORKOUT_SESSION -> {
+                    val dto = json.decodeFromString<StageStartWorkoutPayload>(op.payloadJson)
+                    val title = dto.title ?: op.title
+                    AiOperationPreviewDetail(
+                        routineId = dto.routineId,
+                        routineName = title,
+                        fieldChanges = listOf(AiFieldChangePreview("routine_name", afterValue = title))
+                    )
+                }
             }
         } catch (_: Exception) {
             AiOperationPreviewDetail()
@@ -2274,10 +3027,27 @@ class KumaAiToolExecutor(
         return AiOperationPreviewDetail(fieldChanges = changes)
     }
 
-    private fun buildCreateRoutinePreview(dto: StageCreateRoutinePayload): AiOperationPreviewDetail {
+    private fun buildCreateRoutinePreview(
+        dto: StageCreateRoutinePayload,
+        session: KumaAiToolSessionState? = null
+    ): AiOperationPreviewDetail {
         val afterItems = dto.exercises.mapNotNull { item ->
-            val ex = exerciseRepository.getExerciseById(item.exerciseId) ?: return@mapNotNull null
-            item.toRoutineExerciseConfig(ex).toPreviewItem()
+            val (existingEx, pendingEx) = session?.let { findExerciseByIdOrPending(item.exerciseId, it) }
+                ?: (exerciseRepository.getExerciseById(item.exerciseId) to null)
+            when {
+                existingEx != null -> item.toRoutineExerciseConfig(existingEx).toPreviewItem()
+                pendingEx != null -> AiExercisePreviewItem(
+                    exerciseId = item.exerciseId,
+                    name = pendingEx.name,
+                    primaryMuscleCode = pendingEx.primaryMuscle.name,
+                    equipmentCode = pendingEx.equipment.name,
+                    sets = item.targetSets,
+                    reps = item.targetReps,
+                    weightKg = item.targetWeightKg,
+                    restSeconds = item.restTimerSeconds
+                )
+                else -> null
+            }
         }
         return AiOperationPreviewDetail(
             routineName = dto.title,
@@ -2583,7 +3353,8 @@ class KumaAiToolExecutor(
                 "threadId|workoutExerciseId|targetWeightKg|setConfigs|targetSets|targetReps|" +
                 "restTimerSeconds|isScheduledToday|scheduledDays|scheduledDayNames|splitCategory|" +
                 "muscleFocus|estimatedDurationMinutes|bestWeightKg|bestReps|volumeKg|durationMin|" +
-                "completedSets|readinessPct|weeklySets|weeklyScheduledToday|isDeloadActive|payloadJson"
+                "completedSets|readinessPct|weeklySets|weeklyScheduledToday|isDeloadActive|payloadJson|" +
+                "longTermMemories|recentTaskRuns|trainingPrograms|pendingExerciseId|pendingProgramId|memoryId"
 
         private val PARENTHETICAL_INTERNAL_KV_REGEX = Regex(
             """\s*[(\[]\s*`?(?:$INTERNAL_KEY_ALTERNATION|id)`?\s*[:=]\s*[^)\]\n]+[)\]]"""

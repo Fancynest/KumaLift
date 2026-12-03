@@ -54,6 +54,7 @@ import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
+import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.domain.model.AppLanguage
@@ -66,6 +67,7 @@ fun WorkoutSummaryScreen(
     workout: Workout? = null,
     workoutRepository: WorkoutRepository? = null,
     settingsRepository: SettingsRepository? = null,
+    personalRecordRepository: PersonalRecordRepository? = null,
     onSaveAndClose: () -> Unit
 ) {
     val settings = settingsRepository?.settings?.collectAsState()?.value
@@ -99,6 +101,8 @@ fun WorkoutSummaryScreen(
             workout = workout,
             workoutRepository = workoutRepository,
             settingsRepository = settingsRepository,
+            personalRecordRepository = personalRecordRepository,
+            allowSessionSwitching = true,
             onDismiss = { showShareWorkoutDialog = false }
         )
     }

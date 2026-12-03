@@ -325,5 +325,76 @@ actual class DatabaseDriverFactory {
                 0
             )
         } catch (_: Exception) {}
+        try {
+            driver.execute(null, "ALTER TABLE ai_chat_messages ADD COLUMN taskExecutionJson TEXT DEFAULT NULL;", 0)
+        } catch (_: Exception) {}
+        try {
+            driver.execute(
+                null,
+                """
+                CREATE TABLE IF NOT EXISTS ai_long_term_memories (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    category TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    keywords TEXT NOT NULL DEFAULT '',
+                    importance INTEGER NOT NULL DEFAULT 3,
+                    isActive INTEGER NOT NULL DEFAULT 1,
+                    hitCount INTEGER NOT NULL DEFAULT 0,
+                    createdAtEpochMs INTEGER NOT NULL,
+                    updatedAtEpochMs INTEGER NOT NULL
+                );
+                """.trimIndent(),
+                0
+            )
+            driver.execute(
+                null,
+                "CREATE INDEX IF NOT EXISTS idx_ai_memories_active ON ai_long_term_memories(isActive, importance DESC, updatedAtEpochMs DESC);",
+                0
+            )
+        } catch (_: Exception) {}
+        try {
+            driver.execute(
+                null,
+                """
+                CREATE TABLE IF NOT EXISTS ai_task_runs (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    threadId TEXT NOT NULL,
+                    goal TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    stepsJson TEXT NOT NULL DEFAULT '[]',
+                    createdAtEpochMs INTEGER NOT NULL,
+                    updatedAtEpochMs INTEGER NOT NULL
+                );
+                """.trimIndent(),
+                0
+            )
+            driver.execute(
+                null,
+                "CREATE INDEX IF NOT EXISTS idx_ai_task_runs_updated ON ai_task_runs(updatedAtEpochMs DESC);",
+                0
+            )
+        } catch (_: Exception) {}
+        try {
+            driver.execute(
+                null,
+                """
+                CREATE TABLE IF NOT EXISTS ai_audit_logs (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    threadId TEXT NOT NULL,
+                    actionName TEXT NOT NULL,
+                    riskLevel TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    detail TEXT NOT NULL DEFAULT '',
+                    createdAtEpochMs INTEGER NOT NULL
+                );
+                """.trimIndent(),
+                0
+            )
+            driver.execute(
+                null,
+                "CREATE INDEX IF NOT EXISTS idx_ai_audit_logs_time ON ai_audit_logs(createdAtEpochMs DESC);",
+                0
+            )
+        } catch (_: Exception) {}
     }
 }

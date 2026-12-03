@@ -1,16 +1,24 @@
 package com.bearbones.kumalift.features.share
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,23 +38,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -67,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -89,6 +108,7 @@ import com.bearbones.kumalift.core.media.rememberSharePhotoMediaLaunchers
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
+import com.bearbones.kumalift.domain.model.ShareCustomStyleSlot
 import com.bearbones.kumalift.domain.model.ShareItemOffset
 import com.bearbones.kumalift.domain.model.UserSettings
 import com.bearbones.kumalift.domain.model.Workout
@@ -100,8 +120,10 @@ import com.bearbones.kumalift.domain.share.ShareBackgroundMode
 import com.bearbones.kumalift.domain.share.ShareCardTemplateStyle
 import com.bearbones.kumalift.domain.share.ShareLayoutKeys
 import com.bearbones.kumalift.domain.share.WorkoutShareStatsBuilder
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class ShareControlTab {
@@ -110,7 +132,7 @@ private enum class ShareControlTab {
     STYLE
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun WorkoutShareEditorDialog(
     workout: Workout,
@@ -143,6 +165,18 @@ fun WorkoutShareEditorDialog(
     var templateStyle by remember { mutableStateOf(ShareCardTemplateStyle.HEVY_CLASSIC) }
     var noPhotoBackground by remember { mutableStateOf(ShareBackgroundMode.GRADIENT) }
     var accentPreset by remember { mutableStateOf(ShareAccentPreset.LIME) }
+    var solidBgArgb by remember(settings.share.customSolidBackgroundArgb) {
+        mutableStateOf(settings.share.customSolidBackgroundArgb)
+    }
+    var accentArgb by remember(settings.share.customAccentArgb) {
+        mutableStateOf(settings.share.customAccentArgb)
+    }
+    var customStyleSlots by remember(settings.share.customStyleSlots) {
+        mutableStateOf(settings.share.customStyleSlots)
+    }
+    var activeCustomSlotIndex by remember { mutableStateOf<Int?>(null) }
+    var slotModalIndex by remember { mutableStateOf<Int?>(null) }
+    var slotModalName by remember { mutableStateOf("") }
     var selectedStatIds by remember(settings.share.selectedWorkoutStatIds) {
         mutableStateOf(
             WorkoutShareStatsBuilder.sanitizeSelectedStatIds(settings.share.selectedWorkoutStatIds)
@@ -161,11 +195,12 @@ fun WorkoutShareEditorDialog(
 
     var isExporting by remember { mutableStateOf(false) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    val showFeedback: (String) -> Unit = { msg -> feedbackMessage = msg }
     var showCameraDeniedDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(feedbackMessage) {
         if (feedbackMessage != null) {
-            delay(2300L)
+            delay(2200L)
             feedbackMessage = null
         }
     }
@@ -234,26 +269,184 @@ fun WorkoutShareEditorDialog(
 
     val captureController = rememberShareCaptureController()
 
+    val saveCardToGallery: (Boolean, String, String) -> Unit = { transparentOnly, fileNamePrefix, successMsg ->
+        scope.launch {
+            isExporting = true
+            val bmp = captureController.captureBitmap(transparentOnly = transparentOnly)
+            val status = if (bmp != null) {
+                ShareImageExporter.saveBitmapToGallery(bmp, fileNamePrefix)
+            } else {
+                ShareSaveStatus.ERROR_WRITE
+            }
+            val msg = when (status) {
+                ShareSaveStatus.SUCCESS -> successMsg
+                ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
+                ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
+            }
+            showFeedback(msg)
+            isExporting = false
+        }
+    }
+
     fun persistShareSettings(
         nextStatIds: List<String> = selectedStatIds,
         nextPositions: Map<String, ShareItemOffset> = customItemPositions,
         nextScales: Map<String, Float> = customItemScales,
-        nextWatermark: Boolean = showBrandWatermark
+        nextWatermark: Boolean = showBrandWatermark,
+        nextSolidBgArgb: Long = solidBgArgb,
+        nextAccentArgb: Long = accentArgb,
+        nextCustomSlots: List<ShareCustomStyleSlot> = customStyleSlots
     ) {
         selectedStatIds = nextStatIds
         customItemPositions = nextPositions
         customItemScales = nextScales
         showBrandWatermark = nextWatermark
+        solidBgArgb = nextSolidBgArgb
+        accentArgb = nextAccentArgb
+        customStyleSlots = nextCustomSlots
         settingsRepository?.update { cur ->
             cur.copy(
                 share = cur.share.copy(
                     selectedWorkoutStatIds = nextStatIds,
                     customItemPositions = nextPositions,
                     customItemScales = nextScales,
-                    showBrandWatermark = nextWatermark
+                    showBrandWatermark = nextWatermark,
+                    customSolidBackgroundArgb = nextSolidBgArgb,
+                    customAccentArgb = nextAccentArgb,
+                    customStyleSlots = nextCustomSlots
                 )
             )
         }
+    }
+
+    fun applyCustomStyleSlot(slot: ShareCustomStyleSlot) {
+        val parsedStyle = ShareCardTemplateStyle.entries.firstOrNull { it.name == slot.templateStyleName }
+            ?: ShareCardTemplateStyle.HEVY_CLASSIC
+        val parsedRatio = ShareAspectRatio.entries.firstOrNull { it.name == slot.aspectRatioName }
+            ?: ShareAspectRatio.PORTRAIT
+        val parsedBgMode = ShareBackgroundMode.entries.firstOrNull {
+            it.name == slot.backgroundModeName && it != ShareBackgroundMode.PHOTO && it != ShareBackgroundMode.TRANSPARENT
+        } ?: ShareBackgroundMode.SOLID_COLOR
+        val sanitizedStats = WorkoutShareStatsBuilder.sanitizeSelectedStatIds(slot.selectedWorkoutStatIds)
+
+        templateStyle = parsedStyle
+        aspectRatio = parsedRatio
+        noPhotoBackground = parsedBgMode
+        activeCustomSlotIndex = slot.slotIndex
+        selectedItemKey = null
+        persistShareSettings(
+            nextStatIds = sanitizedStats,
+            nextPositions = slot.customItemPositions,
+            nextScales = slot.customItemScales,
+            nextWatermark = slot.showBrandWatermark,
+            nextSolidBgArgb = slot.solidBackgroundColorArgb,
+            nextAccentArgb = slot.accentColorArgb
+        )
+    }
+
+    fun saveCustomStyleSlot(slotIndex: Int, rawName: String) {
+        val resolvedName = rawName.trim().ifBlank { s.shareCustomStyleDefaultName(slotIndex + 1) }
+        val newSlot = ShareCustomStyleSlot(
+            slotIndex = slotIndex,
+            name = resolvedName,
+            templateStyleName = templateStyle.name,
+            aspectRatioName = aspectRatio.name,
+            backgroundModeName = noPhotoBackground.name,
+            solidBackgroundColorArgb = solidBgArgb,
+            accentColorArgb = accentArgb,
+            selectedWorkoutStatIds = selectedStatIds,
+            customItemPositions = customItemPositions,
+            customItemScales = customItemScales,
+            showBrandWatermark = showBrandWatermark
+        )
+        val updatedSlots = (customStyleSlots.filterNot { it.slotIndex == slotIndex } + newSlot)
+            .sortedBy { it.slotIndex }
+        activeCustomSlotIndex = slotIndex
+        persistShareSettings(nextCustomSlots = updatedSlots)
+    }
+
+    val editingSlotIdx = slotModalIndex
+    if (editingSlotIdx != null) {
+        val existingSlot = customStyleSlots.firstOrNull { it.slotIndex == editingSlotIdx }
+        AlertDialog(
+            onDismissRequest = { slotModalIndex = null },
+            containerColor = KumaColors.SurfaceDim,
+            title = {
+                Text(
+                    text = if (existingSlot == null) s.shareSaveCustomStyleTitle else s.shareManageCustomStyleTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = slotModalName,
+                        onValueChange = { slotModalName = it.take(24) },
+                        singleLine = true,
+                        label = { Text(s.shareCustomStyleNameLabel) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (existingSlot != null) {
+                        OutlinedButton(
+                            onClick = {
+                                saveCustomStyleSlot(editingSlotIdx, slotModalName)
+                                slotModalIndex = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            border = BorderStroke(1.dp, colors.accentText.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = s.shareUpdateCustomStyleAction,
+                                color = colors.accentText,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                val remaining = customStyleSlots.filterNot { it.slotIndex == editingSlotIdx }
+                                if (activeCustomSlotIndex == editingSlotIdx) {
+                                    activeCustomSlotIndex = null
+                                }
+                                persistShareSettings(nextCustomSlots = remaining)
+                                slotModalIndex = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = s.shareDeleteCustomStyleAction,
+                                color = colors.error
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (existingSlot == null) {
+                            saveCustomStyleSlot(editingSlotIdx, slotModalName)
+                        } else {
+                            val updatedName = slotModalName.trim().ifBlank { existingSlot.name }
+                            val updatedSlot = existingSlot.copy(name = updatedName)
+                            val updatedSlots = (customStyleSlots.filterNot { it.slotIndex == editingSlotIdx } + updatedSlot)
+                                .sortedBy { it.slotIndex }
+                            persistShareSettings(nextCustomSlots = updatedSlots)
+                        }
+                        slotModalIndex = null
+                    }
+                ) {
+                    Text(s.save, color = colors.accentText, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { slotModalIndex = null }) {
+                    Text(s.cancel, color = colors.textSecondary)
+                }
+            }
+        )
     }
 
     if (showCameraDeniedDialog) {
@@ -331,23 +524,7 @@ fun WorkoutShareEditorDialog(
                 )
                 IconButton(
                     enabled = !isExporting,
-                    onClick = {
-                        scope.launch {
-                            isExporting = true
-                            val bmp = captureController.captureBitmap(transparentOnly = false)
-                            val status = if (bmp != null) {
-                                ShareImageExporter.saveBitmapToGallery(bmp, "kumalift_workout")
-                            } else {
-                                ShareSaveStatus.ERROR_WRITE
-                            }
-                            feedbackMessage = when (status) {
-                                ShareSaveStatus.SUCCESS -> s.shareSavedToGalleryToast
-                                ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
-                                ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
-                            }
-                            isExporting = false
-                        }
-                    }
+                    onClick = { saveCardToGallery(false, "kumalift_workout", s.shareSavedToGalleryToast) }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Download,
@@ -367,7 +544,7 @@ fun WorkoutShareEditorDialog(
                                 false
                             }
                             if (!ok) {
-                                feedbackMessage = s.shareFailedToast
+                                showFeedback(s.shareFailedToast)
                             }
                             isExporting = false
                         }
@@ -452,7 +629,7 @@ fun WorkoutShareEditorDialog(
                     SharePreviewStage(
                         aspectRatio = aspectRatio,
                         controller = captureController,
-                        maxPreviewHeightDp = 330f
+                        maxPreviewHeightDp = null
                     ) { isTransparentExport ->
                         WorkoutShareCardContent(
                             data = shareData,
@@ -473,6 +650,8 @@ fun WorkoutShareEditorDialog(
                             selectedItemKey = selectedItemKey,
                             isTransparentExport = isTransparentExport,
                             isExportingRender = captureController.isExportingRender,
+                            solidBackgroundColor = Color(solidBgArgb),
+                            accentColor = Color(accentArgb),
                             onSelectItem = { selectedItemKey = it },
                             onDragItem = { key, nextPos ->
                                 customItemPositions = customItemPositions.toMutableMap().apply {
@@ -490,125 +669,333 @@ fun WorkoutShareEditorDialog(
                 }
 
                 // Inline auto-dismissing toast banner inside preview stage
-                feedbackMessage?.let { msg ->
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 10.dp)
-                            .clip(PillShape)
-                            .background(KumaColors.SurfaceDim.copy(alpha = 0.94f))
-                            .border(1.dp, colors.border, PillShape)
-                            .clickable { feedbackMessage = null }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.SemiBold
+                val currentFeedback = feedbackMessage
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = currentFeedback != null,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp)
+                ) {
+                    if (currentFeedback != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(KumaColors.SurfaceDim.copy(alpha = 0.96f))
+                                .border(1.dp, colors.border, PillShape)
+                                .clickable {
+                                    feedbackMessage = null
+                                }
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = currentFeedback,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             )
-                        )
+                            IconButton(
+                                onClick = {
+                                    feedbackMessage = null
+                                },
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = s.shareDismissNotice,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Hint OR active item size/reset bar above sheet
+            // Compact Element Selector & Size / Position Bar (preserves spacious Preview Stage)
             val activeKey = selectedItemKey
-            if (activeKey != null) {
-                val activeLabel = when (activeKey) {
-                    ShareLayoutKeys.WORKOUT_TITLE -> s.shareItemTitleLabel
-                    ShareLayoutKeys.BRAND_MARK -> s.shareItemWatermarkLabel
-                    else -> shareData.candidates.firstOrNull { it.id == activeKey }?.label ?: activeKey
-                }
-                val currentScale = (customItemScales[activeKey] ?: 1f).coerceIn(0.6f, 2.0f)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "$activeLabel · ${s.shareItemSizeLabel} ${(currentScale * 100).roundToInt()}%",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.accentText,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        modifier = Modifier.width(126.dp)
-                    )
-                    Slider(
-                        value = currentScale,
-                        onValueChange = { nextScale ->
-                            customItemScales = customItemScales.toMutableMap().apply {
-                                put(activeKey, nextScale.coerceIn(0.6f, 2.0f))
-                            }
-                        },
-                        onValueChangeFinished = {
-                            persistShareSettings(nextScales = customItemScales)
-                        },
-                        valueRange = 0.6f..2.0f,
-                        modifier = Modifier.weight(1f).height(26.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = colors.accentFill,
-                            activeTrackColor = colors.accentFill,
-                            inactiveTrackColor = colors.surfaceVariant
-                        )
-                    )
-                    TextButton(
-                        onClick = {
-                            val nextScales = customItemScales.toMutableMap().apply { remove(activeKey) }
-                            persistShareSettings(nextScales = nextScales)
-                        }
-                    ) {
-                        Text("100%", color = colors.textSecondary, fontSize = 11.sp)
-                    }
-                    IconButton(
-                        onClick = { selectedItemKey = null },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = s.done,
-                            tint = colors.accentText,
-                            modifier = Modifier.size(16.dp)
-                        )
+            val defaults = remember(templateStyle, selectedStatIds) {
+                ShareLayoutKeys.defaultPositions(
+                    style = templateStyle,
+                    visibleStatIds = selectedStatIds
+                )
+            }
+            var showElementPickerMenu by remember { mutableStateOf(false) }
+            val selectableElements = remember(visibleStats, showBrandWatermark, s) {
+                buildList {
+                    visibleStats.forEach { add(it.id to it.label) }
+                    add(ShareLayoutKeys.WORKOUT_TITLE to s.shareItemTitleLabel)
+                    if (showBrandWatermark) {
+                        add(ShareLayoutKeys.BRAND_MARK to s.shareItemWatermarkLabel)
                     }
                 }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = s.shareItemTapHint,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary, fontSize = 11.sp)
-                    )
-                    if (customItemPositions.isNotEmpty() || customItemScales.isNotEmpty()) {
-                        TextButton(
-                            onClick = {
-                                selectedItemKey = null
-                                persistShareSettings(nextPositions = emptyMap(), nextScales = emptyMap())
-                                feedbackMessage = null
-                            }
+            }
+            val activeLabel = selectableElements.firstOrNull { it.first == activeKey }?.second ?: s.edit
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
+            ) {
+                if (activeKey != null) {
+                    val currentScale = (customItemScales[activeKey] ?: 1f).coerceIn(0.5f, 2.0f)
+                    val currentPos = customItemPositions[activeKey] ?: defaults[activeKey] ?: ShareItemOffset(0.5f, 0.5f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceVariant.copy(alpha = 0.72f))
+                            .border(1.dp, colors.accentTint, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        // Row 1: Element Switcher Dropdown + Size Slider + 100% + Done
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.RestartAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = colors.accentText
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(colors.accentTint)
+                                        .clickable { showElementPickerMenu = true }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "$activeLabel ${(currentScale * 100).roundToInt()}%",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = colors.accentText,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = colors.accentText,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    val next = (currentScale - 0.1f).coerceIn(0.5f, 2.0f)
+                                    customItemScales = customItemScales.toMutableMap().apply { put(activeKey, next) }
+                                    persistShareSettings(nextScales = customItemScales)
+                                },
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = null, tint = colors.accentText, modifier = Modifier.size(14.dp))
+                            }
+                            Slider(
+                                value = currentScale,
+                                onValueChange = { nextScale ->
+                                    customItemScales = customItemScales.toMutableMap().apply {
+                                        put(activeKey, nextScale.coerceIn(0.5f, 2.0f))
+                                    }
+                                },
+                                onValueChangeFinished = {
+                                    persistShareSettings(nextScales = customItemScales)
+                                },
+                                valueRange = 0.5f..2.0f,
+                                modifier = Modifier.weight(1f).height(24.dp),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.accentFill,
+                                    activeTrackColor = colors.accentFill,
+                                    inactiveTrackColor = colors.surfaceVariant
+                                )
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(s.shareResetLayoutAction, color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            IconButton(
+                                onClick = {
+                                    val next = (currentScale + 0.1f).coerceIn(0.5f, 2.0f)
+                                    customItemScales = customItemScales.toMutableMap().apply { put(activeKey, next) }
+                                    persistShareSettings(nextScales = customItemScales)
+                                },
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, tint = colors.accentText, modifier = Modifier.size(14.dp))
+                            }
+                            IconButton(
+                                onClick = { selectedItemKey = null },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = s.done, tint = colors.accentText, modifier = Modifier.size(16.dp))
+                            }
                         }
+
+                        // Row 2: Nudge Arrows [<-][^][v][->] + Align Presets + Reset Item
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                listOf(
+                                    Icons.AutoMirrored.Filled.ArrowBack to (-0.03f to 0f),
+                                    Icons.Default.ArrowUpward to (0f to -0.03f),
+                                    Icons.Default.ArrowDownward to (0f to 0.03f),
+                                    Icons.AutoMirrored.Filled.ArrowForward to (0.03f to 0f)
+                                ).forEach { (icon, delta) ->
+                                    IconButton(
+                                        onClick = {
+                                            val next = ShareLayoutKeys.clampOffset(
+                                                currentPos.x + delta.first,
+                                                currentPos.y + delta.second
+                                            )
+                                            customItemPositions = customItemPositions.toMutableMap().apply { put(activeKey, next) }
+                                            persistShareSettings(nextPositions = customItemPositions)
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(icon, contentDescription = null, tint = colors.accentText, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    s.shareAlignTopAction to ShareLayoutKeys.clampOffset(currentPos.x, 0.08f),
+                                    s.shareAlignCenterAction to ShareLayoutKeys.clampOffset(0.5f, 0.5f),
+                                    s.shareAlignBottomAction to ShareLayoutKeys.clampOffset(currentPos.x, 0.90f)
+                                ).forEach { (alignLabel, targetOffset) ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(PillShape)
+                                            .background(KumaColors.CanvasLowest)
+                                            .clickable {
+                                                customItemPositions = customItemPositions.toMutableMap().apply { put(activeKey, targetOffset) }
+                                                persistShareSettings(nextPositions = customItemPositions)
+                                            }
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(alignLabel, fontSize = 10.sp, color = colors.textSecondary)
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val nextScales = customItemScales.toMutableMap().apply { remove(activeKey) }
+                                        val nextPositions = customItemPositions.toMutableMap().apply { remove(activeKey) }
+                                        persistShareSettings(nextPositions = nextPositions, nextScales = nextScales)
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = s.shareResetItemAction,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(colors.surfaceVariant)
+                                .border(1.dp, colors.border, PillShape)
+                                .clickable { showElementPickerMenu = true }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = s.edit,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentText
+                            )
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colors.accentText,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = s.shareItemTapHint,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary, fontSize = 11.sp)
+                        )
+                        if (customItemPositions.isNotEmpty() || customItemScales.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    selectedItemKey = null
+                                    persistShareSettings(nextPositions = emptyMap(), nextScales = emptyMap())
+                                    feedbackMessage = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.RestartAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = colors.accentText
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(s.shareResetLayoutAction, color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = showElementPickerMenu,
+                    onDismissRequest = { showElementPickerMenu = false },
+                    containerColor = KumaColors.SurfaceDim
+                ) {
+                    selectableElements.forEach { (key, label) ->
+                        val isCur = key == activeKey
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = label,
+                                    fontWeight = if (isCur) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isCur) colors.accentText else colors.textPrimary,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            onClick = {
+                                selectedItemKey = key
+                                showElementPickerMenu = false
+                            },
+                            trailingIcon = if (isCur) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = colors.accentText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null
+                        )
                     }
                 }
             }
@@ -630,7 +1017,7 @@ fun WorkoutShareEditorDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
@@ -670,10 +1057,10 @@ fun WorkoutShareEditorDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(250.dp)
+                            .height(205.dp)
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp)
-                            .padding(bottom = 14.dp),
+                            .padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         when (activeTab) {
@@ -709,7 +1096,7 @@ fun WorkoutShareEditorDialog(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable {
                                                     if (!isActive && selectedStatIds.size >= MAX_WORKOUT_SHARE_STATS) {
-                                                        feedbackMessage = s.shareMaxStatsReachedNotice(MAX_WORKOUT_SHARE_STATS)
+                                                        showFeedback(s.shareMaxStatsReachedNotice(MAX_WORKOUT_SHARE_STATS))
                                                     } else {
                                                         feedbackMessage = null
                                                         val nextIds = WorkoutShareStatsBuilder.toggleStatSelection(
@@ -780,21 +1167,8 @@ fun WorkoutShareEditorDialog(
 
                                 OutlinedButton(
                                     onClick = {
-                                        if (isExporting) return@OutlinedButton
-                                        scope.launch {
-                                            isExporting = true
-                                            val bmp = captureController.captureBitmap(transparentOnly = true)
-                                            val status = if (bmp != null) {
-                                                ShareImageExporter.saveBitmapToGallery(bmp, "kumalift_template")
-                                            } else {
-                                                ShareSaveStatus.ERROR_WRITE
-                                            }
-                                            feedbackMessage = when (status) {
-                                                ShareSaveStatus.SUCCESS -> s.shareTemplateSavedToast
-                                                ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
-                                                ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
-                                            }
-                                            isExporting = false
+                                        if (!isExporting) {
+                                            saveCardToGallery(true, "kumalift_template", s.shareTemplateSavedToast)
                                         }
                                     },
                                     enabled = !isExporting,
@@ -815,7 +1189,12 @@ fun WorkoutShareEditorDialog(
                             }
 
                             ShareControlTab.BACKGROUND -> {
-                                // Visual tile grid like video's Background tab: Camera | Gallery | Solid | Gradient
+                                val selectNoPhotoBackground: (ShareBackgroundMode) -> Unit = { mode ->
+                                    ShareImageExporter.deleteTempSharePhoto(selectedPhotoPath)
+                                    selectedPhotoPath = null
+                                    decodedPhoto = null
+                                    noPhotoBackground = mode
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -839,13 +1218,9 @@ fun WorkoutShareEditorDialog(
                                         label = s.shareBackgroundSolid,
                                         icon = Icons.Default.LayersClear,
                                         isSelected = decodedPhoto == null && noPhotoBackground == ShareBackgroundMode.SOLID_COLOR,
+                                        previewColor = Color(solidBgArgb),
                                         modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            ShareImageExporter.deleteTempSharePhoto(selectedPhotoPath)
-                                            selectedPhotoPath = null
-                                            decodedPhoto = null
-                                            noPhotoBackground = ShareBackgroundMode.SOLID_COLOR
-                                        }
+                                        onClick = { selectNoPhotoBackground(ShareBackgroundMode.SOLID_COLOR) }
                                     )
                                     BgOptionTile(
                                         label = s.shareBackgroundGradient,
@@ -853,16 +1228,19 @@ fun WorkoutShareEditorDialog(
                                         isSelected = decodedPhoto == null && noPhotoBackground == ShareBackgroundMode.GRADIENT,
                                         modifier = Modifier.weight(1f),
                                         useGradientPreview = true,
-                                        onClick = {
-                                            ShareImageExporter.deleteTempSharePhoto(selectedPhotoPath)
-                                            selectedPhotoPath = null
-                                            decodedPhoto = null
-                                            noPhotoBackground = ShareBackgroundMode.GRADIENT
-                                        }
+                                        onClick = { selectNoPhotoBackground(ShareBackgroundMode.GRADIENT) }
                                     )
                                 }
 
-                                if (decodedPhoto != null) {
+                                if (decodedPhoto == null && noPhotoBackground == ShareBackgroundMode.SOLID_COLOR) {
+                                    SectionTitle(s.shareSolidColorSection)
+                                    ShareColorPickerPanel(
+                                        colorArgb = solidBgArgb,
+                                        includeAlpha = true,
+                                        onColorChanged = { solidBgArgb = it },
+                                        onColorCommitted = { persistShareSettings(nextSolidBgArgb = it) }
+                                    )
+                                } else if (decodedPhoto != null) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -890,44 +1268,109 @@ fun WorkoutShareEditorDialog(
 
                             ShareControlTab.STYLE -> {
                                 SectionTitle(s.shareTemplateStyleSection)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    listOf(
-                                        ShareCardTemplateStyle.HEVY_CLASSIC to s.shareTemplateHevyClassic,
-                                        ShareCardTemplateStyle.BOLD_CENTER to s.shareTemplateBoldCenter,
-                                        ShareCardTemplateStyle.MINIMAL_CORNER to s.shareTemplateMinimalCorner
-                                    ).forEach { (styleOpt, label) ->
-                                        val isSelected = templateStyle == styleOpt
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(if (isSelected) colors.accentTint else colors.surfaceVariant)
-                                                .border(
-                                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                                    color = if (isSelected) colors.accentText else colors.border,
-                                                    shape = RoundedCornerShape(12.dp)
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        listOf(
+                                            ShareCardTemplateStyle.HEVY_CLASSIC to s.shareTemplateHevyClassic,
+                                            ShareCardTemplateStyle.BOLD_CENTER to s.shareTemplateBoldCenter,
+                                            ShareCardTemplateStyle.MINIMAL_CORNER to s.shareTemplateMinimalCorner
+                                        ).forEach { (styleOpt, label) ->
+                                            val isSelected = activeCustomSlotIndex == null && templateStyle == styleOpt
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(42.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (isSelected) colors.accentTint else colors.surfaceVariant)
+                                                    .border(
+                                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                                        color = if (isSelected) colors.accentText else colors.border,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable {
+                                                        activeCustomSlotIndex = null
+                                                        templateStyle = styleOpt
+                                                        // Apply template's preset item placements smoothly
+                                                        persistShareSettings(nextPositions = emptyMap())
+                                                    }
+                                                    .padding(horizontal = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isSelected) colors.accentText else colors.textPrimary
+                                                    )
                                                 )
-                                                .clickable {
-                                                    templateStyle = styleOpt
-                                                    // Apply template's preset item placements smoothly
-                                                    persistShareSettings(nextPositions = emptyMap())
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        (0..2).forEach { slotIdx ->
+                                            val slot = customStyleSlots.firstOrNull { it.slotIndex == slotIdx }
+                                            val isSelected = activeCustomSlotIndex == slotIdx
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(42.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (isSelected) colors.accentTint else colors.surfaceVariant)
+                                                    .border(
+                                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                                        color = if (isSelected) colors.accentText else colors.border,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            if (slot == null) {
+                                                                slotModalName = s.shareCustomStyleDefaultName(slotIdx + 1)
+                                                                slotModalIndex = slotIdx
+                                                            } else if (isSelected) {
+                                                                slotModalName = slot.name
+                                                                slotModalIndex = slotIdx
+                                                            } else {
+                                                                applyCustomStyleSlot(slot)
+                                                            }
+                                                        },
+                                                        onLongClick = {
+                                                            if (slot != null) {
+                                                                slotModalName = slot.name
+                                                                slotModalIndex = slotIdx
+                                                            }
+                                                        }
+                                                    )
+                                                    .padding(horizontal = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (slot == null) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Add,
+                                                        contentDescription = s.shareSaveCustomStyleTitle,
+                                                        tint = colors.textSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = slot.name,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (isSelected) colors.accentText else colors.textPrimary
+                                                        )
+                                                    )
                                                 }
-                                                .padding(10.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) colors.accentText else colors.textPrimary
-                                                )
-                                            )
+                                            }
                                         }
                                     }
                                 }
@@ -951,34 +1394,12 @@ fun WorkoutShareEditorDialog(
                                 }
 
                                 SectionTitle(s.shareAccentColorSection)
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    ShareAccentPreset.entries.forEach { preset ->
-                                        val swatch = ShareTokens.resolveAccentColor(preset)
-                                        val isSelected = accentPreset == preset
-                                        Box(
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .background(swatch)
-                                                .border(
-                                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                                    color = if (isSelected) colors.textPrimary else colors.border,
-                                                    shape = CircleShape
-                                                )
-                                                .clickable { accentPreset = preset },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = ShareTokens.resolveOnAccentColor(preset),
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                ShareColorPickerPanel(
+                                    colorArgb = accentArgb,
+                                    includeAlpha = false,
+                                    onColorChanged = { accentArgb = it },
+                                    onColorCommitted = { persistShareSettings(nextAccentArgb = it) }
+                                )
                             }
                         }
                     }
@@ -995,6 +1416,7 @@ private fun BgOptionTile(
     isSelected: Boolean,
     modifier: Modifier = Modifier,
     previewBitmap: ImageBitmap? = null,
+    previewColor: Color? = null,
     useGradientPreview: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -1010,12 +1432,12 @@ private fun BgOptionTile(
                 .aspectRatio(0.85f)
                 .clip(RoundedCornerShape(12.dp))
                 .then(
-                    if (useGradientPreview) {
-                        Modifier.background(
+                    when {
+                        useGradientPreview -> Modifier.background(
                             Brush.verticalGradient(listOf(colors.surfaceVariant, KumaColors.CanvasLowest))
                         )
-                    } else {
-                        Modifier.background(colors.surfaceVariant)
+                        previewColor != null -> Modifier.background(previewColor)
+                        else -> Modifier.background(colors.surfaceVariant)
                     }
                 )
                 .border(
@@ -1034,10 +1456,15 @@ private fun BgOptionTile(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
+                val iconTint = when {
+                    previewColor != null && previewColor.alpha > 0.45f -> ShareTokens.resolveOnAccentColor(previewColor)
+                    isSelected -> colors.accentText
+                    else -> colors.textSecondary
+                }
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (isSelected) colors.accentText else colors.textSecondary,
+                    tint = iconTint,
                     modifier = Modifier.size(22.dp)
                 )
             }

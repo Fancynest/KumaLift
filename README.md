@@ -1,149 +1,65 @@
-# KumaLift
+<p align="center">
+  <img src="assets/icon/kumalift-logo-horizontal.svg" alt="KumaLift" width="260" />
+</p>
 
-**Minimalist High-Precision Strength Telemetry & Training Logger**
-
-Built with **Compose Multiplatform (CMP)** targeting **Android** and **iOS** from a shared Kotlin codebase.
-
----
-
-## Design System: "Iron & Electric Minimalist Athletic"
-- **Backgrounds:** `#0C0E12` (Lowest), `#111317` (Surface)
-- **Cards & Surfaces:** `#1A1C20`, `#1E2024`, `#282A2E`
-- **Primary Accent:** `#C6FF3D` (Electric Lime - strictly for completions, PRs, active telemetry, and CTAs)
-- **Typography:** Inter with Tabular Numerals (`tnum`) for zero jitter during active sets and timers
-- **Touch Ergonomics:** 48px+ touch targets, bottom-weighted controls for one-handed gym usage
+<p align="center">
+  <strong>Minimalist, Local-First Strength Training Logger</strong><br />
+  Built with Kotlin & Compose Multiplatform for Android and iOS.
+</p>
 
 ---
 
-## Local Storage Architecture: SQLDelight
-KumaLift is **100% pure local** with zero remote servers, cloud dependencies, or remote analytics:
-- **Engine:** [SQLDelight 2.0.2](https://cashapp.github.io/sqldelight/) generates type-safe multiplatform Kotlin APIs directly from SQLite schema (`KumaDatabase.sq`).
-- **Choice Justification:** SQLDelight provides native SQLite performance across Android (`AndroidSqliteDriver`), iOS (`NativeSqliteDriver`), and JVM unit tests (`JdbcSqliteDriver`) without annotation processor friction or runtime reflection.
-- **Tables:** `workouts`, `workout_exercises`, `sets`, `personal_records`, `bodyweight_log`, `custom_exercises`, `routines`, `routine_exercises`, `active_workout_state`, and `user_settings_storage`.
-- **Durability:** The active workout is persisted after every completed set or weight change. In-progress sessions survive app termination, background OS kill, and reboot.
-- **Settings & Migrations:** Full `UserSettings` hierarchy serialized with version tracking (`settingsVersion`) and automatic first-launch migration from legacy files.
+## Fitur Utama
+
+- **Workout Logger & Rest Timer** — Catat set latihan (*Normal, Warmup, Drop, Failure*), hitung pelat barbel otomatis, estimasi 1RM, dan *rest timer* dengan notifikasi.
+- **Exercise Library** — 1.324+ latihan lengkap dengan animasi demonstrasi, panduan langkah demi langkah (ID/EN), serta dukungan latihan kustom.
+- **Routines & Schedule** — Susun rutinitas latihan, atur jadwal mingguan, dan bagikan atau impor rencana latihan dengan cepat via QR Code.
+- **Progress & Analytics** — Pantau grafik 1RM, volume latihan, *heatmap* pemulihan otot, *Personal Records (PR)*, *Progress Photos*, dan kartu statistik latihan (*Share Card*).
+- **Kuma AI Coach (Opsional)** — Asisten latihan berbasis Gemini AI (menggunakan API key pribadi yang tersimpan aman di perangkat).
+- **100% Local-First** — Semua data tersimpan lokal di perangkat, lengkap dengan fitur backup (JSON, CSV, dan terenkripsi) serta sinkronisasi Health Connect & Wear OS.
 
 ---
 
-## Project Structure
+## Tampilan Aplikasi
 
-```text
-KumaLift/
-├── composeApp/
-│   └── src/
-│       ├── commonMain/kotlin/com/bearbones/kumalift/
-│       │   ├── app/              # App(), Navigation Shell, Bottom Tabs
-│       │   ├── core/
-│       │   │   ├── designsystem/ # Color, Type, Shape, Theme, Reusable Components
-│       │   │   ├── timer/        # RestTimer + Expect/Actual feedback
-│       │   │   └── util/         # 1RM (Epley & Brzycki), Volume & Distribution
-│       │   ├── data/
-│       │   │   ├── local/        # Pre-seeded exercises, routines, PRs
-│       │   │   └── repository/   # WorkoutRepository, ExerciseRepository, etc.
-│       │   ├── domain/model/     # Workout, Exercise, SetLog, PersonalRecord, Routine
-│       │   └── features/
-│       │       ├── home/         # Home Dashboard & 7-day Weekly Horizon
-│       │       ├── logger/       # Active Workout Logger & Persistent Rest Timer
-│       │       ├── routines/     # Mesocycle & Routine Blueprints
-│       │       ├── library/      # Exercise Library & Muscle Filters
-│       │       ├── summary/      # Post-session debrief & Volume Breakdown
-│       │       └── progress/     # 1RM Trajectory & Volume Charts
-│       ├── commonTest/           # Pure Multiplatform Unit tests (1RM, Volume, PR Detection, Logic, Settings, Dataset)
-│       ├── androidUnitTest/      # Platform Unit tests (SQLite Persistence, Data Backup)
-│       ├── androidMain/          # Android MainActivity, Manifest
-│       └── iosMain/              # iOS MainViewController
-├── iosApp/                       # iOS Xcode SwiftUI wrapper
-└── gradle/libs.versions.toml     # Version catalog
-```
+| Home Dashboard | Active Workout & Timer | Workout Summary |
+| :---: | :---: | :---: |
+| <img src="documentation/screenshots/original/01_home_dashboard.png" width="220" alt="Home Dashboard" /> | <img src="documentation/screenshots/original/08_active_workout_with_timer.png" width="220" alt="Active Workout Logger" /> | <img src="documentation/screenshots/original/12_workout_finish_summary.png" width="220" alt="Workout Summary" /> |
+
+| Routines & Programs | Exercise Library | Exercise Detail |
+| :---: | :---: | :---: |
+| <img src="documentation/screenshots/original/04_routines_list.png" width="220" alt="Routines" /> | <img src="documentation/screenshots/original/05_exercise_catalog.png" width="220" alt="Exercise Library" /> | <img src="documentation/screenshots/original/06_exercise_detail.png" width="220" alt="Exercise Detail" /> |
+
+| Progress Analytics | Profile & Measures | Backup Management |
+| :---: | :---: | :---: |
+| <img src="documentation/screenshots/original/13_progress_analytics.png" width="220" alt="Progress Analytics" /> | <img src="documentation/screenshots/original/14_profile_dashboard.png" width="220" alt="Profile Dashboard" /> | <img src="documentation/screenshots/original/19_backup_management.png" width="220" alt="Backup Management" /> |
 
 ---
 
-## Running the Project
+## Tech Stack
 
-### Android
-```bash
-./gradlew :composeApp:installDebug
-```
-or open in Android Studio and select the **composeApp** run configuration.
-
-### Tests
-```bash
-./gradlew :composeApp:testDebugUnitTest
-```
-Runs 100% of the unit test suite covering:
-- Database CRUD persistence for workouts, sets, PRs, and user settings (`LocalDatabasePersistenceTests`).
-- 1RM calculators (Epley, Brzycki, Lombardi, O'Conner) and PR detection rules (`KumaLiftTests`).
-- Unique ID collision prevention and independent duplicate exercise execution (`WorkoutLogicTests`).
-- Settings wiring, weight unit conversion (KG/LB), adherence horizon (`SettingsTests`).
-- Full export/import round-trip validation and snapshot safety (`DataBackupManagerTests`).
-- Exercise dataset catalog integrity (`ExerciseDatasetTests`).
-
-### iOS (on macOS)
-Open `iosApp/` in Xcode or run via CI/CD runner.
+- **UI:** Compose Multiplatform (Kotlin)
+- **Database:** SQLDelight (SQLite lokal)
+- **Target Platform:** Android (Min SDK 26) & iOS
 
 ---
 
-## Platform Media & Dataset Architecture (Android-First & iOS)
+## Cara Menjalankan
 
-- **Android:** Exercise thumbnails and animation GIFs are rendered locally with hardware acceleration via Coil (`androidMain/assets`). The exercises dataset is loaded at runtime via Java resource stream from `commonMain/resources/exercises.json` configured in Gradle `sourceSets`.
-- **iOS (Placeholder Status):** 
-  - **Media:** iOS target builds use lightweight vector icon placeholders (`ExerciseMedia.ios.kt`), keeping iOS builds fast and decoupled from binary asset bundles. Full cross-platform asset streaming via Coil 3 or Compose Resources can be enabled when provisioning an iOS production bundle.
-  - **Exercise Dataset:** Loader iOS (`ExerciseResourceLoader.ios.kt`) saat ini membaca `exercises.json` dari `NSBundle.mainBundle`. Karena dataset telah dideduplikasi ke `commonMain/resources/exercises.json` (yang tidak otomatis dimasukkan ke dalam main bundle iOS oleh Kotlin Multiplatform tanpa build phase bundling khusus), loader iOS saat ini mengembalikan array kosong (`"[]"`). Dataset latihan pada iOS saat ini belum tersedia karena implementasi iOS masih berupa placeholder tahap awal. Ketika pengembangan platform iOS dilanjutkan di masa mendatang, loader iOS perlu disesuaikan dengan mekanisme resource bundling iOS (misalnya melalui CocoaPods/SPM resource bundle atau Xcode "Copy Bundle Resources" phase).
-
----
-
-## Media Attribution, Licensing & Asset Swapping
-
-This project utilizes the fitness exercises dataset and media from:
-**https://github.com/hasaneyldrm/exercises-dataset** (1,324 exercises with animation GIFs, 180×180 thumbnails, muscle group metadata, and step-by-step instructions).
-
-- **Media Copyright:** The exercise thumbnail images and animation GIFs are property of **Gym visual** and used with attribution:
-  > **© Gym visual — https://gymvisual.com/**
-- **Licensing Requirement:** As per Gym visual's terms, any public, commercial, or production release of this application requires obtaining an independent license directly from **Gym visual** (https://gymvisual.com/content/3-terms-and-conditions-of-use). Do not distribute or publish binaries containing Gym visual copyrighted media without an active license.
-- **Dataset (non-media):** The text dataset (names, categories, body parts, equipment, targets, and multilingual instructions) is distributed under the MIT License.
-- **Swapping Media Sources / On-Demand Asset Delivery:**
-  The `gifUrl` and `thumbnailUrl` properties in `Exercise.kt` cleanly abstract media locations. To swap in custom media (e.g., self-hosted CDN, Play Asset Delivery, or vector animations) without touching business logic:
-  1. Set the desired URI scheme in `Exercise.thumbnailUrl` / `Exercise.gifUrl` (e.g. `https://cdn.example.com/exercises/...`).
-  2. Implement a custom image loader in `core/media/ExerciseMedia.*.kt`.
+1. Clone repository ini lalu buka di **Android Studio** (JDK 21).
+2. Jalankan konfigurasi **composeApp** atau lewat terminal:
+   ```bash
+   ./gradlew :composeApp:installDebug
+   ```
+3. Untuk menjalankan unit test:
+   ```bash
+   ./gradlew :composeApp:testDebugUnitTest
+   ```
+4. Untuk **iOS** (macOS), buka folder `iosApp/` di Xcode.
 
 ---
 
-## High-Resolution Animation Sprite Pipeline (FSRCNN x3 Super-Resolution)
+## Atribusi Media
 
-To solve the pixelation and dither noise of the 180×180 GIFs when displayed on modern high-DPI smartphone displays (180dp ≈ 540 physical pixels), KumaLift incorporates a high-performance offline pre-processing pipeline:
-
-- **Neural Super-Resolution:** `tools/upscale_gifs.py` uses FSRCNN x3 (Fast Super-Resolution Convolutional Neural Network) to upscale each frame cleanly to 540×540 while stripping dithering artifacts.
-- **Single-Texture WebP Sprite Sheets:** Instead of loading multiple individual frame bitmaps or animated GIFs at runtime, all upscaled frames are packed into a single 4-column WebP sprite sheet stored in `anim/<stem>.webp` along with metadata in `anim/manifest.json`.
-- **Zero-Allocation GPU Rendering:** `ControllableGifPlayer` samples directly from the single `ImageBitmap` using `drawImage(image, srcOffset, srcSize, dstOffset, dstSize, filterQuality = FilterQuality.High)`, avoiding all runtime bitmap slicing allocations.
-- **Strict Memory Budget:** Bounded by `SpriteCache` to max 3 concurrent animations in memory (max 48 MB cap) with single-flight request deduplication.
-- **Graceful Fallback:** Automatically falls back to the native `GifParser` if a WebP sprite sheet is not found.
-
-### Regenerating / Adding Animations:
-```bash
-pip install opencv-contrib-python numpy pillow
-python tools/upscale_gifs.py --src composeApp/src/androidMain/assets/videos \
-                             --out composeApp/src/androidMain/assets/anim \
-                             --scale 3 --quality 80 --resume
-```
-
----
-
-## Technical Debt & Schema Evolution Ledger
-
-### 1. Nullable Heart Rate Fields (`workouts.avgHeartRateBpm`, `workouts.peakHeartRateBpm`, `sets.heartRateBpm`)
-- **Status:** Dipertahankan sementara (Technical Debt / Deferred Schema Migration).
-- **Alasan & Justifikasi Keamanan:**
-  1. **Zero Error & Zero Dependency:** Seluruh field detak jantung pada skema SQLite (`workouts` dan `sets`) serta model domain Kotlin (`Workout`, `SetLog`) bersifat **nullable** (`Int? = null`). Field ini tidak memiliki dependensi runtime apa pun terhadap SDK eksternal atau Google Play Services.
-  2. **Integritas Database & Pencegahan Crash:** Mengubah skema tabel SQLite secara prematur untuk menghapus kolom berisiko menimbulkan komplikasi migrasi (terutama pada engine SQLite platform yang membutuhkan rekonstruksi tabel `CREATE ... AS SELECT`).
-  3. **Backward Compatibility Cadangan:** Menjaga field ini tetap ada memastikan data cadangan JSON/CSV yang pernah diekspor oleh pengguna tetap valid dan dapat di-restore tanpa *schema mismatch exception*.
-- **Rencana Migrasi Mendatang:**
-  Ketika ada penambahan fitur database v2 di masa depan yang memang memerlukan file migrasi SQLDelight (`.sqm`), penghapusan kolom ini dapat digabungkan secara terstruktur dengan pengujian migrasi end-to-end.
-
----
-
-## Localization & Language Architecture
-
-KumaLift strictly separates localized UI strings from business logic and database persistence:
-- **Languages Supported:** Indonesian (`id`) and English (`en`), with system locale matching by default.
-- **Strict Guard Tests:** `LanguageGuardTests` verifies that no hardcoded user-facing strings or `.displayName` exist in UI and notifications, and tests key parity across `IdStrings` and `EnStrings`.
-- **Exercise Names:** Exercise titles remain in English matching the standard global gym terminology from the upstream exercise library dataset (e.g. "Barbell Bench Press", "Romanian Deadlift"). Surrounding UI labels, instructions, muscle groups, equipment, and category badges are fully localized.
+- Data teks latihan bersumber dari [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) (MIT License).
+- Gambar dan animasi latihan merupakan hak cipta **Gym visual** (https://gymvisual.com/).

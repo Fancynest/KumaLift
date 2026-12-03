@@ -112,10 +112,6 @@ fun HomeScreen(
     val prList by (personalRecordRepository?.personalRecords ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
     val routines by (routineRepository?.routines ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
     val programs by (trainingProgramRepository?.programs ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
-    val activeProgramId by (trainingProgramRepository?.activeProgramId ?: kotlinx.coroutines.flow.MutableStateFlow(com.bearbones.kumalift.domain.model.DEFAULT_PROGRAM_ID)).collectAsState()
-    val activeProgram = remember(programs, activeProgramId) {
-        programs.find { it.id == activeProgramId } ?: com.bearbones.kumalift.domain.model.TrainingProgram.DEFAULT_HYPERTROPHY
-    }
 
     val nowInstant = remember { Clock.System.now() }
     val nowDt = remember(nowInstant) { nowInstant.toLocalDateTime(TimeZone.currentSystemDefault()) }

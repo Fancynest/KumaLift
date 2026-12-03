@@ -383,9 +383,17 @@ data class SmartwatchSettings(
 )
 
 @Serializable
+enum class AiAutonomyMode {
+    ASK_EVERY_TIME,
+    AUTO_SAFE_ACTIONS
+}
+
+@Serializable
 data class AiSettings(
     val modelId: String = "gemini-2.5-flash",
-    val preferencesNote: String = ""
+    val preferencesNote: String = "",
+    val autonomyMode: AiAutonomyMode = AiAutonomyMode.AUTO_SAFE_ACTIONS,
+    val proactiveSuggestionsEnabled: Boolean = true
 )
 
 @Serializable
@@ -395,11 +403,29 @@ data class ShareItemOffset(
 )
 
 @Serializable
+data class ShareCustomStyleSlot(
+    val slotIndex: Int,
+    val name: String,
+    val templateStyleName: String,
+    val aspectRatioName: String,
+    val backgroundModeName: String,
+    val solidBackgroundColorArgb: Long,
+    val accentColorArgb: Long,
+    val selectedWorkoutStatIds: List<String> = emptyList(),
+    val customItemPositions: Map<String, ShareItemOffset> = emptyMap(),
+    val customItemScales: Map<String, Float> = emptyMap(),
+    val showBrandWatermark: Boolean = true
+)
+
+@Serializable
 data class ShareSettings(
     val selectedWorkoutStatIds: List<String> = DEFAULT_WORKOUT_SHARE_STAT_IDS,
     val customItemPositions: Map<String, ShareItemOffset> = emptyMap(),
     val customItemScales: Map<String, Float> = emptyMap(),
-    val showBrandWatermark: Boolean = true
+    val showBrandWatermark: Boolean = true,
+    val customSolidBackgroundArgb: Long = 0xFF0C0E12L,
+    val customAccentArgb: Long = 0xFFC6FF3DL,
+    val customStyleSlots: List<ShareCustomStyleSlot> = emptyList()
 ) {
     companion object {
         val DEFAULT_WORKOUT_SHARE_STAT_IDS = listOf("DURATION", "VOLUME", "PR_COUNT")

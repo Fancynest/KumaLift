@@ -160,8 +160,11 @@ import com.bearbones.kumalift.domain.ai.AiFieldChangePreview
 import com.bearbones.kumalift.domain.ai.AiNutritionCardData
 import com.bearbones.kumalift.domain.ai.AiOperationKind
 import com.bearbones.kumalift.domain.ai.AiOperationPreviewDetail
+import com.bearbones.kumalift.domain.ai.AiProactiveSuggestion
 import com.bearbones.kumalift.domain.ai.AiProposalStatus
 import com.bearbones.kumalift.domain.ai.AiProposedOperation
+import com.bearbones.kumalift.domain.ai.AiTaskExecutionSummary
+import com.bearbones.kumalift.domain.ai.AiTaskStatus
 import com.bearbones.kumalift.domain.ai.AiWebSource
 import com.bearbones.kumalift.domain.ai.KumaAiAgentService
 import com.bearbones.kumalift.domain.ai.copyableContent
@@ -184,7 +187,8 @@ fun KumaAiChatScreen(
     secretStore: AiSecretStore,
     settingsRepository: SettingsRepository,
     onNavigateBack: () -> Unit,
-    onOpenAiSettings: () -> Unit
+    onOpenAiSettings: () -> Unit,
+    proactiveSuggestions: List<AiProactiveSuggestion> = emptyList()
 ) {
     val threads by agentService.threads.collectAsState()
     val currentThreadId by agentService.currentThreadId.collectAsState()
@@ -545,6 +549,67 @@ fun KumaAiChatScreen(
                                     lineHeight = 30.sp
                                 )
                             )
+                            if (proactiveSuggestions.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Column(
+                                    modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = s.aiProactiveHeader,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            color = colors.accentText,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                    proactiveSuggestions.forEach { sug ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(KumaColors.SurfaceContainer)
+                                                .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    agentService.sendMessage(
+                                                        promptText = sug.promptText,
+                                                        imagePaths = emptyList(),
+                                                        strings = s,
+                                                        language = settings.appearance.language
+                                                    )
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = sug.title,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = colors.textPrimary
+                                                    )
+                                                )
+                                                Text(
+                                                    text = sug.subtitle,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        color = colors.textSecondary
+                                                    )
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = colors.accentText,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1670,6 +1735,12 @@ private fun AssistantChatMessageBlock(
             }
         }
 
+        message.taskExecution?.let { taskExec ->
+            if (taskExec.steps.isNotEmpty() && (message.proposal == null || message.proposal.status != AiProposalStatus.PENDING)) {
+                AgentExecutionCard(summary = taskExec)
+            }
+        }
+
         message.proposal?.let { prop ->
             ProposalReviewCard(
                 proposal = prop,
@@ -1693,6 +1764,71 @@ private fun AssistantChatMessageBlock(
                     contentDescription = s.aiRegenerateDesc,
                     enabled = regenerateEnabled,
                     onClick = onRegenerate
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentExecutionCard(summary: AiTaskExecutionSummary) {
+    val colors = LocalKumaColors.current
+    val s = LocalStrings.current
+    val (statusLabel, badgeBg, badgeFg) = when (summary.status) {
+        AiTaskStatus.COMPLETED -> Triple(s.aiTaskStatusCompleted, colors.accentTint, colors.accentTextOnTint)
+        AiTaskStatus.FAILED -> Triple(s.aiTaskStatusFailed, colors.errorTint, colors.error)
+        AiTaskStatus.WAITING_CONFIRMATION -> Triple(s.aiTaskStatusWaiting, colors.warningTint, colors.warning)
+        else -> Triple(s.aiTaskStatusRunning, KumaColors.SurfaceContainerHigh, colors.textSecondary)
+    }
+    Column(
+        modifier = Modifier
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(KumaColors.SurfaceContainer)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = s.aiTaskExecutionHeader(summary.verifiedCount, summary.steps.size),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+            KumaBadge(
+                text = statusLabel,
+                backgroundColor = badgeBg,
+                contentColor = badgeFg
+            )
+        }
+        summary.steps.forEach { step ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (step.status == AiTaskStatus.FAILED) Icons.Default.Close else Icons.Default.Check,
+                    contentDescription = null,
+                    tint = if (step.status == AiTaskStatus.FAILED) colors.error else colors.accentText,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (step.detail.isNotBlank() && step.detail != step.title) {
+                        "${step.title} — ${step.detail}"
+                    } else {
+                        step.title
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
                 )
             }
         }

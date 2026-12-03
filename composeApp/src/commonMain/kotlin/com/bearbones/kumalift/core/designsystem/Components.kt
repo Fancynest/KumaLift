@@ -31,19 +31,22 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -373,77 +376,6 @@ fun KumaBadge(
 }
 
 @Composable
-fun KumaNumericStepper(
-    valueText: String,
-    unit: String,
-    onIncrement: () -> Unit,
-    onDecrement: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(KumaColors.SurfaceContainerHigh)
-            .border(1.dp, KumaColors.BorderDefault, RoundedCornerShape(12.dp)),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Minus button (44x44)
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clickable(onClick = onDecrement),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Remove,
-                contentDescription = null,
-                tint = KumaColors.OnSurface,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        // Center Value
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = KumaColors.TextWhite
-                )
-            )
-            if (unit.isNotEmpty()) {
-                Text(
-                    text = " $unit",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = KumaColors.TextMuted
-                    ),
-                    modifier = Modifier.padding(bottom = 2.dp)
-                )
-            }
-        }
-
-        // Plus button (44x44)
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clickable(onClick = onIncrement),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = null,
-                tint = KumaColors.OnSurface,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-@Composable
 fun KumaLogoMark(
     modifier: Modifier = Modifier,
     accentColor: Color = Color(0xFFC6FF3D),
@@ -578,13 +510,6 @@ fun Modifier.isolateHorizontalScroll(): Modifier {
     return this.nestedScroll(connection)
 }
 
-/**
- * Global Keyboard Avoidance Modifier for KumaLift.
- *
- * Automatically shifts and adds dynamic padding when the software keyboard appears.
- * Coordinates nested scrolling with the keyboard so that active input fields
- * and lower content can be smoothly scrolled into view.
- */
 @OptIn(ExperimentalLayoutApi::class)
 fun Modifier.kumaKeyboardAvoidance(
     enableNestedScroll: Boolean = false
@@ -594,24 +519,53 @@ fun Modifier.kumaKeyboardAvoidance(
         .then(if (enableNestedScroll) Modifier.imeNestedScroll() else Modifier)
 }
 
-/**
- * Reusable scrollable container for dialogs, bottom sheets, and forms containing inputs.
- * Ensures that all inputs, labels, and action buttons remain fully visible and accessible
- * when the software keyboard opens and closes.
- */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun KumaKeyboardAwareScrollable(
+fun KumaPageTopBar(
+    title: String,
+    backContentDescription: String,
+    onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
+    titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+    trailingContent: @Composable RowScope.() -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
-    Column(
+    val colors = LocalKumaColors.current
+    Row(
         modifier = modifier
-            .verticalScroll(scrollState)
-            .imePadding(),
-        content = content
-    )
+            .fillMaxWidth()
+            .background(KumaColors.SurfaceDim)
+            .statusBarsPadding()
+            .padding(horizontal = horizontalPadding, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(KumaColors.SurfaceContainer)
+                .clickable(onClick = onNavigateBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = backContentDescription,
+                tint = colors.textPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = titleStyle.copy(
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary
+            )
+        )
+        trailingContent()
+    }
 }
 
 @Composable

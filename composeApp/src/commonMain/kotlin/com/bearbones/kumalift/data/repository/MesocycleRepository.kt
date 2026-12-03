@@ -19,7 +19,6 @@ class MesocycleRepository(
     val activeMesocycle: StateFlow<MesocycleBlock?> = _activeMesocycle.asStateFlow()
 
     private val _allMesocycles = MutableStateFlow<List<MesocycleBlock>>(emptyList())
-    val allMesocycles: StateFlow<List<MesocycleBlock>> = _allMesocycles.asStateFlow()
 
     init {
         restoreFromDatabase()
@@ -148,11 +147,5 @@ class MesocycleRepository(
         if (_activeMesocycle.value?.id == block.id) {
             _activeMesocycle.value = if (block.status == MesocycleStatus.ACTIVE) block else null
         }
-    }
-
-    fun clearAll() {
-        _activeMesocycle.value = null
-        _allMesocycles.value = emptyList()
-        databaseRepo?.clearAllMesocycles()
     }
 }

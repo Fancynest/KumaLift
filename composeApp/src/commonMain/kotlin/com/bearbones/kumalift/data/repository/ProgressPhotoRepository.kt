@@ -31,15 +31,6 @@ class ProgressPhotoRepository(
         databaseRepo?.saveProgressPhoto(sanitized)
     }
 
-    fun updatePhoto(entry: ProgressPhotoEntry) {
-        val sanitized = entry.copy(isPrivate = true)
-        _photos.update { list ->
-            list.map { if (it.id == sanitized.id) sanitized else it }
-                .sortedByDescending { it.capturedDateEpochMs }
-        }
-        databaseRepo?.saveProgressPhoto(sanitized)
-    }
-
     fun deletePhoto(photoId: String) {
         val existing = _photos.value.firstOrNull { it.id == photoId }
         _photos.update { list -> list.filterNot { it.id == photoId } }

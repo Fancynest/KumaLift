@@ -150,7 +150,6 @@ fun ActiveWorkoutLoggerScreen(
     val repoExercises by (exerciseRepository?.exercises ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsState()
     val settings = settingsRepository?.settings?.collectAsState()?.value ?: UserSettings()
     val s = LocalStrings.current
-    val isLb = settings.units.weightUnit == WeightUnit.LB
     val restTimer = remember { RestTimerCoordinator.getOrCreateTimer() }
     val timerState by restTimer.state.collectAsState()
 
@@ -1071,30 +1070,6 @@ fun ActiveWorkoutLoggerScreen(
     }
 }
 
-private fun getWeightStep(
-    equipment: Equipment,
-    unit: WeightUnit,
-    loggingSettings: LoggingSettings
-): Double {
-    return if (unit == WeightUnit.LB) {
-        when (equipment) {
-            Equipment.BARBELL, Equipment.MACHINE -> 5.0
-            Equipment.DUMBBELL, Equipment.CABLE -> 2.5
-            Equipment.BODYWEIGHT -> 1.0
-            else -> 5.0
-        }
-    } else {
-        when (equipment) {
-            Equipment.BARBELL -> loggingSettings.weightStepKgBarbell
-            Equipment.DUMBBELL -> loggingSettings.weightStepKgDumbbell
-            Equipment.CABLE -> loggingSettings.weightStepKgCable
-            Equipment.MACHINE -> loggingSettings.weightStepKgMachine
-            Equipment.BODYWEIGHT -> loggingSettings.weightStepKgBodyweight
-            else -> 2.5
-        }
-    }
-}
-
 @Composable
 fun ExerciseLoggingCard(
     workoutExercise: WorkoutExercise,
@@ -1852,8 +1827,6 @@ fun SetRowItem(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Set number / type badge (clicking cycles enabled set types)
-        val enabledTypes = settings.logging.enabledSetTypes.toList().ifEmpty { listOf(SetType.NORMAL) }
         val label = when (set.setType) {
             SetType.WARMUP -> s.setTypeWarmupBadge
             SetType.DROP -> s.setTypeDropBadge

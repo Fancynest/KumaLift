@@ -29,18 +29,102 @@ enum class AiActionType {
     UPDATE_ROUTINE,
     DELETE_ROUTINE,
     CREATE_PROGRAM,
+    UPDATE_PROGRAM,
     CREATE_EXERCISE,
     SAVE_EXERCISE_NOTE,
     SCHEDULE_WORKOUT,
+    RESCHEDULE_WORKOUT,
     CANCEL_SCHEDULE,
     DELETE_SCHEDULE,
     START_MESOCYCLE,
+    UPDATE_MESOCYCLE,
     LOG_BODYWEIGHT,
     LOG_READINESS,
     UPDATE_TRAINING_GOAL,
     ADD_EXERCISE_TO_ACTIVE_WORKOUT,
+    START_WORKOUT_SESSION,
     UPDATE_AI_PREFERENCES
 }
+
+@Serializable
+enum class AiActionRiskLevel {
+    SAFE_READ,
+    SAFE_WRITE,
+    CONFIRM_DESTRUCTIVE
+}
+
+@Serializable
+enum class AiTaskStatus {
+    PENDING,
+    PLANNING,
+    RUNNING,
+    WAITING_CONFIRMATION,
+    COMPLETED,
+    FAILED
+}
+
+@Serializable
+enum class AiMemoryCategory {
+    PREFERENCE,
+    GOAL,
+    CONSTRAINT_INJURY,
+    PROJECT_PLAN,
+    EQUIPMENT,
+    FACT,
+    ROUTINE_CONTEXT
+}
+
+@Serializable
+data class AiMemoryEntry(
+    val id: String,
+    val category: AiMemoryCategory = AiMemoryCategory.FACT,
+    val content: String,
+    val keywords: String = "",
+    val importance: Int = 3,
+    val isActive: Boolean = true,
+    val hitCount: Int = 0,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Serializable
+data class AiTaskStepState(
+    val stepNumber: Int,
+    val title: String,
+    val actionName: String = "",
+    val status: AiTaskStatus = AiTaskStatus.PENDING,
+    val detail: String = ""
+)
+
+@Serializable
+data class AiTaskExecutionSummary(
+    val taskId: String,
+    val goal: String,
+    val status: AiTaskStatus,
+    val steps: List<AiTaskStepState> = emptyList(),
+    val verifiedCount: Int = 0,
+    val failedCount: Int = 0,
+    val errorMessage: String? = null
+)
+
+@Serializable
+data class AiAuditLogEntry(
+    val id: String,
+    val threadId: String = "",
+    val actionName: String,
+    val riskLevel: AiActionRiskLevel = AiActionRiskLevel.SAFE_WRITE,
+    val outcome: String,
+    val detail: String = "",
+    val createdAtEpochMs: Long = 0L
+)
+
+data class AiProactiveSuggestion(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val promptText: String,
+    val priority: Int = 0
+)
 
 @Serializable
 enum class AiExerciseDiffStatus {
@@ -163,6 +247,7 @@ data class AiChatMessage(
     val stepLogs: List<String> = emptyList(),
     val proposal: AiActionProposal? = null,
     val nutritionCard: AiNutritionCardData? = null,
+    val taskExecution: AiTaskExecutionSummary? = null,
     val isError: Boolean = false,
     val createdAtEpochMs: Long = 0L
 ) {

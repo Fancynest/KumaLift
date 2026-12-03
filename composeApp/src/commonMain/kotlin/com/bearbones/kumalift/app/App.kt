@@ -100,6 +100,7 @@ import com.bearbones.kumalift.data.repository.rememberSettingsRepository
 import com.bearbones.kumalift.data.repository.rememberTrainingProgramRepository
 import com.bearbones.kumalift.domain.ai.GeminiApiClient
 import com.bearbones.kumalift.domain.ai.KumaAiAgentService
+import com.bearbones.kumalift.domain.ai.KumaAiProactiveAnalyzer
 import com.bearbones.kumalift.domain.ai.KumaAiToolExecutor
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.WorkoutPlanDeepLinkBus
@@ -311,6 +312,22 @@ fun App() {
                     .padding(bottom = paddingValues.calculateBottomPadding())
             ) {
                 // Tab content wrapped in SaveableStateProvider so each tab retains scroll and filters
+                val startTodayOrFreestyle: () -> Unit = {
+                    if (workoutRepository.activeWorkout.value == null) {
+                        val nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+                        val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
+                        val todayRoutine = routineRepository.routines.value.firstOrNull {
+                            it.scheduledDays.contains(todayDayOfWeek)
+                        }
+                        if (todayRoutine != null) {
+                            workoutRepository.startWorkoutFromRoutine(todayRoutine)
+                        } else {
+                            workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
+                        }
+                    }
+                    navigator.push(Overlay.ActiveLogger)
+                }
+
                 saveableStateHolder.SaveableStateProvider(navigator.selectedTab) {
                     when (navigator.selectedTab) {
                         Tab.HOME -> HomeScreen(
@@ -322,21 +339,7 @@ fun App() {
                             workoutScheduleRepository = workoutScheduleRepository,
                             mesocycleRepository = mesocycleRepository,
                             dailyReadinessRepository = dailyReadinessRepository,
-                            onStartWorkout = {
-                                if (workoutRepository.activeWorkout.value == null) {
-                                    val nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-                                    val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
-                                    val todayRoutine = routineRepository.routines.value.firstOrNull {
-                                        it.scheduledDays.contains(todayDayOfWeek)
-                                    }
-                                    if (todayRoutine != null) {
-                                        workoutRepository.startWorkoutFromRoutine(todayRoutine)
-                                    } else {
-                                        workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
-                                    }
-                                }
-                                navigator.push(Overlay.ActiveLogger)
-                            },
+                            onStartWorkout = startTodayOrFreestyle,
                             onStartFreestyle = {
                                 if (workoutRepository.activeWorkout.value == null) {
                                     workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
@@ -388,21 +391,7 @@ fun App() {
                             onNavigateToLibrary = { navigator.selectTab(Tab.LIBRARY) },
                             onNavigateToRoutines = { navigator.selectTab(Tab.ROUTINES) },
                             onOpenProgressPhotos = { navigator.push(Overlay.ProgressPhotos) },
-                            onStartWorkout = {
-                                if (activeWorkout == null) {
-                                    val nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-                                    val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
-                                    val todayRoutine = routineRepository.routines.value.firstOrNull {
-                                        it.scheduledDays.contains(todayDayOfWeek)
-                                    }
-                                    if (todayRoutine != null) {
-                                        workoutRepository.startWorkoutFromRoutine(todayRoutine)
-                                    } else {
-                                        workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
-                                    }
-                                }
-                                navigator.push(Overlay.ActiveLogger)
-                            }
+                            onStartWorkout = startTodayOrFreestyle
                         )
                     }
                 }
@@ -474,6 +463,7 @@ fun App() {
                                     workout = activeWorkout ?: lastCompleted,
                                     workoutRepository = workoutRepository,
                                     settingsRepository = settingsRepository,
+                                    personalRecordRepository = personalRecordRepository,
                                     onSaveAndClose = {
                                         navigator.popOverlay()
                                         navigator.selectTab(Tab.HOME)
@@ -506,6 +496,39 @@ fun App() {
                                 )
                             }
                             is Overlay.AiChat -> {
+                                val completedWorkoutsState by workoutRepository.completedWorkouts.collectAsState()
+                                val routinesState by routineRepository.routines.collectAsState()
+                                val programsState by trainingProgramRepository.programs.collectAsState()
+                                val eventsState by workoutScheduleRepository.events.collectAsState()
+                                val activeMesocycleState by mesocycleRepository.activeMesocycle.collectAsState()
+                                val todayReadinessState by dailyReadinessRepository.todayCheckIn.collectAsState()
+                                val threadsState by aiAgentService.threads.collectAsState()
+                                val proactiveSuggestions = remember(
+                                    appStrings,
+                                    settings,
+                                    activeWorkout,
+                                    completedWorkoutsState,
+                                    routinesState,
+                                    programsState,
+                                    eventsState,
+                                    activeMesocycleState,
+                                    todayReadinessState,
+                                    threadsState
+                                ) {
+                                    KumaAiProactiveAnalyzer.analyze(
+                                        strings = appStrings,
+                                        settings = settings,
+                                        activeWorkout = activeWorkout,
+                                        completedWorkouts = completedWorkoutsState,
+                                        routines = routinesState,
+                                        programs = programsState,
+                                        scheduleEvents = eventsState,
+                                        activeMesocycle = activeMesocycleState,
+                                        todayReadiness = todayReadinessState,
+                                        threads = threadsState,
+                                        nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+                                    )
+                                }
                                 KumaAiChatScreen(
                                     agentService = aiAgentService,
                                     secretStore = aiSecretStore,
@@ -514,7 +537,8 @@ fun App() {
                                     onOpenAiSettings = {
                                         navigator.pendingSettingsDestinationName = SettingsDestination.AI_ASSISTANT.name
                                         navigator.push(Overlay.Settings)
-                                    }
+                                    },
+                                    proactiveSuggestions = proactiveSuggestions
                                 )
                             }
                             is Overlay.ProgressPhotos -> {

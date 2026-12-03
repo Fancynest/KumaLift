@@ -135,7 +135,6 @@ fun ExerciseDetailScreen(
             .background(KumaColors.CanvasLowest)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top App Bar: Back button + Title (Share & More crossed out per red X)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

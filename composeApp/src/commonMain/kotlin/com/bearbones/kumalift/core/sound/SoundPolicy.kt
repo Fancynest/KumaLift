@@ -41,10 +41,6 @@ class SoundPolicy(
 ) {
     private val lastPlayedEpochMs = mutableMapOf<SoundEvent, Long>()
 
-    fun resetDebounce() {
-        lastPlayedEpochMs.clear()
-    }
-
     fun getDebounceWindowMs(event: SoundEvent): Long {
         return if (event == SoundEvent.TICK) 800L else defaultDebounceMs
     }

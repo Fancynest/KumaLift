@@ -4,6 +4,7 @@ import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.DateFormatPreference
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
@@ -135,16 +136,36 @@ object WorkoutShareStatsBuilder {
         val isLb = weightUnit == WeightUnit.LB
         val unitStr = if (isLb) s.unitLb else s.unitKg
 
-        val durationSec = workout.durationSeconds.coerceAtLeast(0L)
+        val durationSec = if (workout.durationSeconds > 0L) {
+            workout.durationSeconds
+        } else if (workout.startTimeEpochMs > 0L && workout.endTimeEpochMs != null && workout.endTimeEpochMs > workout.startTimeEpochMs) {
+            maxOf(1L, (workout.endTimeEpochMs - workout.startTimeEpochMs - workout.totalPausedDurationMs) / 1000L)
+        } else {
+            0L
+        }
         val durMins = durationSec / 60
         val durSecs = durationSec % 60
         val durationValue = "${durMins}:${if (durSecs < 10) "0$durSecs" else "$durSecs"}"
 
-        val volumeDisplay = UnitConverters.toDisplayWeight(workout.totalVolumeKg, weightUnit).toLong()
+        val rawVolumeKg = if (workout.totalVolumeKg > 0.0) {
+            workout.totalVolumeKg
+        } else {
+            workout.exercises.sumOf { ex ->
+                ex.sets.filter { it.setType != SetType.WARMUP }.sumOf { it.volume }
+            }
+        }
+        val volumeDisplay = UnitConverters.toDisplayWeight(rawVolumeKg, weightUnit).toLong()
         val volumeValue = NumberFormatUtils.formatIntegerWithSeparators(volumeDisplay, language)
 
-        val completedSets = workout.totalCompletedSets
-        val totalSets = workout.totalSets
+        val completedSets = if (workout.totalCompletedSets > 0) {
+            workout.totalCompletedSets
+        } else if (workout.isFinished) {
+            val nonZero = workout.exercises.sumOf { ex -> ex.sets.count { it.reps > 0 } }
+            if (nonZero > 0) nonZero else workout.totalSets
+        } else {
+            workout.totalCompletedSets
+        }
+        val totalSets = maxOf(completedSets, workout.totalSets)
         val setsValue = "$completedSets / $totalSets"
 
         val prSourceSetIds = personalRecords.mapNotNull { it.sourceSetId }.toSet()
@@ -200,7 +221,7 @@ object WorkoutShareStatsBuilder {
 
         val streakWeeks = computeWeeklyStreak(
             workouts = (completedWorkouts + workout).distinctBy { it.id },
-            referenceEpochMs = workout.startTimeEpochMs,
+            referenceEpochMs = if (workout.startTimeEpochMs > 0L) workout.startTimeEpochMs else currentEpochMillis(),
             firstDayOfWeek = settings.units.firstDayOfWeek,
             timeZone = timeZone
         )

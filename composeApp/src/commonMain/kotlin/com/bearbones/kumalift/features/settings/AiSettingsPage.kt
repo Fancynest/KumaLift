@@ -38,6 +38,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.ai.AiSecretStore
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
@@ -68,6 +73,7 @@ import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.domain.ai.GeminiApiClient
 import com.bearbones.kumalift.domain.ai.GeminiApiException
 import com.bearbones.kumalift.domain.ai.localizedSummary
+import com.bearbones.kumalift.domain.model.AiAutonomyMode
 import kotlinx.coroutines.launch
 
 @Composable
@@ -76,7 +82,8 @@ fun AiSettingsPage(
     secretStore: AiSecretStore,
     geminiClient: GeminiApiClient = remember { GeminiApiClient() },
     onNavigateBack: () -> Unit,
-    onOpenAiChat: (() -> Unit)? = null
+    onOpenAiChat: (() -> Unit)? = null,
+    onClearMemories: (() -> Unit)? = null
 ) {
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
@@ -133,41 +140,12 @@ fun AiSettingsPage(
             .fillMaxSize()
             .background(KumaColors.CanvasLowest)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(KumaColors.SurfaceDim)
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KumaColors.SurfaceContainer)
-                    .clickable(onClick = onNavigateBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = s.back,
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Text(
-                text = s.aiSettingsTitle,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary
-                )
-            )
-        }
+        KumaPageTopBar(
+            title = s.aiSettingsTitle,
+            backContentDescription = s.back,
+            onNavigateBack = onNavigateBack,
+            horizontalPadding = 20.dp
+        )
 
         LazyColumn(
             modifier = Modifier
@@ -237,7 +215,7 @@ fun AiSettingsPage(
                             }
                         }
 
-                        AiRowDivider()
+                        SettingsDivider()
 
                         Column(
                             modifier = Modifier
@@ -426,7 +404,7 @@ fun AiSettingsPage(
                             }
                         }
 
-                        AiRowDivider()
+                        SettingsDivider()
 
                         val uriHandler = LocalUriHandler.current
                         Row(
@@ -504,7 +482,7 @@ fun AiSettingsPage(
                         )
 
                         if (modelGroups.freeTier.isNotEmpty()) {
-                            AiRowDivider()
+                            SettingsDivider()
                             ModelDropdownSection(
                                 title = s.aiModelGroupFree,
                                 subtitle = s.aiModelGroupFreeDesc,
@@ -518,7 +496,7 @@ fun AiSettingsPage(
                         }
 
                         if (modelGroups.paidOnly.isNotEmpty()) {
-                            AiRowDivider()
+                            SettingsDivider()
                             ModelDropdownSection(
                                 title = s.aiModelGroupPaid,
                                 subtitle = s.aiModelGroupPaidDesc,
@@ -569,6 +547,136 @@ fun AiSettingsPage(
                             text = s.aiPreferencesHelper,
                             style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted)
                         )
+                    }
+                }
+            }
+
+            // Section: Autonomy & Proactive Agent
+            item {
+                AiSettingsSectionLabel(text = s.aiSectionAutonomy)
+                Spacer(modifier = Modifier.height(8.dp))
+                KumaCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            Triple(AiAutonomyMode.AUTO_SAFE_ACTIONS, s.aiAutonomyAutoSafeTitle, s.aiAutonomyAutoSafeDesc),
+                            Triple(AiAutonomyMode.ASK_EVERY_TIME, s.aiAutonomyAskTitle, s.aiAutonomyAskDesc)
+                        ).forEachIndexed { idx, (mode, title, desc) ->
+                            if (idx > 0) SettingsDivider()
+                            val selected = settings.ai.autonomyMode == mode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        settingsRepository.update { cur ->
+                                            cur.copy(ai = cur.ai.copy(autonomyMode = mode))
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = {
+                                        settingsRepository.update { cur ->
+                                            cur.copy(ai = cur.ai.copy(autonomyMode = mode))
+                                        }
+                                    },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = colors.accentFill,
+                                        unselectedColor = colors.textSecondary
+                                    )
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary
+                                        )
+                                    )
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted)
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsDivider()
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    settingsRepository.update { cur ->
+                                        cur.copy(ai = cur.ai.copy(proactiveSuggestionsEnabled = !cur.ai.proactiveSuggestionsEnabled))
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = s.aiProactiveToggleTitle,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary
+                                    )
+                                )
+                                Text(
+                                    text = s.aiProactiveToggleDesc,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted)
+                                )
+                            }
+                            Switch(
+                                checked = settings.ai.proactiveSuggestionsEnabled,
+                                onCheckedChange = { enabled ->
+                                    settingsRepository.update { cur ->
+                                        cur.copy(ai = cur.ai.copy(proactiveSuggestionsEnabled = enabled))
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.onAccentFill,
+                                    checkedTrackColor = colors.accentFill
+                                )
+                            )
+                        }
+
+                        if (onClearMemories != null) {
+                            var showClearMemConfirm by remember { mutableStateOf(false) }
+                            if (showClearMemConfirm) {
+                                KumaDeleteConfirmationDialog(
+                                    title = s.aiClearMemoriesAction,
+                                    message = s.aiPreferencesHelper,
+                                    confirmText = s.delete,
+                                    cancelText = s.cancel,
+                                    onConfirm = {
+                                        showClearMemConfirm = false
+                                        onClearMemories()
+                                    },
+                                    onDismiss = { showClearMemConfirm = false }
+                                )
+                            }
+                            SettingsDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showClearMemConfirm = true }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = s.aiClearMemoriesAction,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.error
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -699,7 +807,7 @@ private fun ModelDropdownSection(
             ) {
                 models.forEachIndexed { index, modelId ->
                     val selected = selectedModelId == modelId
-                    AiRowDivider()
+                    SettingsDivider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -735,16 +843,6 @@ private fun ModelDropdownSection(
             }
         }
     }
-}
-
-@Composable
-private fun AiRowDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(KumaColors.SurfaceContainer)
-    )
 }
 
 private const val AI_STUDIO_API_KEY_URL = "https://aistudio.google.com/apikey"

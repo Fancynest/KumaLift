@@ -10,7 +10,6 @@ interface AiSecretStore {
     fun getGeminiApiKey(): String
     fun saveGeminiApiKey(apiKey: String)
     fun clearGeminiApiKey()
-    fun hasGeminiApiKey(): Boolean = getGeminiApiKey().isNotBlank()
 }
 
 class InMemoryAiSecretStore(initialKey: String = "") : AiSecretStore {

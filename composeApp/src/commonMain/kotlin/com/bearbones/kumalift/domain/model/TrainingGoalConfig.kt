@@ -94,37 +94,4 @@ object TrainingGoalConfig {
             )
         }
     }
-
-    /**
-     * Determines whether an exercise is relevant for a given training goal.
-     * Note: Per requirements, exercises can belong to multiple goals.
-     */
-    fun isExerciseRelevantForGoal(exercise: Exercise, goal: TrainingGoal): Boolean {
-        return when (goal) {
-            TrainingGoal.STRENGTH -> {
-                // Compound movements, barbell, dumbbell, smith machine, and compound bodyweight
-                exercise.movementType == MovementType.COMPOUND ||
-                        exercise.equipment in listOf(Equipment.BARBELL, Equipment.DUMBBELL, Equipment.SMITH_MACHINE)
-            }
-            TrainingGoal.HYPERTROPHY -> {
-                // Both compound and isolation movements with resistance equipment or focused bodyweight
-                exercise.primaryMuscle != MuscleGroup.CARDIO
-            }
-            TrainingGoal.ENDURANCE -> {
-                // Bodyweight, cables, kettlebells, resistance bands, cardio, and high-capacity movements
-                exercise.equipment in listOf(Equipment.BODYWEIGHT, Equipment.CABLE, Equipment.BAND, Equipment.KETTLEBELL, Equipment.DUMBBELL) ||
-                        exercise.primaryMuscle in listOf(MuscleGroup.CARDIO, MuscleGroup.CORE)
-            }
-            TrainingGoal.FAT_LOSS -> {
-                // Compound movements, kettlebells, bodyweight, cardio, and multi-joint movements
-                exercise.movementType == MovementType.COMPOUND ||
-                        exercise.equipment in listOf(Equipment.KETTLEBELL, Equipment.BODYWEIGHT, Equipment.DUMBBELL) ||
-                        exercise.primaryMuscle in listOf(MuscleGroup.CARDIO, MuscleGroup.LEGS, MuscleGroup.BACK)
-            }
-            TrainingGoal.GENERAL -> {
-                // All exercises are relevant for general fitness
-                true
-            }
-        }
-    }
 }

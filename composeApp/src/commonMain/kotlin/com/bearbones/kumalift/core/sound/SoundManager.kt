@@ -1,7 +1,6 @@
 package com.bearbones.kumalift.core.sound
 
 import com.bearbones.kumalift.core.util.currentEpochMillis
-import com.bearbones.kumalift.domain.model.SoundVolume
 import com.bearbones.kumalift.domain.model.UserSettings
 
 object SoundManager {
@@ -70,24 +69,12 @@ object SoundManager {
         PlatformSoundPlayer.playSound(event, volumePercent)
     }
 
-    fun previewSound(event: SoundEvent, volume: SoundVolume) {
-        PlatformSoundPlayer.playSound(event, volume.percent)
-    }
-
     fun previewCustomSound(filePath: String, volumePercent: Int) {
         PlatformSoundPlayer.playCustomSound(filePath, volumePercent)
     }
 
-    fun previewCustomSound(filePath: String, volume: SoundVolume) {
-        PlatformSoundPlayer.playCustomSound(filePath, volume.percent)
-    }
-
     fun previewSystemDefaultSound(volumePercent: Int) {
         PlatformSoundPlayer.playSystemDefaultSound(volumePercent)
-    }
-
-    fun previewSystemDefaultSound(volume: SoundVolume) {
-        PlatformSoundPlayer.playSystemDefaultSound(volume.percent)
     }
 
     var onPlaybackStopped: (() -> Unit)? = null
@@ -95,9 +82,5 @@ object SoundManager {
     fun stopSound() {
         PlatformSoundPlayer.stopRestTimerSound()
         onPlaybackStopped?.invoke()
-    }
-
-    fun dismissRestFinishedNotification() {
-        PlatformSoundPlayer.cancelRestFinishedNotification()
     }
 }

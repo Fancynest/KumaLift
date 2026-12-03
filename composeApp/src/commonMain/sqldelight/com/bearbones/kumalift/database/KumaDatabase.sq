@@ -210,7 +210,40 @@ CREATE TABLE ai_chat_messages (
     stepLogsJson TEXT NOT NULL DEFAULT '[]',
     proposalJson TEXT,
     nutritionJson TEXT,
+    taskExecutionJson TEXT DEFAULT NULL,
     isError INTEGER NOT NULL DEFAULT 0,
+    createdAtEpochMs INTEGER NOT NULL
+);
+
+CREATE TABLE ai_long_term_memories (
+    id TEXT NOT NULL PRIMARY KEY,
+    category TEXT NOT NULL,
+    content TEXT NOT NULL,
+    keywords TEXT NOT NULL DEFAULT '',
+    importance INTEGER NOT NULL DEFAULT 3,
+    isActive INTEGER NOT NULL DEFAULT 1,
+    hitCount INTEGER NOT NULL DEFAULT 0,
+    createdAtEpochMs INTEGER NOT NULL,
+    updatedAtEpochMs INTEGER NOT NULL
+);
+
+CREATE TABLE ai_task_runs (
+    id TEXT NOT NULL PRIMARY KEY,
+    threadId TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stepsJson TEXT NOT NULL DEFAULT '[]',
+    createdAtEpochMs INTEGER NOT NULL,
+    updatedAtEpochMs INTEGER NOT NULL
+);
+
+CREATE TABLE ai_audit_logs (
+    id TEXT NOT NULL PRIMARY KEY,
+    threadId TEXT NOT NULL,
+    actionName TEXT NOT NULL,
+    riskLevel TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
     createdAtEpochMs INTEGER NOT NULL
 );
 
@@ -237,6 +270,9 @@ CREATE INDEX idx_workout_schedule_events_date ON workout_schedule_events(schedul
 CREATE INDEX idx_mesocycles_status ON mesocycles(status);
 CREATE UNIQUE INDEX idx_daily_readiness_date ON daily_readiness(dateString);
 CREATE INDEX idx_ai_chat_messages_thread ON ai_chat_messages(threadId, createdAtEpochMs);
+CREATE INDEX idx_ai_memories_active ON ai_long_term_memories(isActive, importance DESC, updatedAtEpochMs DESC);
+CREATE INDEX idx_ai_task_runs_updated ON ai_task_runs(updatedAtEpochMs DESC);
+CREATE INDEX idx_ai_audit_logs_time ON ai_audit_logs(createdAtEpochMs DESC);
 CREATE INDEX idx_progress_photos_date ON progress_photos(capturedDateEpochMs DESC);
 
 -- Queries for Workouts
@@ -576,8 +612,8 @@ SELECT * FROM ai_chat_messages WHERE isError = 0 AND messageText LIKE ? ORDER BY
 
 insertOrReplaceAiChatMessage:
 INSERT OR REPLACE INTO ai_chat_messages (
-    id, threadId, role, messageText, imagePath, imagePathsJson, stepLogsJson, proposalJson, nutritionJson, isError, createdAtEpochMs
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, threadId, role, messageText, imagePath, imagePathsJson, stepLogsJson, proposalJson, nutritionJson, taskExecutionJson, isError, createdAtEpochMs
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteAiChatMessagesByThread:
 DELETE FROM ai_chat_messages WHERE threadId = ?;
@@ -587,6 +623,49 @@ DELETE FROM ai_chat_messages WHERE id = ?;
 
 clearAllAiChatMessages:
 DELETE FROM ai_chat_messages;
+
+-- Queries for Kuma AI Long-Term Memory, Task Runs & Audit Logs
+selectActiveAiMemories:
+SELECT * FROM ai_long_term_memories WHERE isActive = 1 ORDER BY importance DESC, updatedAtEpochMs DESC LIMIT ?;
+
+searchAiMemories:
+SELECT * FROM ai_long_term_memories WHERE isActive = 1 AND (content LIKE ? OR keywords LIKE ?) ORDER BY importance DESC, updatedAtEpochMs DESC LIMIT ?;
+
+insertOrReplaceAiMemory:
+INSERT OR REPLACE INTO ai_long_term_memories (
+    id, category, content, keywords, importance, isActive, hitCount, createdAtEpochMs, updatedAtEpochMs
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+bumpAiMemoryHit:
+UPDATE ai_long_term_memories SET hitCount = hitCount + 1, updatedAtEpochMs = ? WHERE id = ?;
+
+deactivateAiMemory:
+UPDATE ai_long_term_memories SET isActive = 0, updatedAtEpochMs = ? WHERE id = ?;
+
+clearAllAiMemories:
+DELETE FROM ai_long_term_memories;
+
+insertOrReplaceAiTaskRun:
+INSERT OR REPLACE INTO ai_task_runs (
+    id, threadId, goal, status, stepsJson, createdAtEpochMs, updatedAtEpochMs
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectRecentAiTaskRuns:
+SELECT * FROM ai_task_runs ORDER BY updatedAtEpochMs DESC LIMIT ?;
+
+clearAllAiTaskRuns:
+DELETE FROM ai_task_runs;
+
+insertAiAuditLog:
+INSERT OR REPLACE INTO ai_audit_logs (
+    id, threadId, actionName, riskLevel, outcome, detail, createdAtEpochMs
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectRecentAiAuditLogs:
+SELECT * FROM ai_audit_logs ORDER BY createdAtEpochMs DESC LIMIT ?;
+
+clearAllAiAuditLogs:
+DELETE FROM ai_audit_logs;
 
 -- Queries for Progress Photos
 selectAllProgressPhotos:

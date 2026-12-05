@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.features.settings
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -123,6 +124,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
@@ -135,6 +138,7 @@ import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.core.media.ProfileAvatarMedia
 import com.bearbones.kumalift.core.media.ProfilePhotoCropDialog
+import com.bearbones.kumalift.core.media.ProfilePhotoPreviewDialog
 import com.bearbones.kumalift.core.media.rememberProfileImagePicker
 import com.bearbones.kumalift.core.notification.rememberNotificationPermissionLauncher
 import com.bearbones.kumalift.core.notification.rememberWorkoutReminderManager
@@ -570,10 +574,24 @@ private fun ProfileSettingsPage(
     }
     var measureValidationError by remember { mutableStateOf(false) }
     var avatarUriState by remember { mutableStateOf(settings.profile.avatarUri) }
+    var showAvatarPreview by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<String?>(null) }
+    val avatarFallbackInitial = nameInput.trim().ifBlank { s.athleteDefault }.take(1).ifBlank { "K" }
 
     val imagePicker = rememberProfileImagePicker { newPath ->
         pendingCropUri = newPath
+    }
+
+    if (showAvatarPreview) {
+        ProfilePhotoPreviewDialog(
+            avatarUri = avatarUriState,
+            fallbackInitial = avatarFallbackInitial,
+            onDismiss = { showAvatarPreview = false },
+            onChangePicture = {
+                showAvatarPreview = false
+                imagePicker()
+            }
+        )
     }
 
     if (pendingCropUri != null) {
@@ -594,17 +612,16 @@ private fun ProfileSettingsPage(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Top Bar: Back, "Edit Profile", "Done"
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.CenterStart)
                         .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(KumaColors.SurfaceContainer)
@@ -624,13 +641,19 @@ private fun ProfileSettingsPage(
 
                 Text(
                     text = s.editProfileTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
-                    )
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 84.dp)
                 )
 
                 Button(
+                    modifier = Modifier.align(Alignment.CenterEnd),
                     onClick = {
                         val trimmedW = bwInput.trim()
                         val trimmedH = htInput.trim()
@@ -698,14 +721,14 @@ private fun ProfileSettingsPage(
                             modifier = Modifier
                                 .size(90.dp)
                                 .clip(CircleShape)
-                                .background(colors.surfaceVariant)
-                                .border(2.dp, colors.accentText, CircleShape)
-                                .clickable { imagePicker() },
+                                .background(colors.surface)
+                                .border(2.dp, colors.accentFill, CircleShape)
+                                .clickable { showAvatarPreview = true },
                             contentAlignment = Alignment.Center
                         ) {
                             ProfileAvatarMedia(
                                 avatarUri = avatarUriState,
-                                fallbackInitial = nameInput.take(1).ifBlank { "G" },
+                                fallbackInitial = avatarFallbackInitial,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -718,20 +741,23 @@ private fun ProfileSettingsPage(
                                 color = colors.accentText,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            modifier = Modifier.clickable { imagePicker() }
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { imagePicker() }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
 
                 // Public profile data
                 item {
+                    HairlineDivider(modifier = Modifier.padding(bottom = 12.dp))
                     Text(
                         text = s.publicProfileSection,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
-                        ),
-                        modifier = Modifier.padding(top = 10.dp)
+                        )
                     )
                 }
 
@@ -755,13 +781,13 @@ private fun ProfileSettingsPage(
 
                 // Private data
                 item {
+                    HairlineDivider(modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                     Text(
                         text = s.privateProfileSection,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
-                        ),
-                        modifier = Modifier.padding(top = 10.dp)
+                        )
                     )
                 }
 
@@ -864,13 +890,13 @@ private fun ProfileSettingsPage(
 
                 // Training Goal Section
                 item {
+                    HairlineDivider(modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                     Text(
                         text = s.trainingGoalTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
-                        ),
-                        modifier = Modifier.padding(top = 10.dp)
+                        )
                     )
                 }
 
@@ -2984,8 +3010,8 @@ private fun ThemeSettingsPage(
                                 }
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.accentText,
-                                checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
+                                checkedThumbColor = colors.onAccentFill,
+                                checkedTrackColor = colors.accentFill
                             )
                         )
                     }
@@ -3144,7 +3170,7 @@ private fun ExportImportDataPage(
     if (showDuplicateBackupDialog) {
         AlertDialog(
             onDismissRequest = { showDuplicateBackupDialog = false },
-            containerColor = KumaColors.SurfaceContainer,
+            containerColor = colors.surface,
             title = {
                 Text(
                     text = s.duplicateBackupDialogTitle,
@@ -3180,114 +3206,148 @@ private fun ExportImportDataPage(
         )
     }
 
-    // Dialog for Restore: Merge vs Replace
+    // Dialog for Restore: Merge vs Replace (symmetrical full-width stacked actions)
     if (pendingImportContent != null) {
-        AlertDialog(
-            onDismissRequest = { pendingImportContent = null },
-            title = {
-                Text(
-                    text = s.restoreDataDialogTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            text = {
-                Text(
-                    text = s.restoreDataDialogBody,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+        Dialog(onDismissRequest = { pendingImportContent = null }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    TextButton(onClick = { pendingImportContent = null }) {
-                        Text(
-                            text = s.cancel,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary)
+                    Text(
+                        text = s.restoreDataDialogTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
                         )
-                    }
-                    Button(
-                        onClick = {
-                            if (isDataOperationRunning) return@Button
-                            val content = pendingImportContent ?: return@Button
-                            pendingImportContent = null
-                            isDataOperationRunning = true
-                            coroutineScope.launch {
-                                try {
-                                    var restoredSettings: UserSettings? = null
-                                    val result = withContext(Dispatchers.Default) {
-                                        backupManager?.importBackup(
-                                            jsonString = content,
-                                            mode = ImportMode.MERGE,
-                                            currentSettings = settings,
-                                            strings = s,
-                                            onSettingsRestored = { restoredSettings = it }
-                                        )
-                                    }
-                                    restoredSettings?.let { settingsRepository.save(it) }
-                                    if (result?.success == true) {
-                                        onDataMutated(false)
-                                    }
-                                    statusMessage = result?.message ?: s.failedToMergeBackup
-                                } finally {
-                                    isDataOperationRunning = false
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = KumaColors.SurfaceContainerHigh)
+                    )
+                    Text(
+                        text = s.restoreDataDialogBody,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = colors.textSecondary
+                        )
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = s.mergeButton,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = colors.textPrimary,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            if (isDataOperationRunning) return@Button
-                            val content = pendingImportContent ?: return@Button
-                            pendingImportContent = null
-                            isDataOperationRunning = true
-                            coroutineScope.launch {
-                                try {
-                                    var restoredSettings: UserSettings? = null
-                                    val result = withContext(Dispatchers.Default) {
-                                        backupManager?.importBackup(
-                                            jsonString = content,
-                                            mode = ImportMode.REPLACE,
-                                            currentSettings = settings,
-                                            strings = s,
-                                            onSettingsRestored = { restoredSettings = it }
-                                        )
+                        Button(
+                            onClick = {
+                                if (isDataOperationRunning) return@Button
+                                val content = pendingImportContent ?: return@Button
+                                pendingImportContent = null
+                                isDataOperationRunning = true
+                                coroutineScope.launch {
+                                    try {
+                                        var restoredSettings: UserSettings? = null
+                                        val result = withContext(Dispatchers.Default) {
+                                            backupManager?.importBackup(
+                                                jsonString = content,
+                                                mode = ImportMode.MERGE,
+                                                currentSettings = settings,
+                                                strings = s,
+                                                onSettingsRestored = { restoredSettings = it }
+                                            )
+                                        }
+                                        restoredSettings?.let { settingsRepository.save(it) }
+                                        if (result?.success == true) {
+                                            onDataMutated(false)
+                                        }
+                                        statusMessage = result?.message ?: s.failedToMergeBackup
+                                    } finally {
+                                        isDataOperationRunning = false
                                     }
-                                    restoredSettings?.let { settingsRepository.save(it) }
-                                    if (result?.success == true) {
-                                        onDataMutated(false)
-                                    }
-                                    statusMessage = result?.message ?: s.failedToRestoreBackup
-                                } finally {
-                                    isDataOperationRunning = false
                                 }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentText)
-                    ) {
-                        Text(
-                            text = s.replaceFullButton,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = colors.onAccentFill,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                        )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            shape = PillShape,
+                            border = BorderStroke(1.dp, colors.borderStrong),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.surfaceVariant,
+                                contentColor = colors.textPrimary
+                            )
+                        ) {
+                            Text(
+                                text = s.mergeButton,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (isDataOperationRunning) return@Button
+                                val content = pendingImportContent ?: return@Button
+                                pendingImportContent = null
+                                isDataOperationRunning = true
+                                coroutineScope.launch {
+                                    try {
+                                        var restoredSettings: UserSettings? = null
+                                        val result = withContext(Dispatchers.Default) {
+                                            backupManager?.importBackup(
+                                                jsonString = content,
+                                                mode = ImportMode.REPLACE,
+                                                currentSettings = settings,
+                                                strings = s,
+                                                onSettingsRestored = { restoredSettings = it }
+                                            )
+                                        }
+                                        restoredSettings?.let { settingsRepository.save(it) }
+                                        if (result?.success == true) {
+                                            onDataMutated(false)
+                                        }
+                                        statusMessage = result?.message ?: s.failedToRestoreBackup
+                                    } finally {
+                                        isDataOperationRunning = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            shape = PillShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accentFill,
+                                contentColor = colors.onAccentFill
+                            )
+                        ) {
+                            Text(
+                                text = s.replaceFullButton,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        TextButton(
+                            onClick = { pendingImportContent = null },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            shape = PillShape
+                        ) {
+                            Text(
+                                text = s.cancel,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary)
+                            )
+                        }
                     }
                 }
             }
-        )
+        }
     }
 
     // Dialog for Prompting Password on Encrypted Backup Import
@@ -3297,6 +3357,7 @@ private fun ExportImportDataPage(
                 showPasswordPromptDialog = false
                 pendingImportBytes = null
             },
+            containerColor = colors.surface,
             title = {
                 Text(
                     text = s.setBackupPasswordTitle,
@@ -3338,7 +3399,7 @@ private fun ExportImportDataPage(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentText)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentFill)
                 ) {
                     Text(s.done, color = colors.onAccentFill, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
@@ -3358,6 +3419,7 @@ private fun ExportImportDataPage(
     if (showSetPasswordExportDialog) {
         AlertDialog(
             onDismissRequest = { showSetPasswordExportDialog = false },
+            containerColor = colors.surface,
             title = {
                 Text(
                     text = s.encryptBackupsTitle,
@@ -3400,7 +3462,7 @@ private fun ExportImportDataPage(
                         }
                     },
                     enabled = exportPasswordInput.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentText)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentFill)
                 ) {
                     Text(s.save, color = colors.onAccentFill, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
@@ -3417,6 +3479,7 @@ private fun ExportImportDataPage(
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = colors.surface,
             title = {
                 Text(
                     text = s.clearHistoryConfirmTitle,
@@ -3464,6 +3527,7 @@ private fun ExportImportDataPage(
     if (showDeleteAllDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteAllDialog = false },
+            containerColor = colors.surface,
             title = {
                 Text(
                     text = s.deleteAllDataConfirmTitle,
@@ -4259,9 +4323,12 @@ private fun KumaInputField(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(KumaColors.SurfaceContainer)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
             BasicTextField(
                 value = value,

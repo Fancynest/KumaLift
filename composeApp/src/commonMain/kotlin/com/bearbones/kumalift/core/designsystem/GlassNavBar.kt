@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -78,6 +79,7 @@ fun GlassNavBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
+    val glass = remember(colors) { colors.toGlassPalette() }
     val haptic = LocalHapticFeedback.current
     val selectedIdx = items.indexOfFirst { it.isSelected }.coerceAtLeast(0)
 
@@ -174,7 +176,7 @@ fun GlassNavBar(
                 .fillMaxWidth()
                 .softGlassShadow(
                     cornerRadius = 38.dp,
-                    shadowColor = KumaGlassColors.OuterShadow,
+                    shadowColor = glass.outerShadow,
                     blurRadius = 36.dp,
                     offsetY = 14.dp
                 )
@@ -196,17 +198,17 @@ fun GlassNavBar(
                             (cornerPx - borderStrokePx * 0.5f).coerceAtLeast(0f),
                             (cornerPx - borderStrokePx * 0.5f).coerceAtLeast(0f)
                         )
-                        // Outer perimeter border 1dp white ~14%
+                        // Outer perimeter border 1dp
                         drawRoundRect(
-                            color = KumaGlassColors.BorderWhite,
+                            color = glass.border,
                             topLeft = Offset(borderStrokePx * 0.5f, borderStrokePx * 0.5f),
                             size = pillSize,
                             cornerRadius = pillRadius,
                             style = Stroke(width = borderStrokePx)
                         )
-                        // Top specular highlight 1.5dp (40% white fading vertically along full pill rim so no line crosses center)
+                        // Top specular highlight 1.5dp fading vertically along full pill rim so no line crosses center
                         val topBrush = Brush.verticalGradient(
-                            0.0f to KumaGlassColors.TopHighlight,
+                            0.0f to glass.topHighlight,
                             0.26f to Color.Transparent,
                             startY = 0f,
                             endY = size.height
@@ -224,10 +226,10 @@ fun GlassNavBar(
                             ),
                             style = Stroke(width = topStrokePx)
                         )
-                        // Subtle bottom highlight (~10% white fading vertically near bottom rim only)
+                        // Subtle bottom highlight fading vertically near bottom rim only
                         val bottomBrush = Brush.verticalGradient(
                             0.74f to Color.Transparent,
-                            1.0f to KumaGlassColors.BottomHighlight,
+                            1.0f to glass.bottomHighlight,
                             startY = 0f,
                             endY = size.height
                         )
@@ -248,14 +250,14 @@ fun GlassNavBar(
                         .hazeEffect(
                             state = hazeState,
                             style = HazeStyle(
-                                backgroundColor = KumaGlassColors.HazeBackground,
+                                backgroundColor = glass.hazeBackground,
                                 tints = listOf(
-                                    HazeTint(KumaGlassColors.DarkBaseVeil),
-                                    HazeTint(KumaGlassColors.GlassWhiteFill)
+                                    HazeTint(glass.baseVeil),
+                                    HazeTint(glass.tintFill)
                                 ),
                                 blurRadius = 22.dp,
                                 noiseFactor = 0.04f,
-                                fallbackTint = HazeTint(KumaGlassColors.FallbackScrim)
+                                fallbackTint = HazeTint(glass.fallbackScrim)
                             )
                         ) {
                             blurEnabled = HazeDefaults.blurEnabled()
@@ -281,12 +283,12 @@ fun GlassNavBar(
                                 .width(slotWidth)
                                 .height(56.dp)
                                 .clip(GlassActivePillShape)
-                                .background(KumaGlassColors.ActivePillBg)
+                                .background(glass.activePillBg)
                                 .border(
                                     width = 0.75.dp,
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
-                                            KumaGlassColors.ActivePillHighlight,
+                                            glass.activePillHighlight,
                                             Color.Transparent
                                         )
                                     ),
@@ -309,7 +311,7 @@ fun GlassNavBar(
                                 )
                             )
                             val iconTint by animateColorAsState(
-                                targetValue = if (dest.isSelected) colors.accentFill else colors.textPreview,
+                                targetValue = if (dest.isSelected) glass.activeIconTint else colors.textPreview,
                                 animationSpec = tween(160)
                             )
                             val textColor by animateColorAsState(

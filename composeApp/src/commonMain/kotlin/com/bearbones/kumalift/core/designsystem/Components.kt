@@ -866,3 +866,50 @@ fun KumaUnderlineTabRow(
     }
 }
 
+@Composable
+fun KumaSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKumaColors.current
+    val trackColor = animateColorAsState(
+        targetValue = if (checked) colors.accentFill else Color.Transparent,
+        animationSpec = tween(160)
+    ).value
+    val borderColor = animateColorAsState(
+        targetValue = if (checked) colors.accentFill else colors.borderStrong,
+        animationSpec = tween(160)
+    ).value
+    val thumbColor = animateColorAsState(
+        targetValue = if (checked) colors.onAccentFill else colors.textSecondary,
+        animationSpec = tween(160)
+    ).value
+    val thumbSize = animateDpAsState(
+        targetValue = if (checked) 22.dp else 16.dp,
+        animationSpec = KumaMotion.expressiveSpatialSpring()
+    ).value
+    val thumbOffset = animateDpAsState(
+        targetValue = if (checked) 22.dp else 5.dp,
+        animationSpec = KumaMotion.expressiveSpatialSpring()
+    ).value
+
+    Box(
+        modifier = modifier
+            .size(width = 50.dp, height = 30.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(trackColor)
+            .border(width = 2.dp, color = borderColor, shape = RoundedCornerShape(15.dp))
+            .clickable { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(thumbSize)
+                .clip(RoundedCornerShape(50))
+                .background(thumbColor)
+        )
+    }
+}
+

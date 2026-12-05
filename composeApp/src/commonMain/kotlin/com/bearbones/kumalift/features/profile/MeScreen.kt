@@ -83,6 +83,7 @@ import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.media.ProfileAvatarMedia
 import com.bearbones.kumalift.core.media.ProfilePhotoCropDialog
+import com.bearbones.kumalift.core.media.ProfilePhotoPreviewDialog
 import com.bearbones.kumalift.core.media.rememberProfileImagePicker
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.ProgressPhotoRepository
@@ -135,6 +136,8 @@ fun MeScreen(
 
     var selectedMetric by rememberSaveable { mutableStateOf(AnalyticsMetric.VOLUME) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showAvatarPreview by remember { mutableStateOf(false) }
+    var pendingAvatarCropUri by remember { mutableStateOf<String?>(null) }
     var showMeasuresDialog by remember { mutableStateOf(false) }
     var showScheduleModal by remember { mutableStateOf(false) }
     var showAllWorkoutHistoryDialog by remember { mutableStateOf(false) }
@@ -142,6 +145,9 @@ fun MeScreen(
     val meCoroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     val expandedHistoryMonths = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     val photoCount = progressPhotoRepository?.photos?.collectAsState()?.value?.size ?: 0
+    val quickAvatarPicker = rememberProfileImagePicker { newPath ->
+        pendingAvatarCropUri = newPath
+    }
 
     val athleteName = settings.profile.name.ifBlank { s.athleteDefault }
     val athleteUsername = settings.profile.username.ifBlank { s.athleteUsernameDefault }
@@ -247,7 +253,7 @@ fun MeScreen(
                                 .clip(CircleShape)
                                 .background(colors.surface)
                                 .border(2.dp, colors.accentFill, CircleShape)
-                                .clickable { showEditProfileDialog = true },
+                                .clickable { showAvatarPreview = true },
                             contentAlignment = Alignment.Center
                         ) {
                             ProfileAvatarMedia(
@@ -626,6 +632,31 @@ fun MeScreen(
         }
     }
 
+    if (showAvatarPreview) {
+        ProfilePhotoPreviewDialog(
+            avatarUri = settings.profile.avatarUri,
+            fallbackInitial = athleteName.take(1).ifBlank { "K" },
+            onDismiss = { showAvatarPreview = false },
+            onChangePicture = {
+                showAvatarPreview = false
+                quickAvatarPicker()
+            }
+        )
+    }
+
+    pendingAvatarCropUri?.let { cropUri ->
+        ProfilePhotoCropDialog(
+            imageUri = cropUri,
+            onCancel = { pendingAvatarCropUri = null },
+            onConfirm = { confirmedUri ->
+                settingsRepository.update { current ->
+                    current.copy(profile = current.profile.copy(avatarUri = confirmedUri))
+                }
+                pendingAvatarCropUri = null
+            }
+        )
+    }
+
     // Edit Profile Dialog/Sheet matching profile.jpg
     if (showEditProfileDialog) {
         EditProfileModal(
@@ -997,10 +1028,24 @@ private fun EditProfileModal(
     var selectedSex by remember { mutableStateOf(settings.profile.sex) }
     var birthdayInput by remember { mutableStateOf(settings.profile.birthday) }
     var avatarUriState by remember { mutableStateOf(settings.profile.avatarUri) }
+    var showAvatarPreview by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<String?>(null) }
+    val avatarFallbackInitial = nameInput.trim().ifBlank { s.athleteDefault }.take(1).ifBlank { "K" }
 
     val imagePicker = rememberProfileImagePicker { newPath ->
         pendingCropUri = newPath
+    }
+
+    if (showAvatarPreview) {
+        ProfilePhotoPreviewDialog(
+            avatarUri = avatarUriState,
+            fallbackInitial = avatarFallbackInitial,
+            onDismiss = { showAvatarPreview = false },
+            onChangePicture = {
+                showAvatarPreview = false
+                imagePicker()
+            }
+        )
     }
 
     if (pendingCropUri != null) {
@@ -1017,7 +1062,7 @@ private fun EditProfileModal(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = KumaColors.SurfaceDim
+        containerColor = colors.surface
     ) {
         Column(
             modifier = Modifier
@@ -1028,29 +1073,40 @@ private fun EditProfileModal(
                 .padding(bottom = 36.dp)
         ) {
             // Header: Close / Title / Done
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = s.close,
-                    tint = colors.textPrimary,
+                Box(
                     modifier = Modifier
-                        .size(24.dp)
-                        .clickable(onClick = onDismiss)
-                )
+                        .align(Alignment.CenterStart)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = s.close,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
 
                 Text(
                     text = s.editProfileTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
-                    )
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 84.dp)
                 )
 
                 Button(
+                    modifier = Modifier.align(Alignment.CenterEnd),
                     onClick = {
                         settingsRepository.update { current ->
                             current.copy(
@@ -1076,7 +1132,7 @@ private fun EditProfileModal(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Avatar + Change Picture
             Column(
@@ -1087,19 +1143,19 @@ private fun EditProfileModal(
                     modifier = Modifier
                         .size(80.dp)
                         .clip(CircleShape)
-                        .background(colors.surfaceVariant)
-                        .border(2.dp, colors.accentText, CircleShape)
-                        .clickable { imagePicker() },
+                        .background(colors.canvas)
+                        .border(2.dp, colors.accentFill, CircleShape)
+                        .clickable { showAvatarPreview = true },
                     contentAlignment = Alignment.Center
                 ) {
                     ProfileAvatarMedia(
                         avatarUri = avatarUriState,
-                        fallbackInitial = nameInput.take(1).ifBlank { "G" },
+                        fallbackInitial = avatarFallbackInitial,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = s.changePictureButton,
@@ -1107,19 +1163,21 @@ private fun EditProfileModal(
                         color = colors.accentText,
                         fontWeight = FontWeight.SemiBold
                     ),
-                    modifier = Modifier.clickable { imagePicker() }
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { imagePicker() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+            HairlineDivider()
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Public profile data section
-            Text(
+            SectionLabel(
                 text = s.publicProfileSection,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary
-                )
+                color = colors.textPrimary
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -1131,7 +1189,7 @@ private fun EditProfileModal(
                 placeholder = s.profileNamePlaceholder
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             ProfileField(
                 label = s.profileBioFieldPlaceholder,
@@ -1140,20 +1198,19 @@ private fun EditProfileModal(
                 placeholder = s.profileBioPlaceholder
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+            HairlineDivider()
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Private data section
-            Text(
+            SectionLabel(
                 text = s.privateProfileSection,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary
-                )
+                color = colors.textPrimary
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Sex Selector (Male, Female, Unspecified)
+            // Sex Selector (Male, Female)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1174,12 +1231,19 @@ private fun EditProfileModal(
                         val isSelected = selectedSex == sex
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .heightIn(min = 38.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isSelected) colors.accentFill else KumaColors.SurfaceContainer
+                                    if (isSelected) colors.accentFill else colors.canvas
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelected) colors.accentFill else colors.border,
+                                    shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { selectedSex = sex }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
@@ -1221,13 +1285,16 @@ private fun ProfileField(
                 fontWeight = FontWeight.SemiBold
             )
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(KumaColors.SurfaceContainer)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.canvas)
+                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
             BasicTextField(
                 value = value,

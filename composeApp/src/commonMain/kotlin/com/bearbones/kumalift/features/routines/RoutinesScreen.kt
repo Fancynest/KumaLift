@@ -940,7 +940,7 @@ fun RoutineCardItem(
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = s.startRoutineButton,
-                    tint = if (isScheduledToday) colors.onAccentFill else colors.accentFill,
+                    tint = if (isScheduledToday) colors.onAccentFill else colors.accentText,
                     modifier = Modifier.size(22.dp)
                 )
             }

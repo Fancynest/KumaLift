@@ -3,6 +3,7 @@ package com.bearbones.kumalift
 import androidx.compose.ui.graphics.Color
 import com.bearbones.kumalift.core.designsystem.DarkColors
 import com.bearbones.kumalift.core.designsystem.LightColors
+import com.bearbones.kumalift.core.designsystem.toGlassPalette
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
@@ -253,5 +254,14 @@ class ColorContrastTests {
         assertTrue(!mappedLight.isDark)
         kotlin.test.assertEquals(LightColors.info, mappedLight.accentFill)
         kotlin.test.assertEquals(LightColors.plateBlue, mappedLight.plateBlue)
+
+        val darkGlass = DarkColors.toGlassPalette()
+        val lightGlass = LightColors.toGlassPalette()
+        val dynamicLightGlass = mappedLight.toGlassPalette()
+        kotlin.test.assertEquals(DarkColors.canvas, darkGlass.hazeBackground)
+        kotlin.test.assertEquals(DarkColors.accentFill, darkGlass.activeIconTint)
+        kotlin.test.assertEquals(LightColors.canvas, lightGlass.hazeBackground)
+        kotlin.test.assertEquals(LightColors.accentText, lightGlass.activeIconTint)
+        kotlin.test.assertEquals(mappedLight.accentText, dynamicLightGlass.activeIconTint)
     }
 }

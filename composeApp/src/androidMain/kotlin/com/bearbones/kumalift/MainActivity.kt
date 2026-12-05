@@ -16,7 +16,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AndroidAppProvider.appContext = applicationContext
         handleIncomingPlanIntent(intent)
-        window.setBackgroundDrawableResource(android.R.color.black)
         enableEdgeToEdge()
         configureHighRefreshRate(window)
         setContent {

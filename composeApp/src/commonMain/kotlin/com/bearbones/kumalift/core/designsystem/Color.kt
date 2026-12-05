@@ -130,7 +130,8 @@ data class KumaColors(
             scrim = scheme.scrim.copy(alpha = if (isDark) 0.6f else 0.45f),
             textPrimary = scheme.onSurface,
             textSecondary = scheme.onSurfaceVariant,
-            textSubtle = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+            textSubtle = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+            textPreview = scheme.onSurface.copy(alpha = 0.86f),
             accentFill = scheme.primary,
             accentFillPressed = scheme.primary.copy(alpha = 0.86f),
             onAccentFill = scheme.onPrimary,
@@ -266,7 +267,7 @@ data class KumaColors(
 val DarkColors = KumaColors(
     canvas = Color(0xFF0F0F0E),
     surface = Color(0xFF1A1A18),
-    surfaceVariant = Color(0xFF1A1A18),
+    surfaceVariant = Color(0xFF242320),
     surfaceBright = Color(0xFF3A3835),
     border = Color(0xFF2C2B28),
     borderStrong = Color(0xFF6B675E),
@@ -428,8 +429,8 @@ val LightColors = KumaColors(
     onInfo = Color(0xFFFFFFFF),
     gold = Color(0xFFB45309),
     onGold = Color(0xFFFFFFFF),
-    dayActiveBg = Color(0xFFEAF7C2),
-    dayActiveText = Color(0xFF3F6212),
+    dayActiveBg = Color(0xFFFFEDE6),
+    dayActiveText = Color(0xFF8C2A0B),
     mediaPlaceholder = Color(0xFFF1F5F9),
     mediaPlaceholderIcon = Color(0xFF94A3B8),
 
@@ -475,4 +476,50 @@ object KumaGlassColors {
     val ActivePillBg = Color(0x8C000000) // ~55% black alpha
     val ActivePillHighlight = Color(0x29FFFFFF)
     val OuterShadow = Color(0x99000000) // ~60% black alpha
+    val SwitchOutline = Color(0xFF6B675F)
+}
+
+@Immutable
+data class KumaGlassPalette(
+    val hazeBackground: Color,
+    val baseVeil: Color,
+    val tintFill: Color,
+    val fallbackScrim: Color,
+    val border: Color,
+    val topHighlight: Color,
+    val bottomHighlight: Color,
+    val activePillBg: Color,
+    val activePillHighlight: Color,
+    val activeIconTint: Color,
+    val outerShadow: Color
+)
+
+fun KumaColors.toGlassPalette(): KumaGlassPalette = if (isDark) {
+    KumaGlassPalette(
+        hazeBackground = canvas,
+        baseVeil = canvas.copy(alpha = 0.45f),
+        tintFill = KumaGlassColors.GlassWhiteFill,
+        fallbackScrim = surface.copy(alpha = 0.88f),
+        border = KumaGlassColors.BorderWhite,
+        topHighlight = KumaGlassColors.TopHighlight,
+        bottomHighlight = KumaGlassColors.BottomHighlight,
+        activePillBg = KumaGlassColors.ActivePillBg,
+        activePillHighlight = KumaGlassColors.ActivePillHighlight,
+        activeIconTint = accentFill,
+        outerShadow = KumaGlassColors.OuterShadow
+    )
+} else {
+    KumaGlassPalette(
+        hazeBackground = canvas,
+        baseVeil = surface.copy(alpha = 0.72f),
+        tintFill = Color.White.copy(alpha = 0.30f),
+        fallbackScrim = surface.copy(alpha = 0.94f),
+        border = borderStrong.copy(alpha = 0.26f),
+        topHighlight = Color.White.copy(alpha = 0.90f),
+        bottomHighlight = Color.Black.copy(alpha = 0.08f),
+        activePillBg = surface.copy(alpha = 0.92f),
+        activePillHighlight = borderStrong.copy(alpha = 0.16f),
+        activeIconTint = accentText,
+        outerShadow = Color.Black.copy(alpha = 0.16f)
+    )
 }

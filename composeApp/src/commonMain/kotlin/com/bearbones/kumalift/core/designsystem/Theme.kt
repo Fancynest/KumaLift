@@ -1,5 +1,6 @@
 package com.bearbones.kumalift.core.designsystem
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -77,18 +78,30 @@ private fun KumaColors.toMaterialColorScheme() = if (isDark) {
 
 @Composable
 fun KumaLiftTheme(
-    theme: AppTheme = AppTheme.DARK,
+    theme: AppTheme = AppTheme.SYSTEM,
     highContrast: Boolean = false,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    // Editorial design system enforces dark-only single-accent theme
-    val resolvedColors = remember(highContrast) {
-        if (highContrast) DarkColors.toHighContrast() else DarkColors
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (theme) {
+        AppTheme.DARK -> true
+        AppTheme.LIGHT -> false
+        AppTheme.SYSTEM -> systemDark
     }
-    val materialScheme = remember(resolvedColors) {
-        resolvedColors.toMaterialColorScheme()
+    val dynamicScheme = if (dynamicColor) rememberPlatformDynamicColorScheme(isDark) else null
+
+    val baseColors = if (isDark) DarkColors else LightColors
+    val dynamicApplied = if (dynamicScheme != null) baseColors.withDynamicScheme(dynamicScheme) else baseColors
+    val resolvedColors = remember(dynamicApplied, highContrast) {
+        if (highContrast) dynamicApplied.toHighContrast() else dynamicApplied
     }
+    val materialScheme = remember(resolvedColors, dynamicScheme) {
+        dynamicScheme?.copy(surfaceTint = Color.Transparent)
+            ?: resolvedColors.toMaterialColorScheme()
+    }
+
+    PlatformSystemBarsEffect(isDark = resolvedColors.isDark, canvasColor = resolvedColors.canvas)
 
     val spaceGrotesk = rememberSpaceGroteskFontFamily()
     val inter = rememberInterFontFamily()

@@ -98,10 +98,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -124,6 +129,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -133,17 +139,31 @@ import com.bearbones.kumalift.core.ai.AiSecretStore
 import com.bearbones.kumalift.core.ai.MAX_AI_CHAT_IMAGES
 import com.bearbones.kumalift.core.ai.rememberAiMediaLaunchers
 import com.bearbones.kumalift.core.designsystem.DarkColors
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
+import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.toGlassPalette
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedIcon
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
+import com.bearbones.kumalift.core.designsystem.KumaSwitch
+import com.bearbones.kumalift.core.designsystem.KumaTheme
+import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.liquidGlassBackdropEffect
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.softGlassShadow
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
@@ -305,11 +325,13 @@ fun KumaAiChatScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        scrimColor = colors.scrim,
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = KumaColors.SurfaceDim,
+                drawerContainerColor = colors.surface,
                 drawerContentColor = colors.textPrimary,
-                modifier = Modifier.widthIn(max = 300.dp)
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                modifier = Modifier.width(320.dp)
             ) {
                 AiHistorySidebarContent(
                     threads = threads,
@@ -343,232 +365,222 @@ fun KumaAiChatScreen(
             }
         }
     ) {
-        Column(
+        val chatHazeState = remember { HazeState() }
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(KumaColors.CanvasLowest)
+                .background(colors.canvas)
         ) {
-            // Top App Bar
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .fillMaxSize()
+                    .hazeSource(state = chatHazeState)
             ) {
-                Box(
+                // Top App Bar (48dp touch targets, flush left without back arrow)
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable(onClick = onNavigateBack),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = s.back,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .clickable { scope.launch { drawerState.open() } },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = s.aiHistoryOpenDesc,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-
-                Text(
-                    text = s.aiTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onOpenAiSettings),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-
-                val (tempInteraction, tempScale) = rememberKumaPressScale(targetScale = 0.90f)
-                val tempHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .kumaScale(tempScale)
-                        .clip(CircleShape)
-                        .background(
-                            if (isTemporaryChat) colors.accentFill.copy(alpha = 0.16f)
-                            else Color.Transparent
-                        )
-                        .then(
-                            if (isTemporaryChat) Modifier.border(1.dp, colors.accentFillBorder, CircleShape)
-                            else Modifier
-                        )
-                        .clickable(
-                            interactionSource = tempInteraction,
-                            indication = androidx.compose.foundation.LocalIndication.current
-                        ) {
-                            tempHaptic.performHapticFeedback(
-                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
-                            )
-                            editingMessageId = null
-                            composerText = ""
-                            attachedImagePaths = emptyList()
-                            greetingIndex = (greetingIndex + Random.nextInt(1, 5)) % 5
-                            agentService.toggleTemporaryChat()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    KumaAnimatedIcon(
-                        imageVector = Icons.Default.VisibilityOff,
-                        contentDescription = s.aiTempChatToggleDesc,
-                        tint = if (isTemporaryChat) colors.accentText else colors.textSecondary,
-                        modifier = Modifier.size(19.dp),
-                        rotationDegrees = if (isTemporaryChat) -12f else 0f
-                    )
-                }
-
-                if (messages.isNotEmpty() || currentThreadId != null) {
                     IconButton(
-                        onClick = {
-                            editingMessageId = null
-                            composerText = ""
-                            attachedImagePaths = emptyList()
-                            greetingIndex = (greetingIndex + Random.nextInt(1, 5)) % 5
-                            agentService.startNewChat(temporary = false)
-                        },
-                        modifier = Modifier.size(34.dp)
+                        onClick = { scope.launch { drawerState.open() } },
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.EditNote,
-                            contentDescription = s.aiNewChatAction,
-                            tint = colors.textSecondary
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = s.aiHistoryOpenDesc,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Text(
+                        text = s.aiTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 6.dp)
+                            .clickable(onClick = onOpenAiSettings),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            color = colors.textPrimary
+                        )
+                    )
+
+                    val (tempInteraction, tempScale) = rememberKumaPressScale(targetScale = 0.90f)
+                    val tempHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .kumaScale(tempScale)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = tempInteraction,
+                                indication = androidx.compose.foundation.LocalIndication.current
+                            ) {
+                                tempHaptic.performHapticFeedback(
+                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                                )
+                                editingMessageId = null
+                                composerText = ""
+                                attachedImagePaths = emptyList()
+                                greetingIndex = (greetingIndex + Random.nextInt(1, 5)) % 5
+                                agentService.toggleTemporaryChat()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        KumaAnimatedIcon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = s.aiTempChatToggleDesc,
+                            tint = if (isTemporaryChat) colors.accentText else colors.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                            rotationDegrees = if (isTemporaryChat) -12f else 0f
+                        )
+                    }
+
+                    if (messages.isNotEmpty() || currentThreadId != null) {
+                        IconButton(
+                            onClick = {
+                                editingMessageId = null
+                                composerText = ""
+                                attachedImagePaths = emptyList()
+                                greetingIndex = (greetingIndex + Random.nextInt(1, 5)) % 5
+                                agentService.startNewChat(temporary = false)
+                            },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EditNote,
+                                contentDescription = s.aiNewChatAction,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onOpenAiSettings,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = s.aiSettingsTitle,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = onOpenAiSettings,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = s.aiSettingsTitle,
-                        tint = colors.textSecondary
-                    )
-                }
-            }
-
-            if (isTemporaryChat) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(KumaColors.SurfaceContainer.copy(alpha = 0.7f))
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.VisibilityOff,
-                        contentDescription = null,
-                        tint = colors.accentText,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = s.aiTempChatBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.accentText,
-                            fontWeight = FontWeight.Medium
-                        )
-                    )
-                }
-            }
-
-            // Chat Body
-            if (hasApiKey && messages.isEmpty() && !isWorking) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                if (isTemporaryChat) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface.copy(alpha = 0.7f))
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        if (isTemporaryChat) {
-                            Icon(
-                                imageVector = Icons.Default.VisibilityOff,
-                                contentDescription = null,
-                                tint = colors.accentText,
-                                modifier = Modifier.size(52.dp)
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = colors.accentText,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = s.aiTempChatBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = colors.accentText,
+                                fontWeight = FontWeight.Medium
                             )
-                            Text(
-                                text = s.aiTempChatToggleDesc,
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.textPrimary
+                        )
+                    }
+                }
+
+                // Chat Body
+                if (hasApiKey && messages.isEmpty() && !isWorking) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 190.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            if (isTemporaryChat) {
+                                Icon(
+                                    imageVector = Icons.Default.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = colors.accentText,
+                                    modifier = Modifier.size(52.dp)
                                 )
-                            )
-                            Text(
-                                text = s.aiTempChatDesc,
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = colors.textSecondary,
-                                    lineHeight = 19.sp
+                                Text(
+                                    text = s.aiTempChatToggleDesc,
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        fontSize = 32.sp,
+                                        lineHeight = 36.sp,
+                                        color = colors.textPrimary
+                                    )
                                 )
-                            )
-                        } else {
-                            KumaLogoMark(
-                                modifier = Modifier.size(64.dp)
-                            )
-                            Text(
-                                text = s.aiEmptyGreeting(greetingIndex, athleteGreetingName),
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.textPrimary,
-                                    lineHeight = 30.sp
+                                Text(
+                                    text = s.aiTempChatDesc,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 17.sp,
+                                        color = colors.textSecondary,
+                                        lineHeight = 24.sp
+                                    )
                                 )
-                            )
-                            if (proactiveSuggestions.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Column(
-                                    modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                            } else {
+                                KumaLogoMark(
+                                    modifier = Modifier.size(64.dp),
+                                    accentColor = colors.accentFill,
+                                    darkColor = colors.canvas
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = s.aiProactiveHeader,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = colors.accentText,
-                                            fontWeight = FontWeight.Bold
+                                        text = s.aiEmptyGreeting(greetingIndex, athleteGreetingName),
+                                        style = MaterialTheme.typography.displayMedium.copy(
+                                            fontSize = 36.sp,
+                                            lineHeight = 40.sp,
+                                            letterSpacing = (-0.03).em,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.textPrimary
                                         )
                                     )
-                                    proactiveSuggestions.forEach { sug ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(KumaColors.SurfaceContainer)
-                                                .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-                                                .clickable {
+                                    Text(
+                                        text = s.aiComposerPlaceholder,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontSize = 17.sp,
+                                            color = colors.textSecondary
+                                        )
+                                    )
+                                }
+                                if (proactiveSuggestions.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Column(
+                                        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                                    ) {
+                                        SectionLabel(
+                                            text = s.aiProactiveHeader,
+                                            color = colors.accentText,
+                                            modifier = Modifier.padding(bottom = 4.dp)
+                                        )
+                                        proactiveSuggestions.forEachIndexed { idx, sug ->
+                                            HairlineRow(
+                                                minHeight = 64.dp,
+                                                showDivider = idx < proactiveSuggestions.lastIndex,
+                                                contentPadding = PaddingValues(vertical = 18.dp),
+                                                onClick = {
                                                     agentService.sendMessage(
                                                         promptText = sug.promptText,
                                                         imagePaths = emptyList(),
@@ -576,52 +588,56 @@ fun KumaAiChatScreen(
                                                         language = settings.appearance.language
                                                     )
                                                 }
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = sug.title,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = colors.textPrimary
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(end = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = sug.title,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontSize = 16.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = colors.textPrimary
+                                                        )
                                                     )
-                                                )
-                                                Text(
-                                                    text = sug.subtitle,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        color = colors.textSecondary
+                                                    Text(
+                                                        text = sug.subtitle,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.bodySmall.copy(
+                                                            fontSize = 13.sp,
+                                                            color = colors.textSecondary
+                                                        )
                                                     )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                    contentDescription = null,
+                                                    tint = colors.accentText,
+                                                    modifier = Modifier.size(20.dp)
                                                 )
                                             }
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = null,
-                                                tint = colors.accentText,
-                                                modifier = Modifier.size(18.dp)
-                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = 190.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
                 if (!hasApiKey && messages.isEmpty()) {
                     item {
                         KumaCard(
@@ -741,47 +757,40 @@ fun KumaAiChatScreen(
                 }
             }
         }
+        }
 
-        // Persistent AI Disclaimer Footer (subtle, non-scrolling, right above composer dock)
-        Box(
+        // Floating Bottom Overlay: Disclaimer + Quick Actions + Liquid-Glass Input Pill
+        Column(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(KumaColors.CanvasLowest)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = s.aiDisclaimerText,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 760.dp),
+                modifier = Modifier
+                    .widthIn(max = 760.dp)
+                    .padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    color = colors.textSubtle,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
                 )
             )
-        }
 
-        // Bottom Composer Dock
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(KumaColors.SurfaceDim)
-                .border(1.dp, colors.border)
-                .imePadding()
-                .navigationBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 820.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Pending Attached Photos Strip (tap any thumbnail to view full size before sending)
+            // Pending Attached Photos Strip
             if (attachedImagePaths.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 820.dp)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -843,9 +852,10 @@ fun KumaAiChatScreen(
                 }
             }
 
-            // Quick Prompt Chips
+            // Quick Prompt Chips (surface #1A1A18, radius 12dp, height 40dp)
             Row(
                 modifier = Modifier
+                    .widthIn(max = 820.dp)
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -858,20 +868,21 @@ fun KumaAiChatScreen(
                 ).forEach { chip ->
                     Box(
                         modifier = Modifier
-                            .clip(PillShape)
-                            .background(KumaColors.SurfaceContainer)
-                            .border(1.dp, colors.border, PillShape)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surface)
                             .clickable(enabled = !isWorking) {
                                 composerText = chip
                             }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = chip,
                             maxLines = 1,
                             softWrap = false,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = colors.textSecondary,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = colors.textPreview,
                                 fontWeight = FontWeight.Medium
                             )
                         )
@@ -879,194 +890,272 @@ fun KumaAiChatScreen(
                 }
             }
 
-            // Input Pill (+ Attach Menu + Composer) + Send / Stop
+            // Floating Glass Input Pill (height 64dp, same glass treatment as GlassNavBar)
             val remainingPhotoSlots = (MAX_AI_CHAT_IMAGES - attachedImagePaths.size).coerceAtLeast(0)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val glass = remember(colors) { colors.toGlassPalette() }
+            val glassPillShape = RoundedCornerShape(32.dp)
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 820.dp)
+                    .fillMaxWidth()
+                    .softGlassShadow(
+                        cornerRadius = 32.dp,
+                        shadowColor = glass.outerShadow,
+                        blurRadius = 36.dp,
+                        offsetY = 14.dp
+                    )
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 46.dp)
-                        .clip(PillShape)
-                        .background(KumaColors.SurfaceContainer)
-                        .border(1.dp, colors.border, PillShape)
-                        .padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .clip(glassPillShape)
+                        .drawWithContent {
+                            drawContent()
+                            val cornerPx = 32.dp.toPx()
+                            val borderStrokePx = 1.dp.toPx()
+                            val topStrokePx = 1.5.dp.toPx()
+                            val pillSize = androidx.compose.ui.geometry.Size(
+                                width = (size.width - borderStrokePx).coerceAtLeast(1f),
+                                height = (size.height - borderStrokePx).coerceAtLeast(1f)
+                            )
+                            val pillRadius = CornerRadius(
+                                (cornerPx - borderStrokePx * 0.5f).coerceAtLeast(0f),
+                                (cornerPx - borderStrokePx * 0.5f).coerceAtLeast(0f)
+                            )
+                            drawRoundRect(
+                                color = glass.border,
+                                topLeft = Offset(borderStrokePx * 0.5f, borderStrokePx * 0.5f),
+                                size = pillSize,
+                                cornerRadius = pillRadius,
+                                style = Stroke(width = borderStrokePx)
+                            )
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to glass.topHighlight,
+                                    0.26f to Color.Transparent,
+                                    startY = 0f,
+                                    endY = size.height
+                                ),
+                                topLeft = Offset(topStrokePx * 0.5f, topStrokePx * 0.5f),
+                                size = androidx.compose.ui.geometry.Size(
+                                    width = (size.width - topStrokePx).coerceAtLeast(1f),
+                                    height = (size.height - topStrokePx).coerceAtLeast(1f)
+                                ),
+                                cornerRadius = CornerRadius(
+                                    (cornerPx - topStrokePx * 0.5f).coerceAtLeast(0f),
+                                    (cornerPx - topStrokePx * 0.5f).coerceAtLeast(0f)
+                                ),
+                                style = Stroke(width = topStrokePx)
+                            )
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.74f to Color.Transparent,
+                                    1.0f to glass.bottomHighlight,
+                                    startY = 0f,
+                                    endY = size.height
+                                ),
+                                topLeft = Offset(borderStrokePx * 0.5f, borderStrokePx * 0.5f),
+                                size = pillSize,
+                                cornerRadius = pillRadius,
+                                style = Stroke(width = borderStrokePx)
+                            )
+                        }
                 ) {
-                    Box {
-                        val canAttachMore = !isWorking && remainingPhotoSlots > 0
-                        val attachHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                        val (attachInteraction, attachScale) = rememberKumaPressScale(
-                            enabled = canAttachMore,
-                            targetScale = 0.90f
-                        )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .liquidGlassBackdropEffect(cornerRadius = 32.dp, saturationBoost = 1.35f)
+                            .hazeEffect(
+                                state = chatHazeState,
+                                style = HazeStyle(
+                                    backgroundColor = glass.hazeBackground,
+                                    tints = listOf(
+                                        HazeTint(glass.baseVeil),
+                                        HazeTint(glass.tintFill)
+                                    ),
+                                    blurRadius = 22.dp,
+                                    noiseFactor = 0.04f,
+                                    fallbackTint = HazeTint(glass.fallbackScrim)
+                                )
+                            ) {
+                                blurEnabled = HazeDefaults.blurEnabled()
+                            }
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box {
+                            val canAttachMore = !isWorking && remainingPhotoSlots > 0
+                            val attachHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                            val (attachInteraction, attachScale) = rememberKumaPressScale(
+                                enabled = canAttachMore,
+                                targetScale = 0.90f
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .kumaScale(attachScale)
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        enabled = canAttachMore,
+                                        interactionSource = attachInteraction,
+                                        indication = androidx.compose.foundation.LocalIndication.current
+                                    ) {
+                                        attachHaptic.performHapticFeedback(
+                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                                        )
+                                        showAttachMenu = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                KumaAnimatedIcon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = s.aiAttachMediaDesc,
+                                    tint = if (canAttachMore) colors.textPrimary else colors.textSubtle,
+                                    modifier = Modifier.size(22.dp),
+                                    rotationDegrees = if (showAttachMenu) 45f else 0f
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showAttachMenu,
+                                onDismissRequest = { showAttachMenu = false },
+                                modifier = Modifier.background(colors.surface)
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = s.aiCameraDesc,
+                                            color = colors.textPrimary,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.PhotoCamera,
+                                            contentDescription = null,
+                                            tint = colors.accentText
+                                        )
+                                    },
+                                    enabled = remainingPhotoSlots > 0,
+                                    onClick = {
+                                        showAttachMenu = false
+                                        mediaLaunchers.launchCamera()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = s.aiGalleryDesc,
+                                            color = colors.textPrimary,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Image,
+                                            contentDescription = null,
+                                            tint = colors.accentText
+                                        )
+                                    },
+                                    enabled = remainingPhotoSlots > 0,
+                                    onClick = {
+                                        showAttachMenu = false
+                                        mediaLaunchers.launchGallery(remainingPhotoSlots)
+                                    }
+                                )
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
-                                .kumaScale(attachScale)
+                                .weight(1f)
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (composerText.isEmpty()) {
+                                Text(
+                                    text = s.aiComposerPlaceholder,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = colors.textSecondary
+                                    )
+                                )
+                            }
+                            BasicTextField(
+                                value = composerText,
+                                onValueChange = { composerText = it },
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = colors.textPrimary
+                                ),
+                                cursorBrush = SolidColor(colors.accentFill),
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        val sendHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                        val canSendOrStop = isWorking || composerText.isNotBlank() || attachedImagePaths.isNotEmpty()
+                        val (sendInteraction, sendScale) = rememberKumaPressScale(
+                            enabled = canSendOrStop,
+                            targetScale = 0.90f
+                        )
+                        val sendBgColor = androidx.compose.animation.animateColorAsState(
+                            targetValue = if (isWorking) colors.errorTint
+                            else colors.accentFill,
+                            animationSpec = androidx.compose.animation.core.tween(160)
+                        ).value
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .kumaScale(sendScale)
                                 .clip(CircleShape)
-                                .background(KumaColors.SurfaceContainerHigh)
+                                .background(sendBgColor)
                                 .clickable(
-                                    enabled = canAttachMore,
-                                    interactionSource = attachInteraction,
+                                    enabled = canSendOrStop,
+                                    interactionSource = sendInteraction,
                                     indication = androidx.compose.foundation.LocalIndication.current
                                 ) {
-                                    attachHaptic.performHapticFeedback(
+                                    sendHaptic.performHapticFeedback(
                                         androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
                                     )
-                                    showAttachMenu = true
+                                    if (isWorking) {
+                                        agentService.stopCurrentRequest()
+                                    } else if (composerText.isNotBlank() || attachedImagePaths.isNotEmpty()) {
+                                        val textToSend = composerText
+                                        val imgsToSend = attachedImagePaths
+                                        composerText = ""
+                                        attachedImagePaths = emptyList()
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                        agentService.sendMessage(
+                                            promptText = textToSend,
+                                            imagePaths = imgsToSend,
+                                            strings = s,
+                                            language = settings.appearance.language
+                                        )
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             KumaAnimatedIcon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = s.aiAttachMediaDesc,
-                                tint = if (canAttachMore) colors.textPrimary else colors.textSubtle,
-                                modifier = Modifier.size(20.dp),
-                                rotationDegrees = if (showAttachMenu) 45f else 0f
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = showAttachMenu,
-                            onDismissRequest = { showAttachMenu = false },
-                            modifier = Modifier.background(KumaColors.SurfaceContainer)
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = s.aiCameraDesc,
-                                        color = colors.textPrimary,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.PhotoCamera,
-                                        contentDescription = null,
-                                        tint = colors.accentText
-                                    )
-                                },
-                                enabled = remainingPhotoSlots > 0,
-                                onClick = {
-                                    showAttachMenu = false
-                                    mediaLaunchers.launchCamera()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = s.aiGalleryDesc,
-                                        color = colors.textPrimary,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Image,
-                                        contentDescription = null,
-                                        tint = colors.accentText
-                                    )
-                                },
-                                enabled = remainingPhotoSlots > 0,
-                                onClick = {
-                                    showAttachMenu = false
-                                    mediaLaunchers.launchGallery(remainingPhotoSlots)
-                                }
+                                imageVector = if (isWorking) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                                contentDescription = if (isWorking) s.aiStopDesc else s.aiSendDesc,
+                                tint = if (isWorking) colors.error else colors.onAccentFill,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (composerText.isEmpty()) {
-                            Text(
-                                text = s.aiComposerPlaceholder,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = colors.textSubtle
-                                )
-                            )
-                        }
-                        BasicTextField(
-                            value = composerText,
-                            onValueChange = { composerText = it },
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = colors.textPrimary
-                            ),
-                            cursorBrush = SolidColor(colors.accentFill),
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                val sendHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                val canSendOrStop = isWorking || composerText.isNotBlank() || attachedImagePaths.isNotEmpty()
-                val (sendInteraction, sendScale) = rememberKumaPressScale(
-                    enabled = canSendOrStop,
-                    targetScale = 0.90f
-                )
-                val sendBgColor = androidx.compose.animation.animateColorAsState(
-                    targetValue = if (isWorking) colors.errorTint
-                    else if (composerText.isNotBlank() || attachedImagePaths.isNotEmpty()) colors.accentFill
-                    else KumaColors.SurfaceContainerHigh,
-                    animationSpec = androidx.compose.animation.core.tween(160)
-                ).value
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .kumaScale(sendScale)
-                        .clip(CircleShape)
-                        .background(sendBgColor)
-                        .clickable(
-                            enabled = canSendOrStop,
-                            interactionSource = sendInteraction,
-                            indication = androidx.compose.foundation.LocalIndication.current
-                        ) {
-                            sendHaptic.performHapticFeedback(
-                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
-                            )
-                            if (isWorking) {
-                                agentService.stopCurrentRequest()
-                            } else if (composerText.isNotBlank() || attachedImagePaths.isNotEmpty()) {
-                                val textToSend = composerText
-                                val imgsToSend = attachedImagePaths
-                                composerText = ""
-                                attachedImagePaths = emptyList()
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                agentService.sendMessage(
-                                    promptText = textToSend,
-                                    imagePaths = imgsToSend,
-                                    strings = s,
-                                    language = settings.appearance.language
-                                )
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    KumaAnimatedIcon(
-                        imageVector = if (isWorking) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                        contentDescription = if (isWorking) s.aiStopDesc else s.aiSendDesc,
-                        tint = if (isWorking) colors.error
-                        else if (composerText.isNotBlank() || attachedImagePaths.isNotEmpty()) colors.onAccentFill
-                        else colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
-        }
         }
         }
     }
@@ -1091,27 +1180,30 @@ private fun AiHistorySidebarContent(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             KumaLogoMark(
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(48.dp),
+                accentColor = colors.accentFill,
+                darkColor = colors.surface
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = s.aiTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
                         color = colors.textPrimary
                     )
                 )
                 Text(
                     text = s.aiHistoryTitle,
-                    style = MaterialTheme.typography.labelSmall.copy(
+                    style = MaterialTheme.typography.bodySmall.copy(
                         color = colors.textSecondary
                     )
                 )
@@ -1121,18 +1213,19 @@ private fun AiHistorySidebarContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .height(56.dp)
+                .clip(RoundedCornerShape(18.dp))
                 .background(colors.accentFill)
                 .clickable(onClick = onNewChat)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = Icons.Default.EditNote,
+                imageVector = Icons.Default.Add,
                 contentDescription = null,
                 tint = colors.onAccentFill,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -1144,27 +1237,19 @@ private fun AiHistorySidebarContent(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(KumaColors.SurfaceContainer)
-                .border(
-                    1.dp,
-                    if (isTemporaryChat) colors.accentFillBorder else colors.border,
-                    RoundedCornerShape(12.dp)
-                )
-                .clickable { onToggleTemporary(!isTemporaryChat) }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        HairlineRow(
+            minHeight = 56.dp,
+            showDivider = false,
+            contentPadding = PaddingValues(vertical = 10.dp),
+            onClick = { onToggleTemporary(!isTemporaryChat) }
         ) {
             Icon(
                 imageVector = Icons.Default.VisibilityOff,
                 contentDescription = null,
                 tint = if (isTemporaryChat) colors.accentText else colors.textSecondary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
+            Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = s.aiTempChatToggleDesc,
                 modifier = Modifier.weight(1f),
@@ -1175,24 +1260,12 @@ private fun AiHistorySidebarContent(
                     fontWeight = FontWeight.Medium
                 )
             )
-            Switch(
+            Spacer(modifier = Modifier.width(12.dp))
+            KumaSwitch(
                 checked = isTemporaryChat,
-                onCheckedChange = onToggleTemporary,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = colors.onAccentFill,
-                    checkedTrackColor = colors.accentFill,
-                    uncheckedThumbColor = colors.textSecondary,
-                    uncheckedTrackColor = KumaColors.SurfaceContainerHigh
-                )
+                onCheckedChange = onToggleTemporary
             )
         }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.border)
-        )
 
         if (threads.isEmpty()) {
             Box(
@@ -1211,8 +1284,7 @@ private fun AiHistorySidebarContent(
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .fillMaxWidth()
             ) {
                 items(threads, key = { it.id }) { thread ->
                     val isSelected = !isTemporaryChat && thread.id == currentThreadId
@@ -1222,28 +1294,24 @@ private fun AiHistorySidebarContent(
                                 .toLocalDateTime(tz).date.toString()
                         } else ""
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isSelected) KumaColors.SurfaceContainerHigh
-                                else KumaColors.SurfaceContainer.copy(alpha = 0.6f)
-                            )
-                            .then(
-                                if (isSelected) Modifier.border(1.dp, colors.accentFillBorder, RoundedCornerShape(12.dp))
-                                else Modifier
-                            )
-                            .clickable { onSelectThread(thread.id) }
-                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    HairlineRow(
+                        minHeight = 72.dp,
+                        showDivider = false,
+                        contentPadding = PaddingValues(vertical = 12.dp),
+                        onClick = { onSelectThread(thread.id) }
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
                                 text = thread.title.ifBlank { s.aiTitle },
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 15.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (isSelected) colors.accentText else colors.textPrimary
                                 )
@@ -1252,20 +1320,22 @@ private fun AiHistorySidebarContent(
                                 Text(
                                     text = dateLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = colors.textSubtle
+                                        fontSize = 12.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = colors.textSecondary
                                     )
                                 )
                             }
                         }
                         IconButton(
                             onClick = { onRequestDeleteThread(thread) },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
                                 contentDescription = s.aiDeleteThreadDesc,
                                 tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -1499,10 +1569,9 @@ private fun UserChatBubble(
             Column(
                 modifier = Modifier
                     .widthIn(max = 360.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(KumaColors.SurfaceContainerHigh)
-                    .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-                    .padding(12.dp),
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.surface)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ChatMessageMediaGallery(
@@ -1514,8 +1583,9 @@ private fun UserChatBubble(
                     Text(
                         text = message.text,
                         style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
                             color = colors.textPrimary,
-                            lineHeight = 20.sp
+                            lineHeight = 22.sp
                         )
                     )
                 }
@@ -1632,19 +1702,22 @@ private fun AssistantChatMessageBlock(
                     splitChatMarkdownBlocks(richContent.cleanText)
                 }
             }
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (message.isError) colors.errorTint else KumaColors.SurfaceContainer)
-                    .border(
-                        1.dp,
-                        if (message.isError) colors.error.copy(alpha = 0.45f) else colors.border,
-                        RoundedCornerShape(16.dp)
-                    )
-                    .padding(14.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                KumaLogoMark(
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(24.dp),
+                    accentColor = colors.accentFill,
+                    darkColor = colors.canvas
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     markdownBlocks.forEach { block ->
                         when (block) {
                             is ChatMarkdownBlock.TextBlock -> {
@@ -1670,8 +1743,9 @@ private fun AssistantChatMessageBlock(
                                 Text(
                                     text = formattedText,
                                     style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 15.sp,
                                         color = if (message.isError) colors.error else colors.textPrimary,
-                                        lineHeight = 20.sp
+                                        lineHeight = 22.5.sp
                                     )
                                 )
                             }
@@ -1865,15 +1939,16 @@ private fun AssistantThinkingBubble(
     )
 
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(KumaColors.SurfaceContainer)
-            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        KumaLogoMark(
+            modifier = Modifier.size(24.dp),
+            accentColor = colors.accentFill,
+            darkColor = colors.canvas
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf(dot1, dot2, dot3).forEach { alphaVal ->
                 Box(
                     modifier = Modifier
@@ -2022,11 +2097,10 @@ private fun ProposalReviewCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(KumaColors.SurfaceContainer)
-            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
             .clickable(onClick = onInspect)
-            .padding(14.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(

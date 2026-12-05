@@ -55,8 +55,12 @@ import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
+import com.bearbones.kumalift.core.util.NumberFormatUtils
+import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
+import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.localizedMuscleFocus
 import com.bearbones.kumalift.domain.model.localizedRpeTier
 import com.bearbones.kumalift.domain.model.localizedSplitCategory
@@ -67,6 +71,8 @@ import com.bearbones.kumalift.features.library.ExerciseThumbnail
 @Composable
 fun RoutineDetailScreen(
     routine: RoutineBlueprint,
+    weightUnit: WeightUnit = WeightUnit.KG,
+    language: AppLanguage = AppLanguage.SYSTEM,
     onNavigateBack: () -> Unit,
     onStartWorkout: (RoutineBlueprint) -> Unit,
     onEditRoutine: (RoutineBlueprint) -> Unit,
@@ -345,7 +351,11 @@ fun RoutineDetailScreen(
 
                 // Exercise items with full config (sets, reps, weight, rest)
                 items(configs) { config ->
-                    RoutineExerciseDetailCard(config = config)
+                    RoutineExerciseDetailCard(
+                        config = config,
+                        weightUnit = weightUnit,
+                        language = language
+                    )
                 }
 
                 item {
@@ -400,7 +410,11 @@ fun RoutineDetailScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoutineExerciseDetailCard(config: RoutineExerciseConfig) {
+private fun RoutineExerciseDetailCard(
+    config: RoutineExerciseConfig,
+    weightUnit: WeightUnit = WeightUnit.KG,
+    language: AppLanguage = AppLanguage.SYSTEM
+) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
     val ex = config.exercise
@@ -472,8 +486,15 @@ private fun RoutineExerciseDetailCard(config: RoutineExerciseConfig) {
                     containerColor = KumaColors.SurfaceContainer
                 )
                 if (config.targetWeightKg != null && config.targetWeightKg > 0) {
+                    val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+                    val displayWeight = NumberFormatUtils.formatDecimal(
+                        UnitConverters.toDisplayWeight(config.targetWeightKg, weightUnit),
+                        language,
+                        decimals = 1,
+                        trimTrailingZeros = true
+                    )
                     ConfigBadge(
-                        label = "${config.targetWeightKg} ${s.unitKg}",
+                        label = "$displayWeight $unitLabel",
                         containerColor = KumaColors.SurfaceContainer
                     )
                 } else {

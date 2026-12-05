@@ -1,11 +1,15 @@
 package com.bearbones.kumalift.features.home
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,89 +18,105 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.bearbones.kumalift.core.designsystem.KumaBadge
-import com.bearbones.kumalift.domain.model.TrainingProgram
-import com.bearbones.kumalift.domain.model.localizedTitle
-import com.bearbones.kumalift.domain.model.localizedRpeTier
-import com.bearbones.kumalift.core.designsystem.KumaCard
-import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.BigStat
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
+import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.HeroButtonShape
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
-import com.bearbones.kumalift.core.designsystem.KumaLogoMark
-import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
-import com.bearbones.kumalift.core.designsystem.PillShape
-import com.bearbones.kumalift.core.designsystem.isolateHorizontalScroll
+import com.bearbones.kumalift.core.designsystem.SectionLabel
+import com.bearbones.kumalift.core.designsystem.WeekBlockShape
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.LocalStrings
+import com.bearbones.kumalift.core.util.NumberFormatUtils
+import com.bearbones.kumalift.data.repository.DailyReadinessRepository
+import com.bearbones.kumalift.data.repository.MesocycleRepository
+import com.bearbones.kumalift.data.repository.PersonalRecordRepository
+import com.bearbones.kumalift.data.repository.RoutineRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
+import com.bearbones.kumalift.data.repository.TrainingProgramRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.data.repository.WorkoutScheduleRepository
-import com.bearbones.kumalift.data.repository.DailyReadinessRepository
-import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
-import com.bearbones.kumalift.domain.model.TrainingGoal
-import com.bearbones.kumalift.domain.model.WeightUnit
+import com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer
+import com.bearbones.kumalift.domain.model.MesocycleBlock
+import com.bearbones.kumalift.domain.model.MesocyclePhase
+import com.bearbones.kumalift.domain.model.ReadinessRecommendation
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
+import com.bearbones.kumalift.domain.model.TrainingGoal
+import com.bearbones.kumalift.domain.model.TrainingProgram
+import com.bearbones.kumalift.domain.model.WeightUnit
+import com.bearbones.kumalift.domain.model.localizedRpeTier
+import com.bearbones.kumalift.domain.model.localizedTitle
 import com.bearbones.kumalift.features.calendar.WorkoutCalendarSection
-import com.bearbones.kumalift.features.mesocycle.MesocycleSection
-import com.bearbones.kumalift.features.readiness.DailyReadinessCard
+import com.bearbones.kumalift.features.mesocycle.NewMesocycleDialog
+import com.bearbones.kumalift.features.readiness.DailyReadinessDialog
+import com.bearbones.kumalift.features.routines.WorkoutScheduleModal
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
 private data class ScheduledProgramItem(
-    val program: com.bearbones.kumalift.domain.model.TrainingProgram,
+    val program: TrainingProgram,
     val scheduledRoutine: RoutineBlueprint?
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     workoutRepository: WorkoutRepository,
     settingsRepository: SettingsRepository,
-    routineRepository: com.bearbones.kumalift.data.repository.RoutineRepository? = null,
-    trainingProgramRepository: com.bearbones.kumalift.data.repository.TrainingProgramRepository? = null,
-    personalRecordRepository: com.bearbones.kumalift.data.repository.PersonalRecordRepository? = null,
+    routineRepository: RoutineRepository? = null,
+    trainingProgramRepository: TrainingProgramRepository? = null,
+    personalRecordRepository: PersonalRecordRepository? = null,
     workoutScheduleRepository: WorkoutScheduleRepository? = null,
-    mesocycleRepository: com.bearbones.kumalift.data.repository.MesocycleRepository? = null,
+    mesocycleRepository: MesocycleRepository? = null,
     dailyReadinessRepository: DailyReadinessRepository? = null,
     onStartWorkout: () -> Unit,
     onStartFreestyle: () -> Unit,
@@ -105,6 +125,10 @@ fun HomeScreen(
 ) {
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
+    val s = LocalStrings.current
+    val haptic = LocalHapticFeedback.current
+    val language = settings.appearance.language
+
     val activeWorkout by workoutRepository.activeWorkout.collectAsState()
     val completedWorkouts by workoutRepository.completedWorkouts.collectAsState()
     var pendingStartWorkoutAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -113,12 +137,21 @@ fun HomeScreen(
     val routines by (routineRepository?.routines ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
     val programs by (trainingProgramRepository?.programs ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
 
+    val todayCheckInState = dailyReadinessRepository?.todayCheckIn?.collectAsState()
+    val todayCheckIn = todayCheckInState?.value
+    val activeMesocycleState = mesocycleRepository?.activeMesocycle?.collectAsState()
+    val activeMesocycle = activeMesocycleState?.value
+
+    var showScheduleModal by remember { mutableStateOf(false) }
+    var showReadinessDialog by remember { mutableStateOf(false) }
+    var showMesocycleCreateDialog by remember { mutableStateOf(false) }
+    var showMesocycleManageDialog by remember { mutableStateOf(false) }
+
     val nowInstant = remember { Clock.System.now() }
     val nowDt = remember(nowInstant) { nowInstant.toLocalDateTime(TimeZone.currentSystemDefault()) }
-    val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1 // 1 = Monday, ..., 7 = Sunday
+    val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
 
     val todayScheduledPrograms = remember(programs, routines, todayDayOfWeek) {
-        // 1. Routines explicitly scheduled for today via routine.scheduledDays
         val routinesScheduledToday = routines.filter { routine ->
             routine.scheduledDays.contains(todayDayOfWeek)
         }
@@ -129,11 +162,10 @@ fun HomeScreen(
             ScheduledProgramItem(program = parentProgram, scheduledRoutine = routine)
         }
 
-        // 2. Programs marked active for today without specifically scheduled routines (e.g. newly created programs)
         val includedProgramIds = routineScheduledItems.map { it.program.id }.toSet()
         val otherActivePrograms = programs.filter { program ->
             !includedProgramIds.contains(program.id) &&
-            program.activeDays.contains(todayDayOfWeek)
+                program.activeDays.contains(todayDayOfWeek)
         }.mapNotNull { program ->
             val programRoutines = routines.filter { it.programId == program.id }
             val routine = programRoutines.firstOrNull { it.scheduledDays.isEmpty() }
@@ -175,17 +207,7 @@ fun HomeScreen(
         }
     }
 
-    var showScheduleModal by remember { mutableStateOf(false) }
-
-    val currentHour = remember {
-        try {
-            Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour
-        } catch (e: Exception) {
-            12
-        }
-    }
-    val s = LocalStrings.current
-    val timeGreeting = when (currentHour) {
+    val timeGreeting = when (nowDt.hour) {
         in 4..10 -> s.greetingMorning
         in 11..17 -> s.greetingAfternoon
         else -> s.greetingEvening
@@ -199,8 +221,16 @@ fun HomeScreen(
         TrainingGoal.GENERAL -> s.phaseGeneral
     }
 
-    // Real dynamic stats calculated from current calendar week
     val nowMs = nowInstant.toEpochMilliseconds()
+    val todayDateFormatted = remember(nowMs, s) {
+        FitnessHistoryOrganizer.formatFullDateWithYear(
+            epochMs = nowMs,
+            fallback = s.todayLabel,
+            s = s,
+            includeDayOfWeek = true
+        )
+    }
+
     val tz = TimeZone.currentSystemDefault()
     val daysSinceWeekStart = when (settings.units.firstDayOfWeek) {
         FirstDayOfWeek.MONDAY -> nowDt.dayOfWeek.ordinal
@@ -218,37 +248,26 @@ fun HomeScreen(
     val thisWeekVolumeKg = remember(thisWeekWorkouts) {
         thisWeekWorkouts.sumOf { it.totalVolumeKg }
     }
-    val totalVolumeKg = remember(completedWorkouts) {
-        completedWorkouts.sumOf { it.totalVolumeKg }
-    }
 
     val isLb = settings.units.weightUnit == WeightUnit.LB
     val unitSuffix = if (isLb) s.unitLb else s.unitKg
     val multiplier = if (isLb) 2.20462 else 1.0
 
     val weekVolDisplay = thisWeekVolumeKg * multiplier
-    val weekVolFormatted = if (weekVolDisplay >= 1000.0) {
-        val thousands = ((weekVolDisplay / 100.0).toInt()) / 10.0
-        "${thousands}k $unitSuffix"
-    } else {
-        "${weekVolDisplay.toInt()} $unitSuffix"
+    val weekVolStatValue = remember(weekVolDisplay, language) {
+        if (weekVolDisplay >= 10_000.0) {
+            "${NumberFormatUtils.formatDecimal(weekVolDisplay / 1000.0, language, decimals = 1, trimTrailingZeros = true)}k"
+        } else {
+            NumberFormatUtils.formatIntegerWithSeparators(weekVolDisplay.toInt().toLong(), language)
+        }
     }
 
-    val totalVolDisplay = totalVolumeKg * multiplier
-    val totalVolFormatted = if (totalVolDisplay >= 1000.0) {
-        val thousands = ((totalVolDisplay / 100.0).toInt()) / 10.0
-        "${thousands}k $unitSuffix"
-    } else {
-        "${totalVolDisplay.toInt()} $unitSuffix"
+    val targetWeeklyDays = remember(programs, settings.profile.trainingDaysPerWeek) {
+        val totalScheduledDays = programs.flatMap { it.activeDays }.toSet().size
+        (if (totalScheduledDays > 0) totalScheduledDays else settings.profile.trainingDaysPerWeek).coerceAtLeast(1)
     }
-
-    val targetGoalWorkouts = settings.profile.trainingDaysPerWeek
     val weekWorkoutsCount = thisWeekWorkouts.size
-    val targetPct = if (targetGoalWorkouts > 0) minOf(100, (weekWorkoutsCount * 100) / targetGoalWorkouts) else 0
-
-    val volumeBadge = s.volumeThisWeek(weekVolFormatted)
-    val targetBadge = s.goalProgress(targetPct, weekWorkoutsCount, targetGoalWorkouts)
-    val prBadge = s.prRecordsCount(prList.size)
+    val targetPct = minOf(100, (weekWorkoutsCount * 100) / targetWeeklyDays)
 
     var bannerDismissedByUser by remember { mutableStateOf(false) }
     val backupReminderDays = settings.dataBackup.backupReminderDays
@@ -260,7 +279,6 @@ fun HomeScreen(
         if (bannerDismissedByUser || backupReminderDays <= 0) {
             false
         } else if (lastDismissedMs != null && (nowMs - lastDismissedMs) < oneWeekMs) {
-            // Dismissed/interacted within the last 7 days: respect weekly cooldown
             false
         } else {
             val daysElapsed = if (lastBackupMs == null) 999L else (nowMs - lastBackupMs) / (24L * 3600_000L)
@@ -271,339 +289,166 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp)
-            ) {
-                item {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    // 1. Athlete Header & Dynamic Real-time Greeting
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = phaseText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = LocalKumaColors.current.accentText,
-                                letterSpacing = 1.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "$timeGreeting, $athleteGreeting",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = 24.sp
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Metric Chips in a horizontally scrollable LazyRow (zero squeezing)
-                    LazyRow(
-                        modifier = Modifier.isolateHorizontalScroll(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp)
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 124.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp)
+        ) {
+            // 1. Editorial Header: Date left, Phase right (accent), greeting 20sp secondary below
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        item {
-                            KumaBadge(text = volumeBadge)
-                        }
-                        item {
-                            KumaBadge(text = targetBadge)
-                        }
-                        item {
-                            KumaBadge(text = prBadge)
-                        }
+                        SectionLabel(
+                            text = todayDateFormatted,
+                            maxLines = 2,
+                            modifier = Modifier.padding(end = 10.dp)
+                        )
+                        SectionLabel(
+                            text = phaseText,
+                            color = colors.accentText,
+                            maxLines = 2
+                        )
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "$timeGreeting, $athleteGreeting",
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
+                            color = colors.textSecondary
+                        )
+                    )
                 }
+            }
 
-                // Backup Reminder Banner (data.backupReminderDays)
-                if (isBackupDue) {
-                    item {
-                        KumaCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = KumaColors.SurfaceContainer,
-                            borderColor = LocalKumaColors.current.warning.copy(alpha = 0.6f),
-                            cornerRadius = 14.dp
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = s.backupReminderTitle,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = LocalKumaColors.current.warning
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = s.backupReminderBody,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = KumaColors.TextMuted
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(KumaColors.SurfaceContainerHigh)
-                                            .clickable {
-                                                bannerDismissedByUser = true
-                                                settingsRepository.update { current ->
-                                                    current.copy(dataBackup = current.dataBackup.copy(lastReminderDismissedEpochMs = nowMs))
-                                                }
-                                                onOpenSettings()
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = s.backupButton,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = LocalKumaColors.current.accentText
-                                            )
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                bannerDismissedByUser = true
-                                                settingsRepository.update { current ->
-                                                    current.copy(dataBackup = current.dataBackup.copy(lastReminderDismissedEpochMs = nowMs))
-                                                }
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = s.cancel,
-                                            tint = KumaColors.TextMuted,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2. Today's Workout Card(s) (Hero Action - Above The Fold)
+            // Optional backup reminder as hairline row (no card box)
+            if (isBackupDue) {
                 item {
-                    if (todayScheduledPrograms.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            if (todayScheduledPrograms.size > 1) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = s.todaysSchedule,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.textPrimary
-                                        )
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(PillShape)
-                                            .background(LocalKumaColors.current.accentTint)
-                                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                                    ) {
-                                        val countLabel = "${todayScheduledPrograms.size} ${s.trainingProgramsTitle}"
-                                        Text(
-                                            text = countLabel,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = LocalKumaColors.current.accentText
-                                            )
-                                        )
-                                    }
-                                }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HairlineDivider(color = colors.accentFill.copy(alpha = 0.45f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                SectionLabel(text = s.backupReminderTitle, color = colors.accentText)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = s.backupReminderBody,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+                                )
                             }
-
-                            todayScheduledPrograms.forEach { item ->
-                                val program = item.program
-                                val routine = item.scheduledRoutine
-                                KumaCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    backgroundColor = KumaColors.SurfaceContainerLow,
-                                    cornerRadius = 18.dp
-                                ) {
-                                    Column(modifier = Modifier.padding(20.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                KumaBadge(text = program.localizedTitle(s))
-                                                if (todayScheduledPrograms.size == 1) {
-                                                    Text(
-                                                        text = s.todaysSchedule,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = LocalKumaColors.current.accentText
-                                                    )
-                                                }
-                                            }
-                                            Text(
-                                                text = routine?.localizedRpeTier(s) ?: s.readyToTrain,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = KumaColors.TextMuted
-                                            )
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        bannerDismissedByUser = true
+                                        settingsRepository.update { current ->
+                                            current.copy(dataBackup = current.dataBackup.copy(lastReminderDismissedEpochMs = nowMs))
                                         }
-
-                                        Spacer(modifier = Modifier.height(12.dp))
-
-                                        Text(
-                                            text = routine?.localizedTitle(s) ?: s.noRoutinesInProgramYet,
-                                            style = MaterialTheme.typography.headlineLarge.copy(
-                                                fontSize = 28.sp
-                                            )
-                                        )
-
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        Text(
-                                            text = routine?.let {
-                                                s.routineSubtitle(it.effectiveConfigs.size, it.estimatedDurationMinutes)
-                                            } ?: s.createRoutineForProgramHint(program.localizedTitle(s)),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = KumaColors.TextSecondary
-                                        )
-
-                                        if (routine != null && routine.effectiveConfigs.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(16.dp))
-
-                                            // Exercise Preview Chips
-                                            LazyRow(
-                                                modifier = Modifier.isolateHorizontalScroll(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                items(routine.effectiveConfigs.take(4)) { cfg ->
-                                                    KumaBadge(text = cfg.exercise.name)
-                                                }
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(20.dp))
-
-                                        KumaPrimaryButton(
-                                            text = if (routine != null) s.startWorkoutButton else s.freestyleWorkoutCardTitle,
-                                            onClick = {
-                                                val launchAction = {
-                                                    trainingProgramRepository?.setActiveProgramId(program.id)
-                                                    if (routine != null) {
-                                                        workoutRepository.startWorkoutFromRoutine(routine)
-                                                    } else {
-                                                        workoutRepository.startEmptyWorkout(s.freestyleWorkoutName)
-                                                    }
-                                                    onStartWorkout()
-                                                }
-                                                if (activeWorkout != null) {
-                                                    pendingStartWorkoutAction = launchAction
-                                                } else {
-                                                    launchAction()
-                                                }
-                                            }
-                                        )
+                                        onOpenSettings()
                                     }
-                                }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = s.backupButton,
+                                    style = MaterialTheme.typography.labelLarge.copy(color = colors.accentText)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable {
+                                        bannerDismissedByUser = true
+                                        settingsRepository.update { current ->
+                                            current.copy(dataBackup = current.dataBackup.copy(lastReminderDismissedEpochMs = nowMs))
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = s.cancel,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
-                    } else {
-                        // Empty State / Rest Day Card (No program is scheduled today)
-                        KumaCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = KumaColors.SurfaceContainerLow,
-                            cornerRadius = 18.dp
-                        ) {
-                            Column(modifier = Modifier.padding(20.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(modifier = Modifier.weight(1f, fill = false)) {
-                                        KumaBadge(text = s.restDayTitle)
+                        HairlineDivider(color = colors.border)
+                    }
+                }
+            }
+
+            // 2. Hero Today's Workout (Typographic editorial hero, numbered hairline exercises, 64dp CTA)
+            item {
+                if (todayScheduledPrograms.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        todayScheduledPrograms.forEach { item ->
+                            val program = item.program
+                            val routine = item.scheduledRoutine
+                            val heroLabel = "${s.todaysSchedule} · ${routine?.localizedRpeTier(s) ?: s.readyToTrain}"
+                            val heroMeta = routine?.let {
+                                s.routineMetaSummary(
+                                    it.effectiveConfigs.size,
+                                    it.estimatedDurationMinutes,
+                                    program.localizedTitle(s)
+                                )
+                            } ?: s.createRoutineForProgramHint(program.localizedTitle(s))
+
+                            val heroTitle = routine?.localizedTitle(s) ?: s.noRoutinesInProgramYet
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SectionLabel(text = heroLabel, color = colors.accentText, maxLines = 2)
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = heroTitle,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = adaptiveHeroTitleStyle(
+                                        baseStyle = KumaTheme.typography.displayHero,
+                                        title = heroTitle
+                                    ).copy(color = colors.textPrimary)
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = heroMeta,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = colors.textSecondary
+                                    )
+                                )
+
+                                Spacer(modifier = Modifier.height(18.dp))
+
+                                val launchAction = {
+                                    trainingProgramRepository?.setActiveProgramId(program.id)
+                                    if (routine != null) {
+                                        workoutRepository.startWorkoutFromRoutine(routine)
+                                    } else {
+                                        workoutRepository.startEmptyWorkout(s.freestyleWorkoutName)
                                     }
-                                    Text(
-                                        text = s.trainingProgramsTitle,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = KumaColors.TextMuted
-                                    )
+                                    onStartWorkout()
                                 }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                Text(
-                                    text = s.restDayTitle,
-                                    style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontSize = 28.sp
-                                    )
-                                )
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                val nextItem = nextScheduledItem
-                                val nextOffset = nextItem?.second
-                                val nextRoutine = nextItem?.first?.scheduledRoutine
-                                val nextDayNumber = if (nextOffset != null) ((todayDayOfWeek - 1 + nextOffset) % 7) + 1 else null
-                                val nextDayName = if (nextDayNumber != null) (s.dayNamesFull.getOrNull(nextDayNumber - 1) ?: "") else ""
-
-                                val restMessage = if (nextRoutine != null && nextDayName.isNotBlank()) {
-                                    s.nextWorkoutScheduled(nextRoutine.localizedTitle(s), nextDayName)
-                                } else if (programs.size == 1) {
-                                    s.restDayProgramMessage(programs.first().localizedTitle(s))
-                                } else {
-                                    s.restDayAllProgramsMessage
-                                }
-                                Text(
-                                    text = restMessage,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = KumaColors.TextSecondary
-                                )
-
-                                Spacer(modifier = Modifier.height(20.dp))
-
-                                KumaPrimaryButton(
-                                    text = s.freestyleWorkoutCardTitle,
+                                HeroStartButton(
+                                    text = if (routine != null) s.startWorkoutButton else s.freestyleWorkoutCardTitle,
                                     onClick = {
-                                        val launchAction = {
-                                            workoutRepository.startEmptyWorkout(s.freestyleWorkoutName)
-                                            onStartFreestyle()
-                                        }
                                         if (activeWorkout != null) {
                                             pendingStartWorkoutAction = launchAction
                                         } else {
@@ -614,262 +459,355 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
+                } else {
+                    val nextItem = nextScheduledItem
+                    val nextOffset = nextItem?.second
+                    val nextRoutine = nextItem?.first?.scheduledRoutine
+                    val nextDayNumber = if (nextOffset != null) ((todayDayOfWeek - 1 + nextOffset) % 7) + 1 else null
+                    val nextDayName = if (nextDayNumber != null) (s.dayNamesFull.getOrNull(nextDayNumber - 1) ?: "") else ""
+                    val restMessage = if (nextRoutine != null && nextDayName.isNotBlank()) {
+                        s.nextWorkoutScheduled(nextRoutine.localizedTitle(s), nextDayName)
+                    } else if (programs.size == 1) {
+                        s.restDayProgramMessage(programs.first().localizedTitle(s))
+                    } else {
+                        s.restDayAllProgramsMessage
+                    }
 
-                pendingStartWorkoutAction?.let { launchAction ->
-                    item {
-                        KumaDeleteConfirmationDialog(
-                            title = s.cancelWorkoutDialogTitle,
-                            message = s.cancelWorkoutDialogMessage,
-                            confirmText = s.startWorkoutButton,
-                            cancelText = s.cancel,
-                            onConfirm = {
-                                pendingStartWorkoutAction = null
-                                launchAction()
-                            },
-                            onDismiss = { pendingStartWorkoutAction = null }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SectionLabel(text = s.trainingProgramsTitle, color = colors.accentText, maxLines = 2)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = s.restDayTitle,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            style = adaptiveHeroTitleStyle(
+                                baseStyle = KumaTheme.typography.displayHero,
+                                title = s.restDayTitle
+                            ).copy(color = colors.textPrimary)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = restMessage,
+                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        val launchAction = {
+                            workoutRepository.startEmptyWorkout(s.freestyleWorkoutName)
+                            onStartFreestyle()
+                        }
+                        HeroStartButton(
+                            text = s.freestyleWorkoutCardTitle,
+                            onClick = {
+                                if (activeWorkout != null) {
+                                    pendingStartWorkoutAction = launchAction
+                                } else {
+                                    launchAction()
+                                }
+                            }
                         )
                     }
                 }
+            }
 
-                // 3. Daily Readiness Check-In Card
-                if (dailyReadinessRepository != null) {
-                    item {
-                        DailyReadinessCard(readinessRepository = dailyReadinessRepository)
+            // 3. Week Strip (7 blocks 48dp high, 14dp radius + sessions count right)
+            if (settings.appearance.showWeeklyHorizon) {
+                item {
+                    val firstDay = settings.units.firstDayOfWeek
+                    val dayIndices = when (firstDay) {
+                        FirstDayOfWeek.MONDAY -> listOf(1, 2, 3, 4, 5, 6, 7)
+                        FirstDayOfWeek.SUNDAY -> listOf(7, 1, 2, 3, 4, 5, 6)
+                        FirstDayOfWeek.SATURDAY -> listOf(6, 7, 1, 2, 3, 4, 5)
                     }
-                }
-
-                // 4. Kuma AI Entry Card (matches DailyReadinessCard compact utilitarian rhythm)
-                if (onOpenAiChat != null) {
-                    item {
-                        KumaCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 18.dp
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(18.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.Chat,
-                                            contentDescription = null,
-                                            tint = colors.accentText,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = s.aiTitle,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = colors.textPrimary
-                                            )
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(colors.accentFill)
-                                            .clickable(onClick = onOpenAiChat)
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = s.aiHomeCardAction,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = colors.onAccentFill
-                                            )
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = s.aiHomeCardSubtitle,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = KumaColors.TextSecondary
-                                    )
-                                )
-                            }
+                    val dayLabels = when (firstDay) {
+                        FirstDayOfWeek.MONDAY -> s.daysMondayStart
+                        FirstDayOfWeek.SUNDAY -> s.daysSundayStart
+                        FirstDayOfWeek.SATURDAY -> s.daysSaturdayStart
+                    }
+                    val weekStartDate = remember(nowDt.date, daysSinceWeekStart) {
+                        nowDt.date.minus(DatePeriod(days = daysSinceWeekStart))
+                    }
+                    val daysDone = dayIndices.map { dayNum ->
+                        thisWeekWorkouts.any { w ->
+                            val wDt = Instant.fromEpochMilliseconds(w.startTimeEpochMs)
+                                .toLocalDateTime(TimeZone.currentSystemDefault())
+                            (wDt.dayOfWeek.ordinal + 1) == dayNum
                         }
                     }
-                }
 
-                // 4. Mesocycle & Deload Block Section
-                if (mesocycleRepository != null) {
-                    item {
-                        MesocycleSection(mesocycleRepository = mesocycleRepository)
-                    }
-                }
-
-                // 5. Weekly Horizon (7-Day Tracker)
-                if (settings.appearance.showWeeklyHorizon) {
-                    item {
-                        KumaCard(
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = LocalIndication.current
+                            ) { showScheduleModal = true }
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { showScheduleModal = true },
-                            backgroundColor = KumaColors.SurfaceContainerLow,
-                            cornerRadius = 18.dp
+                                .heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            SectionLabel(
+                                text = s.thisWeekLabel,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            SectionLabel(
+                                text = s.homeSessionsTarget(weekWorkoutsCount, targetWeeklyDays),
+                                color = colors.accentText,
+                                maxLines = 2
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            dayIndices.forEachIndexed { idx, dayNum ->
+                                val isDone = daysDone[idx]
+                                val isToday = dayNum == todayDayOfWeek && !isDone
+                                val slotDateStr = weekStartDate.plus(DatePeriod(days = idx)).toString()
+                                val hasRoutineForDay = routines.any { it.scheduledDays.contains(dayNum) }
+                                val hasProgramDay = programs.any { prog ->
+                                    prog.activeDays.contains(dayNum) &&
+                                        routines.none { it.programId == prog.id && it.scheduledDays.isNotEmpty() }
+                                }
+                                val hasExplicitEvent = scheduledEvents.any { ev ->
+                                    !ev.isCancelled && !ev.isCompleted && ev.scheduledDate == slotDateStr
+                                }
+                                val hasScheduledWorkout = hasRoutineForDay || hasProgramDay || hasExplicitEvent
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CalendarToday,
-                                            contentDescription = null,
-                                            tint = LocalKumaColors.current.accentText,
-                                            modifier = Modifier.size(18.dp)
+                                    Text(
+                                        text = dayLabels[idx],
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = KumaTheme.typography.sectionLabel.copy(
+                                            color = if (dayNum == todayDayOfWeek) colors.accentText else colors.textSecondary
                                         )
-                                        Text(
-                                            text = s.thisWeekLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        )
-                                    }
+                                    )
                                     Box(
                                         modifier = Modifier
-                                            .clip(PillShape)
-                                            .background(KumaColors.ElectricLime)
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .clip(WeekBlockShape)
+                                            .background(
+                                                when {
+                                                    isDone -> colors.accentFill
+                                                    else -> colors.surface
+                                                }
+                                            )
                                             .border(
-                                                1.dp,
-                                                if (LocalKumaColors.current.isDark) Color.Transparent else LocalKumaColors.current.accentFillBorder,
-                                                PillShape
-                                            )
-                                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                                                width = if (isToday) 2.dp else 0.dp,
+                                                color = if (isToday) colors.accentFill else Color.Transparent,
+                                                shape = WeekBlockShape
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        val targetWeeklyDays = remember(programs, settings.profile.trainingDaysPerWeek) {
-                                            val totalScheduledDays = programs.flatMap { it.activeDays }.toSet().size
-                                            if (totalScheduledDays > 0) totalScheduledDays else settings.profile.trainingDaysPerWeek
-                                        }
-                                        Text(
-                                            text = s.workoutsTargetCount(weekWorkoutsCount, targetWeeklyDays),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = KumaColors.OnElectricLime,
-                                                fontWeight = FontWeight.Bold
+                                        when {
+                                            isDone -> Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = s.completedStatus,
+                                                tint = colors.onAccentFill,
+                                                modifier = Modifier.size(18.dp)
                                             )
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                // 7 Days Grid with firstDayOfWeek setting and honest dynamic completion tracking
-                                val nowInstant = Clock.System.now()
-                                val nowDt = nowInstant.toLocalDateTime(TimeZone.currentSystemDefault())
-                                val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1 // 1 = Monday, ..., 7 = Sunday
-
-                                val firstDay = settings.units.firstDayOfWeek
-                                val dayIndices = when (firstDay) {
-                                    FirstDayOfWeek.MONDAY -> listOf(1, 2, 3, 4, 5, 6, 7)
-                                    FirstDayOfWeek.SUNDAY -> listOf(7, 1, 2, 3, 4, 5, 6)
-                                    FirstDayOfWeek.SATURDAY -> listOf(6, 7, 1, 2, 3, 4, 5)
-                                }
-                                val dayLabels = when (firstDay) {
-                                    FirstDayOfWeek.MONDAY -> s.daysMondayStart
-                                    FirstDayOfWeek.SUNDAY -> s.daysSundayStart
-                                    FirstDayOfWeek.SATURDAY -> s.daysSaturdayStart
-                                }
-
-                                val daysDone = dayIndices.map { dayNum ->
-                                    thisWeekWorkouts.any { w ->
-                                        val wDt = kotlinx.datetime.Instant.fromEpochMilliseconds(w.startTimeEpochMs).toLocalDateTime(TimeZone.currentSystemDefault())
-                                        (wDt.dayOfWeek.ordinal + 1) == dayNum
-                                    }
-                                }
-
-                                val plannedDays = remember(programs, routines, settings.profile.selectedTrainingDays) {
-                                    val routineDays = routines.flatMap { it.scheduledDays }.toSet()
-                                    if (routineDays.isNotEmpty()) {
-                                        routineDays
-                                    } else {
-                                        val allDays = programs.flatMap { it.activeDays }.toSet()
-                                        if (allDays.isNotEmpty()) allDays else settings.profile.selectedTrainingDays.ifEmpty { listOf(1, 3, 5) }.toSet()
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    dayIndices.forEachIndexed { idx, dayNum ->
-                                        val isDone = daysDone[idx]
-                                        val isToday = dayNum == todayDayOfWeek
-                                        val isPlanned = plannedDays.contains(dayNum)
-                                        DayCircle(
-                                            day = dayLabels[idx],
-                                            isDone = isDone,
-                                            isRest = !isPlanned && !isDone,
-                                            isActive = isToday && !isDone
-                                        )
+                                            isToday && (hasScheduledWorkout || todayScheduledPrograms.isNotEmpty()) -> Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = s.scheduledStatus,
+                                                tint = colors.accentText,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            isToday -> Icon(
+                                                imageVector = Icons.Rounded.LocalCafe,
+                                                contentDescription = s.restDayStatus,
+                                                tint = colors.accentText,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            !hasScheduledWorkout -> Icon(
+                                                imageVector = Icons.Rounded.LocalCafe,
+                                                contentDescription = s.restDayStatus,
+                                                tint = colors.textSecondary.copy(alpha = 0.78f),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            else -> Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.accentFill.copy(alpha = 0.55f))
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // 6. Workout Calendar Section
-                if (settings.appearance.showWorkoutCalendar) {
-                    item {
-                        WorkoutCalendarSection(
-                            completedWorkouts = completedWorkouts,
-                            firstDayOfWeek = settings.units.firstDayOfWeek,
-                            weightUnit = settings.units.weightUnit,
-                            scheduledEvents = scheduledEvents,
-                            routines = routines,
-                            onScheduleRoutine = { routine, date, notes ->
-                                workoutScheduleRepository?.scheduleRoutine(
-                                    routineId = routine.id,
-                                    routineTitle = routine.title,
-                                    splitType = routine.splitCategory,
-                                    scheduledDate = date,
-                                    notes = notes
-                                )
-                            },
-                            onRescheduleEvent = { eventId, newDate ->
-                                workoutScheduleRepository?.rescheduleEvent(eventId, newDate)
-                            },
-                            onUpdateEventNotes = { eventId, notes ->
-                                workoutScheduleRepository?.updateEventNotes(eventId, notes)
-                            },
-                            onCancelEvent = { eventId ->
-                                workoutScheduleRepository?.cancelEvent(eventId)
-                            },
-                            onRestoreEvent = { eventId ->
-                                workoutScheduleRepository?.uncancelEvent(eventId)
-                            },
-                            onDeleteEvent = { eventId ->
-                                workoutScheduleRepository?.deleteEvent(eventId)
-                            },
-                            onStartScheduledWorkout = { eventId, routineId ->
+            // 4. Three-Stat Strip separated by vertical 1dp hairlines, 30sp bold numbers
+            if (settings.appearance.showMonthlyGlance) {
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HairlineDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max)
+                                .padding(vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BigStat(
+                                value = weekVolStatValue,
+                                unit = unitSuffix,
+                                label = "$unitSuffix · ${s.thisWeekShortLabel}",
+                                valueStyle = KumaTheme.typography.statNumber30,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(1.dp)
+                                    .background(colors.border)
+                            )
+                            BigStat(
+                                value = "$targetPct%",
+                                label = s.weeklyGoalShortLabel,
+                                valueStyle = KumaTheme.typography.statNumber30,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 12.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(1.dp)
+                                    .background(colors.border)
+                            )
+                            BigStat(
+                                value = "${prList.size}",
+                                label = s.prRecordsStatLabel,
+                                valueStyle = KumaTheme.typography.statNumber30,
+                                valueColor = colors.accentText,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 12.dp)
+                            )
+                        }
+                        HairlineDivider()
+                    }
+                }
+            }
+
+            // 5. Muscle Recovery horizontal 8dp bars
+            item {
+                MuscleRecoveryCard(completedWorkouts = completedWorkouts)
+            }
+
+            // 6. Three Action Rows (Daily readiness, Kuma AI, Mesocycle) - NO cards
+            if (dailyReadinessRepository != null || onOpenAiChat != null || mesocycleRepository != null) {
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HairlineDivider()
+                        if (dailyReadinessRepository != null) {
+                            val currentReadiness = todayCheckIn
+                            val readinessSubtitle = if (currentReadiness != null) {
+                                val statusLabel = when (currentReadiness.recommendation) {
+                                    ReadinessRecommendation.FULL_INTENSITY -> s.readinessScoreFullIntensity
+                                    ReadinessRecommendation.MODERATE_LOAD -> s.readinessScoreModerate
+                                    ReadinessRecommendation.LIGHT_RECOVERY -> s.readinessScoreLightRecovery
+                                }
+                                "${currentReadiness.overallPercentage}% · $statusLabel"
+                            } else {
+                                s.dailyReadinessCardSubtitle
+                            }
+                            EditorialActionRow(
+                                title = s.dailyReadinessTitle,
+                                subtitle = readinessSubtitle,
+                                trailingActionText = if (currentReadiness != null) "${currentReadiness.overallPercentage}%" else s.checkInTodayAction,
+                                onClick = { showReadinessDialog = true }
+                            )
+                        }
+                        if (onOpenAiChat != null) {
+                            EditorialActionRow(
+                                title = s.aiTitle,
+                                subtitle = s.aiHomeCardSubtitle,
+                                trailingActionText = s.aiHomeCardAction,
+                                onClick = onOpenAiChat
+                            )
+                        }
+                        if (mesocycleRepository != null) {
+                            val block = activeMesocycle
+                            val mesoSubtitle = if (block != null) {
+                                val phaseLabel = when (block.phase) {
+                                    MesocyclePhase.INTRODUCTORY -> s.phaseIntroductory
+                                    MesocyclePhase.ACCUMULATION -> s.phaseAccumulation
+                                    MesocyclePhase.PEAK_OVERLOAD -> s.phasePeakOverload
+                                    MesocyclePhase.DELOAD -> s.phaseDeload
+                                }
+                                "${block.name} · ${s.mesocycleWeekFormat(block.currentWeek, block.totalWeeks)} · $phaseLabel"
+                            } else {
+                                s.noActiveMesocycle
+                            }
+                            EditorialActionRow(
+                                title = s.mesocycleTitle,
+                                subtitle = mesoSubtitle,
+                                trailingActionText = if (block != null) s.manageMesocycleAction else s.startNewMesocycleAction,
+                                onClick = {
+                                    if (block != null) {
+                                        showMesocycleManageDialog = true
+                                    } else {
+                                        showMesocycleCreateDialog = true
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 7. Workout Calendar (if enabled)
+            if (settings.appearance.showWorkoutCalendar) {
+                item {
+                    WorkoutCalendarSection(
+                        completedWorkouts = completedWorkouts,
+                        firstDayOfWeek = settings.units.firstDayOfWeek,
+                        weightUnit = settings.units.weightUnit,
+                        scheduledEvents = scheduledEvents,
+                        routines = routines,
+                        onScheduleRoutine = { routine, date, notes ->
+                            workoutScheduleRepository?.scheduleRoutine(
+                                routineId = routine.id,
+                                routineTitle = routine.title,
+                                splitType = routine.splitCategory,
+                                scheduledDate = date,
+                                notes = notes
+                            )
+                        },
+                        onRescheduleEvent = { eventId, newDate ->
+                            workoutScheduleRepository?.rescheduleEvent(eventId, newDate)
+                        },
+                        onUpdateEventNotes = { eventId, notes ->
+                            workoutScheduleRepository?.updateEventNotes(eventId, notes)
+                        },
+                        onCancelEvent = { eventId ->
+                            workoutScheduleRepository?.cancelEvent(eventId)
+                        },
+                        onRestoreEvent = { eventId ->
+                            workoutScheduleRepository?.uncancelEvent(eventId)
+                        },
+                        onDeleteEvent = { eventId ->
+                            workoutScheduleRepository?.deleteEvent(eventId)
+                        },
+                        onStartScheduledWorkout = { eventId, routineId ->
+                            val launchAction = {
                                 val routine = routineRepository?.getRoutineById(routineId)
                                     ?: routineRepository?.routines?.value?.firstOrNull { it.id == routineId }
                                 if (routine != null) {
@@ -890,316 +828,412 @@ fun HomeScreen(
                                     }
                                     onStartWorkout()
                                 }
-                            },
-                            onStartRoutine = { routine ->
+                            }
+                            if (activeWorkout != null) {
+                                pendingStartWorkoutAction = launchAction
+                            } else {
+                                launchAction()
+                            }
+                        },
+                        onStartRoutine = { routine ->
+                            val launchAction = {
                                 workoutRepository.startWorkoutFromRoutine(routine)
                                 onStartWorkout()
                             }
-                        )
-                    }
+                            if (activeWorkout != null) {
+                                pendingStartWorkoutAction = launchAction
+                            } else {
+                                launchAction()
+                            }
+                        }
+                    )
                 }
+            }
 
-                // Muscle Recovery & Fatigue Tracker
-                item {
-                    MuscleRecoveryCard(completedWorkouts = completedWorkouts)
-                }
-
-                // 4. Monthly Quick Glance Metrics (Spacious 3-column)
-                if (settings.appearance.showMonthlyGlance) {
-                    item {
+            // 8. Recent Workouts (Hairline rows) & Freestyle Workout CTA
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (settings.appearance.showRecentWorkouts) {
+                        val recentLastMonthWorkouts = remember(completedWorkouts) {
+                            FitnessHistoryOrganizer.filterRecentWorkoutsLastMonth(completedWorkouts)
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            MetricTile(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                label = s.totalSessionsLabel,
-                                value = "${completedWorkouts.size}",
-                                subtext = s.totalSessionsSubtext
+                            SectionLabel(
+                                text = s.recentWorkoutsLabel,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f)
                             )
-                            MetricTile(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                label = s.totalVolumeLabel,
-                                value = totalVolFormatted,
-                                subtext = s.totalVolumeSubtext
-                            )
-                            MetricTile(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                label = s.recordsPrLabel,
-                                value = "${prList.size}",
-                                subtext = s.recordsPrSubtext,
-                                isAccent = true
+                            Spacer(modifier = Modifier.width(8.dp))
+                            SectionLabel(
+                                text = s.recentWorkoutsMonthWindowTag,
+                                color = colors.textSecondary,
+                                maxLines = 2
                             )
                         }
-                    }
-                }
 
-                // 5. Recent Workouts & Freestyle Button
-                if (settings.appearance.showRecentWorkouts) {
-                    item {
-                        val recentLastMonthWorkouts = remember(completedWorkouts) {
-                            com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer.filterRecentWorkoutsLastMonth(completedWorkouts)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        if (recentLastMonthWorkouts.isEmpty()) {
+                            HairlineDivider()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 20.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = s.recentWorkoutsLabel,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                                KumaBadge(
-                                    text = s.recentWorkoutsMonthWindowTag,
-                                    isPr = false
+                                    text = if (completedWorkouts.isNotEmpty()) s.noRecentWorkoutsLastMonth else s.noRecentWorkouts,
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary),
+                                    textAlign = TextAlign.Center
                                 )
                             }
+                            HairlineDivider()
+                        } else {
+                            HairlineDivider()
+                            recentLastMonthWorkouts.take(settings.appearance.recentWorkoutsCount).forEach { workout ->
+                                val durationMin = (workout.durationSeconds / 60).coerceAtLeast(1)
+                                val volDisplay = if (isLb) (workout.totalVolumeKg * 2.20462).toInt() else workout.totalVolumeKg.toInt()
+                                val volText = "${NumberFormatUtils.formatIntegerWithSeparators(volDisplay.toLong(), language)} $unitSuffix"
+                                val durationText = "$durationMin ${s.minAbbrev}"
+                                val prCountInWorkout = workout.exercises.sumOf { ex -> ex.sets.count { it.isPr } }
 
-                            if (recentLastMonthWorkouts.isEmpty()) {
-                                KumaCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    backgroundColor = KumaColors.SurfaceContainer,
-                                    cornerRadius = 16.dp
+                                HairlineRow(
+                                    minHeight = 64.dp,
+                                    contentPadding = PaddingValues(vertical = 12.dp)
                                 ) {
-                                    Box(
+                                    Column(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(24.dp),
-                                        contentAlignment = Alignment.Center
+                                            .weight(1f)
+                                            .padding(end = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Text(
-                                            text = if (completedWorkouts.isNotEmpty()) {
-                                                s.noRecentWorkoutsLastMonth
-                                            } else {
-                                                s.noRecentWorkouts
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = KumaColors.TextMuted,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                            text = workout.title,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                color = colors.textPrimary
+                                            )
+                                        )
+                                        Text(
+                                            text = "$volText · $durationText",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = colors.textSecondary,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                    if (prCountInWorkout > 0) {
+                                        Text(
+                                            text = "$prCountInWorkout ${s.prBadge}",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                color = colors.accentText,
+                                                fontFeatureSettings = "tnum"
+                                            )
                                         )
                                     }
                                 }
-                            } else {
-                                recentLastMonthWorkouts.take(settings.appearance.recentWorkoutsCount).forEach { workout ->
-                                val durationMin = workout.durationSeconds / 60
-                                val durationText = "${durationMin} ${s.minAbbrev}"
-                                val volDisplay = if (isLb) (workout.totalVolumeKg * 2.20462).toInt() else workout.totalVolumeKg.toInt()
-                                val volText = "$volDisplay $unitSuffix"
-                                val prCountInWorkout = workout.exercises.sumOf { ex -> ex.sets.count { it.isPr } }
-
-                                KumaCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    backgroundColor = KumaColors.SurfaceContainer,
-                                    cornerRadius = 16.dp
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(18.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = workout.title,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "$volText · $durationText",
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = KumaColors.TextMuted
-                                            )
-                                        }
-                                        if (prCountInWorkout > 0) {
-                                            KumaBadge(
-                                                text = s.prCountLabel(prCountInWorkout),
-                                                isPr = true
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
 
-                        // Log Empty / Freestyle Action
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(KumaColors.SurfaceContainer)
-                                .border(1.dp, KumaColors.BorderDefault, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    val launchAction = {
-                                        workoutRepository.startEmptyWorkout(s.freestyleWorkoutName)
-                                        onStartFreestyle()
-                                    }
-                                    if (activeWorkout != null) {
-                                        pendingStartWorkoutAction = launchAction
-                                    } else {
-                                        launchAction()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
+                    // Freestyle Workout button (still rendered even when Recent Workouts is hidden)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(HeroButtonShape)
+                            .background(colors.surface)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = LocalIndication.current
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val launchAction = {
+                                    workoutRepository.startEmptyWorkout(s.freestyleWorkoutName)
+                                    onStartFreestyle()
+                                }
+                                if (activeWorkout != null) {
+                                    pendingStartWorkoutAction = launchAction
+                                } else {
+                                    launchAction()
+                                }
+                            }
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = s.freestyleWorkoutCardTitle,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    color = LocalKumaColors.current.textPrimary,
-                                    fontWeight = FontWeight.Bold
+                                    color = colors.textPrimary
                                 )
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = colors.accentText,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(100.dp))
+                    Spacer(modifier = Modifier.navigationBarsPadding())
                 }
-            }
             }
         }
 
         if (showScheduleModal) {
-            com.bearbones.kumalift.features.routines.WorkoutScheduleModal(
+            WorkoutScheduleModal(
                 settingsRepository = settingsRepository,
                 onDismiss = { showScheduleModal = false }
             )
         }
+
+        if (showReadinessDialog && dailyReadinessRepository != null) {
+            DailyReadinessDialog(
+                initialSleep = todayCheckIn?.sleepScore ?: 4,
+                initialSoreness = todayCheckIn?.sorenessScore ?: 4,
+                initialEnergy = todayCheckIn?.energyScore ?: 4,
+                initialStress = todayCheckIn?.stressScore ?: 4,
+                initialNotes = todayCheckIn?.notes ?: "",
+                onConfirm = { sleep, soreness, energy, stress, notes ->
+                    dailyReadinessRepository.recordCheckIn(sleep, soreness, energy, stress, notes)
+                },
+                onDismiss = { showReadinessDialog = false }
+            )
+        }
+
+        if (showMesocycleCreateDialog && mesocycleRepository != null) {
+            NewMesocycleDialog(
+                onDismiss = { showMesocycleCreateDialog = false },
+                onConfirm = { name, totalWeeks, deloadWeek ->
+                    mesocycleRepository.startNewMesocycle(
+                        name = name,
+                        totalWeeks = totalWeeks,
+                        deloadWeek = deloadWeek
+                    )
+                    showMesocycleCreateDialog = false
+                }
+            )
+        }
+
+        if (showMesocycleManageDialog && mesocycleRepository != null && activeMesocycle != null) {
+            MesocycleQuickManageDialog(
+                block = activeMesocycle,
+                onAdvanceWeek = { mesocycleRepository.advanceWeek() },
+                onToggleDeload = { mesocycleRepository.toggleDeload() },
+                onCompleteBlock = {
+                    mesocycleRepository.completeMesocycle(activeMesocycle.id)
+                    showMesocycleManageDialog = false
+                },
+                onDismiss = { showMesocycleManageDialog = false }
+            )
+        }
+
+        pendingStartWorkoutAction?.let { launchAction ->
+            KumaDeleteConfirmationDialog(
+                title = s.cancelWorkoutDialogTitle,
+                message = s.cancelWorkoutDialogMessage,
+                confirmText = s.startWorkoutButton,
+                cancelText = s.cancel,
+                onConfirm = {
+                    pendingStartWorkoutAction = null
+                    launchAction()
+                },
+                onDismiss = { pendingStartWorkoutAction = null }
+            )
+        }
+    }
+}
+
+private fun adaptiveHeroTitleStyle(
+    baseStyle: TextStyle,
+    title: String
+): TextStyle = when {
+    title.length > 26 -> baseStyle.copy(fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.03).em)
+    title.length > 16 -> baseStyle.copy(fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-0.03).em)
+    title.length > 11 -> baseStyle.copy(fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = (-0.035).em)
+    else -> baseStyle.copy(fontSize = 62.sp, lineHeight = 64.sp)
+}
+
+@Composable
+private fun HeroStartButton(
+    text: String,
+    onClick: () -> Unit
+) {
+    val colors = LocalKumaColors.current
+    val haptic = LocalHapticFeedback.current
+    val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.98f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .kumaScale(pressScale)
+            .clip(HeroButtonShape)
+            .background(colors.accentFill)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 22.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            style = KumaTheme.typography.ctaButton.copy(color = colors.onAccentFill)
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = colors.onAccentFill,
+            modifier = Modifier.size(22.dp)
+        )
     }
 }
 
 @Composable
-fun DayCircle(
-    day: String,
-    isDone: Boolean = false,
-    isRest: Boolean = false,
-    isActive: Boolean = false
+private fun EditorialActionRow(
+    title: String,
+    subtitle: String,
+    trailingActionText: String,
+    onClick: () -> Unit
 ) {
     val colors = LocalKumaColors.current
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    HairlineRow(
+        minHeight = 64.dp,
+        contentPadding = PaddingValues(vertical = 14.dp),
+        onClick = onClick
     ) {
-        Text(
-            text = day,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (isActive) colors.accentText else colors.textSubtle
-        )
-        Box(
+        Column(
             modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        isDone -> colors.accentFill
-                        isActive -> colors.surfaceVariant
-                        else -> colors.surfaceBright
-                    }
-                )
-                .border(
-                    width = if (isActive) 1.5.dp else 0.dp,
-                    color = if (isActive) (if (colors.isDark) colors.accentFill else colors.accentChart) else Color.Transparent,
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            when {
-                isDone -> Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = colors.onAccentFill,
-                    modifier = Modifier.size(18.dp)
+            Text(
+                text = title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
                 )
-                isRest -> Icon(
-                    imageVector = Icons.Default.Hotel,
-                    contentDescription = null,
-                    tint = colors.textSubtle,
-                    modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = subtitle,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textSecondary
                 )
-                isActive -> Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = colors.accentText,
-                    modifier = Modifier.size(18.dp)
+            )
+        }
+        Text(
+            text = trailingActionText,
+            maxLines = 2,
+            textAlign = TextAlign.End,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 124.dp),
+            style = MaterialTheme.typography.labelLarge.copy(
+                color = colors.accentText,
+                fontFeatureSettings = "tnum"
+            )
+        )
+    }
+}
+
+@Composable
+private fun MesocycleQuickManageDialog(
+    block: MesocycleBlock,
+    onAdvanceWeek: () -> Unit,
+    onToggleDeload: () -> Unit,
+    onCompleteBlock: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalKumaColors.current
+    val s = LocalStrings.current
+    val phaseLabel = when (block.phase) {
+        MesocyclePhase.INTRODUCTORY -> s.phaseIntroductory
+        MesocyclePhase.ACCUMULATION -> s.phaseAccumulation
+        MesocyclePhase.PEAK_OVERLOAD -> s.phasePeakOverload
+        MesocyclePhase.DELOAD -> s.phaseDeload
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionLabel(text = phaseLabel, color = colors.accentText)
+                Text(
+                    text = block.name,
+                    style = MaterialTheme.typography.headlineSmall.copy(color = colors.textPrimary)
                 )
-                else -> Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceBright)
+                Text(
+                    text = s.mesocycleWeekFormat(block.currentWeek, block.totalWeeks),
+                    style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+                )
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HairlineDivider()
+                HairlineRow(
+                    minHeight = 52.dp,
+                    onClick = {
+                        if (block.currentWeek < block.totalWeeks) onAdvanceWeek() else onCompleteBlock()
+                    }
+                ) {
+                    Text(
+                        text = if (block.currentWeek < block.totalWeeks) s.advanceWeekAction else s.completeMesocycleAction,
+                        style = MaterialTheme.typography.labelLarge.copy(color = colors.accentText)
+                    )
+                }
+                HairlineRow(
+                    minHeight = 52.dp,
+                    onClick = onToggleDeload
+                ) {
+                    Text(
+                        text = s.toggleDeloadAction,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = if (block.isDeloadActive) colors.accentText else colors.textPrimary
+                        )
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = s.close,
+                    style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary)
                 )
             }
         }
-    }
-}
-
-@Composable
-fun MetricTile(
-    label: String,
-    value: String,
-    subtext: String,
-    modifier: Modifier = Modifier,
-    isAccent: Boolean = false
-) {
-    val colors = LocalKumaColors.current
-    KumaCard(
-        modifier = modifier,
-        backgroundColor = colors.surface,
-        cornerRadius = 14.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    color = colors.textSubtle,
-                    letterSpacing = 0.5.sp
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 20.sp,
-                    color = if (isAccent) colors.accentText else colors.textPrimary
-                ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtext,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    color = if (isAccent) colors.accentText else colors.textSecondary
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+    )
 }

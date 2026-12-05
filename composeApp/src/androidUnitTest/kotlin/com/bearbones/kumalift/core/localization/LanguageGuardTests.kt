@@ -142,7 +142,7 @@ class LanguageGuardTests {
         // Exact allowlist of strictly technical / brand non-translatable strings
         val allowlist = setOf(
             "KumaLift",                     // App brand name
-            "v1.0.0",                       // Semantic version tag
+            "v1.0.1",                       // Semantic version tag
             "W",                            // Set-type badge glyph (Warm-up)
             "D",                            // Set-type badge glyph (Drop Set)
             "F",                            // Set-type badge glyph (Failure Set)
@@ -295,7 +295,8 @@ class LanguageGuardTests {
             "setTypeNormalMenuLabel",     // "Normal (1)"
             "supersetBadge",              // "SUPERSET SS"
             "volumeStatLabel",            // "Volume (kg)"
-            "recoveryStatusFormat"        // "$status ($pct%)"
+            "recoveryStatusFormat",       // "$status ($pct%)"
+            "timerPresetDurationLabel"    // "Timer 02:00"
         )
 
         val blankViolations = mutableListOf<String>()

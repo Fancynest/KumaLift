@@ -85,21 +85,29 @@ import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
 import com.bearbones.kumalift.core.media.ExerciseThumbnailMedia
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.data.local.ExerciseDataset
 import com.bearbones.kumalift.data.repository.ExerciseRepository
+import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.RpeTier
+import com.bearbones.kumalift.domain.model.SetType
+import com.bearbones.kumalift.domain.model.WarmupSetCalculator
 import com.bearbones.kumalift.domain.model.localizedTitle
 import com.bearbones.kumalift.domain.model.localizedRpeTier
 import com.bearbones.kumalift.domain.model.localizedSplitCategory
 import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.features.logger.CustomRestTimerDialog
+import com.bearbones.kumalift.features.logger.ExerciseOptionsMenuButton
 import com.bearbones.kumalift.features.logger.ExerciseRestTimerDialog
+import com.bearbones.kumalift.features.logger.PlateCalculatorDialog
 import com.bearbones.kumalift.features.logger.PrevInputDialog
 import com.bearbones.kumalift.features.logger.RepsInputDialog
 import com.bearbones.kumalift.features.logger.RpePickerDialog
+import com.bearbones.kumalift.features.logger.SetTypeBadgeSelector
+import com.bearbones.kumalift.features.logger.SmartAlternativeDialog
 import com.bearbones.kumalift.features.logger.WeightInputDialog
 import androidx.compose.ui.text.style.TextAlign
 
@@ -110,6 +118,7 @@ fun CreateRoutineScreen(
     routineToEdit: RoutineBlueprint? = null,
     currentProgramId: String = com.bearbones.kumalift.domain.model.DEFAULT_PROGRAM_ID,
     weightUnit: WeightUnit = WeightUnit.KG,
+    language: AppLanguage = AppLanguage.SYSTEM,
     onNavigateBack: () -> Unit,
     onSaveRoutine: (RoutineBlueprint) -> Unit
 ) {
@@ -734,6 +743,7 @@ fun CreateRoutineScreen(
                                             dragOffsetY = 0f
                                         },
                                         unit = weightUnit,
+                                        language = language,
                                         onConfigChange = { updatedConfig ->
                                             selectedConfigs[index] = updatedConfig
                                         },
@@ -821,6 +831,7 @@ private fun SelectedExerciseRow(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     unit: WeightUnit = WeightUnit.KG,
+    language: AppLanguage = AppLanguage.SYSTEM,
     onConfigChange: (RoutineExerciseConfig) -> Unit,
     onSupersetChange: (String?) -> Unit,
     onRemove: () -> Unit
@@ -837,6 +848,80 @@ private fun SelectedExerciseRow(
     var showPrevDialogForSet by remember { mutableStateOf(false) }
     var showSetRestTimerDialog by remember { mutableStateOf(false) }
     var showCustomRestTimerDialog by remember { mutableStateOf(false) }
+    var showAlternativesModal by remember { mutableStateOf(false) }
+    var showPlateCalcModal by remember { mutableStateOf(false) }
+    var showRemoveExerciseConfirm by remember { mutableStateOf(false) }
+
+    fun updateWithSets(
+        nextSets: List<RoutineSetConfig>,
+        nextRestTimerSec: Int = config.restTimerSeconds
+    ) {
+        val workingSet = nextSets.firstOrNull { it.setType != SetType.WARMUP } ?: nextSets.firstOrNull()
+        val workingWeight = nextSets.firstOrNull { it.setType != SetType.WARMUP && (it.targetWeightKg ?: 0.0) > 0.0 }?.targetWeightKg
+            ?: nextSets.firstOrNull { (it.targetWeightKg ?: 0.0) > 0.0 }?.targetWeightKg
+        onConfigChange(
+            config.copy(
+                targetSets = nextSets.size,
+                targetReps = workingSet?.targetReps ?: config.targetReps,
+                targetWeightKg = workingWeight,
+                restTimerSeconds = nextRestTimerSec,
+                setConfigs = nextSets
+            )
+        )
+    }
+
+    if (showRemoveExerciseConfirm) {
+        KumaDeleteConfirmationDialog(
+            title = s.removeRoutineExerciseConfirmTitle,
+            message = s.removeRoutineExerciseConfirmMessage(exercise.name),
+            confirmText = s.delete,
+            cancelText = s.cancel,
+            onConfirm = {
+                showRemoveExerciseConfirm = false
+                onRemove()
+            },
+            onDismiss = { showRemoveExerciseConfirm = false }
+        )
+    }
+
+    if (showAlternativesModal) {
+        SmartAlternativeDialog(
+            currentExercise = exercise,
+            allExercises = ExerciseDataset.allExercises,
+            onSelectAlternative = { newEx ->
+                onConfigChange(config.copy(exercise = newEx))
+                showAlternativesModal = false
+            },
+            onDismiss = { showAlternativesModal = false }
+        )
+    }
+
+    val currentTopWeight = effectiveSets
+        .firstOrNull { it.setType != SetType.WARMUP && (it.targetWeightKg ?: 0.0) > 0.0 }?.targetWeightKg
+        ?: config.targetWeightKg?.takeIf { it > 0.0 }
+        ?: exercise.currentPrWeightKg?.takeIf { it > 0.0 }
+        ?: 60.0
+
+    if (showPlateCalcModal) {
+        PlateCalculatorDialog(
+            initialWeightKg = currentTopWeight,
+            unit = unit,
+            language = language,
+            onDismiss = { showPlateCalcModal = false },
+            onConfirm = { calculatedWeight ->
+                val targetIdx = effectiveSets.indexOfFirst { it.setType != SetType.WARMUP }
+                    .takeIf { it >= 0 } ?: 0
+                if (targetIdx < effectiveSets.size) {
+                    val sets = effectiveSets.toMutableList()
+                    sets[targetIdx] = sets[targetIdx].copy(
+                        targetWeightKg = if (calculatedWeight > 0.0) calculatedWeight else null
+                    )
+                    updateWithSets(sets)
+                }
+                showPlateCalcModal = false
+            }
+        )
+    }
 
     // Weight Dialog
     if (showWeightDialogForSet && activeDialogSetIndex != null && activeDialogSetIndex!! < effectiveSets.size) {
@@ -855,7 +940,7 @@ private fun SelectedExerciseRow(
                 sets[activeDialogSetIndex!!] = sets[activeDialogSetIndex!!].copy(
                     targetWeightKg = if (newStorageKg > 0.0) newStorageKg else null
                 )
-                onConfigChange(config.copy(targetSets = sets.size, setConfigs = sets))
+                updateWithSets(sets)
                 showWeightDialogForSet = false
                 activeDialogSetIndex = null
             }
@@ -874,7 +959,7 @@ private fun SelectedExerciseRow(
             onConfirm = { newReps ->
                 val sets = effectiveSets.toMutableList()
                 sets[activeDialogSetIndex!!] = sets[activeDialogSetIndex!!].copy(targetReps = newReps)
-                onConfigChange(config.copy(targetSets = sets.size, setConfigs = sets))
+                updateWithSets(sets)
                 showRepsDialogForSet = false
                 activeDialogSetIndex = null
             }
@@ -1097,10 +1182,9 @@ private fun SelectedExerciseRow(
 
                     Spacer(modifier = Modifier.width(6.dp))
 
-                    // Action buttons: Superset pill + Remove button
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         // Superset Pill Toggle
                         Box(
@@ -1131,21 +1215,43 @@ private fun SelectedExerciseRow(
                             )
                         }
 
+                        ExerciseOptionsMenuButton(
+                            isSupersetGrouped = config.supersetGroupId != null,
+                            onAddWarmupSets = {
+                                val warmupConfigs = WarmupSetCalculator
+                                    .generateWarmupSetsForExercise(exercise, currentTopWeight)
+                                    .map { wu ->
+                                        RoutineSetConfig(
+                                            setNumber = wu.setNumber,
+                                            targetReps = wu.reps,
+                                            targetWeightKg = wu.weightKg,
+                                            setType = SetType.WARMUP
+                                        )
+                                    }
+                                val existingNonWarmup = effectiveSets.filterNot { it.setType == SetType.WARMUP }
+                                val combined = (warmupConfigs + existingNonWarmup).mapIndexed { idx, sc ->
+                                    sc.copy(setNumber = idx + 1)
+                                }
+                                if (combined.isNotEmpty()) {
+                                    updateWithSets(combined)
+                                }
+                            },
+                            onReplaceExercise = { showAlternativesModal = true },
+                            onOpenPlateCalculator = { showPlateCalcModal = true },
+                            onOpenCustomRestTimer = { showCustomRestTimerDialog = true },
+                            onToggleSuperset = {
+                                val nextSs = when (config.supersetGroupId) {
+                                    null -> "A"
+                                    "A" -> "B"
+                                    else -> null
+                                }
+                                onSupersetChange(nextSs)
+                            },
+                            onRemoveExercise = { showRemoveExerciseConfirm = true },
+                            removeLabel = s.remove
+                        )
+
                         // Remove button
-                        var showRemoveExerciseConfirm by remember { mutableStateOf(false) }
-                        if (showRemoveExerciseConfirm) {
-                            KumaDeleteConfirmationDialog(
-                                title = s.removeRoutineExerciseConfirmTitle,
-                                message = s.removeRoutineExerciseConfirmMessage(exercise.name),
-                                confirmText = s.delete,
-                                cancelText = s.cancel,
-                                onConfirm = {
-                                    showRemoveExerciseConfirm = false
-                                    onRemove()
-                                },
-                                onDismiss = { showRemoveExerciseConfirm = false }
-                            )
-                        }
                         Box(
                             modifier = Modifier
                                 .size(28.dp)
@@ -1181,7 +1287,7 @@ private fun SelectedExerciseRow(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.width(32.dp)
+                        modifier = Modifier.width(36.dp)
                     )
                     Text(
                         text = s.prevColumnHeader,
@@ -1249,36 +1355,21 @@ private fun SelectedExerciseRow(
                             .padding(vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Set Number (clickable for custom rest timer on this set)
-                        Column(
-                            modifier = Modifier
-                                .width(32.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    activeDialogSetIndex = sIndex
-                                    showSetRestTimerDialog = true
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "${setCfg.setNumber}",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textPrimary
-                                ),
-                                textAlign = TextAlign.Center
-                            )
-                            if (setCfg.restTimerSeconds != null) {
-                                Text(
-                                    text = s.timerBadgeSeconds(setCfg.restTimerSeconds),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.warning
-                                    )
-                                )
-                            }
-                        }
+                        SetTypeBadgeSelector(
+                            setNumber = setCfg.setNumber,
+                            setType = setCfg.setType,
+                            restTimerSeconds = setCfg.restTimerSeconds,
+                            onSetTypeChange = { newType ->
+                                val updated = effectiveSets.toMutableList()
+                                updated[sIndex] = setCfg.copy(setType = newType)
+                                updateWithSets(updated)
+                            },
+                            onOpenRestTimer = {
+                                activeDialogSetIndex = sIndex
+                                showSetRestTimerDialog = true
+                            },
+                            modifier = Modifier.width(36.dp)
+                        )
 
                         // PREV Cell
                         Box(
@@ -1390,7 +1481,7 @@ private fun SelectedExerciseRow(
                                         if (setIdxToRemove in currentSets.indices) {
                                             currentSets.removeAt(setIdxToRemove)
                                             val renumbered = currentSets.mapIndexed { i, sCfg -> sCfg.copy(setNumber = i + 1) }
-                                            onConfigChange(config.copy(targetSets = renumbered.size, setConfigs = renumbered))
+                                            updateWithSets(renumbered)
                                         }
                                         pendingDeleteSetIndex = null
                                     },
@@ -1441,10 +1532,12 @@ private fun SelectedExerciseRow(
                                     targetWeightKg = lastSet?.targetWeightKg,
                                     targetRpe = lastSet?.targetRpe,
                                     previousWeightKg = lastSet?.previousWeightKg,
-                                    previousReps = lastSet?.previousReps
+                                    previousReps = lastSet?.previousReps,
+                                    restTimerSeconds = lastSet?.restTimerSeconds ?: config.restTimerSeconds,
+                                    setType = SetType.NORMAL
                                 )
                                 val updatedSets = effectiveSets + newSet
-                                onConfigChange(config.copy(targetSets = updatedSets.size, setConfigs = updatedSets))
+                                updateWithSets(updatedSets)
                             }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center

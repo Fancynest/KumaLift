@@ -537,8 +537,7 @@ fun KumaAiChatScreen(
                             )
                         } else {
                             KumaLogoMark(
-                                modifier = Modifier.size(64.dp),
-                                darkColor = KumaColors.CanvasLowest
+                                modifier = Modifier.size(64.dp)
                             )
                             Text(
                                 text = s.aiEmptyGreeting(greetingIndex, athleteGreetingName),
@@ -1100,8 +1099,7 @@ private fun AiHistorySidebarContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             KumaLogoMark(
-                modifier = Modifier.size(28.dp),
-                darkColor = KumaColors.SurfaceDim
+                modifier = Modifier.size(28.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(

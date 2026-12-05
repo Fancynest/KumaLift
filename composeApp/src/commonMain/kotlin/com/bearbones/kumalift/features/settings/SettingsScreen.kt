@@ -125,6 +125,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -1090,6 +1091,12 @@ private fun NotificationSettingsPage(
     var hasPostNotificationPermission by remember {
         mutableStateOf(workoutReminderManager.hasNotificationPermission())
     }
+    var hasFullScreenIntentPermission by remember {
+        mutableStateOf(workoutReminderManager.hasFullScreenIntentPermission())
+    }
+    var hasExactAlarmPermission by remember {
+        mutableStateOf(workoutReminderManager.hasExactAlarmPermission())
+    }
     var isCustomPreviewPlaying by remember { mutableStateOf(false) }
     var customSoundError by remember { mutableStateOf<String?>(null) }
 
@@ -1104,6 +1111,8 @@ private fun NotificationSettingsPage(
     LifecycleResumeEffect(workoutReminderManager) {
         val currentPermission = workoutReminderManager.hasNotificationPermission()
         hasPostNotificationPermission = currentPermission
+        hasFullScreenIntentPermission = workoutReminderManager.hasFullScreenIntentPermission()
+        hasExactAlarmPermission = workoutReminderManager.hasExactAlarmPermission()
         if (currentPermission && settings.notifications.workoutReminders) {
             workoutReminderManager.syncSettings(settings.notifications, settings.appearance.language)
         }
@@ -1819,45 +1828,30 @@ private fun NotificationSettingsPage(
                                 )
                             }
 
-                            // Notification permission alert if workout reminders are turned on but disabled in OS
+                            // Notification, Full-Screen Intent (Android 14+), and Exact Alarm (Android 12+) permission banners
                             if (settings.notifications.workoutReminders && !hasPostNotificationPermission) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(KumaColors.SurfaceContainer)
-                                        .border(1.dp, KumaColors.ErrorRed.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                        .padding(12.dp)
-                                ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(
-                                            text = s.notificationPermissionRequiredTitle,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                color = KumaColors.ErrorRed,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        )
-                                        Text(
-                                            text = s.notificationPermissionRequiredBody,
-                                            style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(colors.accentFill)
-                                                .clickable { workoutReminderManager.openNotificationSettings() }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = s.openNotificationSettingsButton,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = colors.onAccentFill,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
+                                SettingsPermissionWarningCard(
+                                    title = s.notificationPermissionRequiredTitle,
+                                    body = s.notificationPermissionRequiredBody,
+                                    actionLabel = s.openNotificationSettingsButton,
+                                    onActionClick = { workoutReminderManager.openNotificationSettings() }
+                                )
+                            }
+                            if (settings.notifications.restTimerAlert && !hasFullScreenIntentPermission) {
+                                SettingsPermissionWarningCard(
+                                    title = s.timerFullScreenPermissionTitle,
+                                    body = s.timerFullScreenPermissionBody,
+                                    actionLabel = s.timerOpenSpecialPermissionAction,
+                                    onActionClick = { workoutReminderManager.openFullScreenIntentSettings() }
+                                )
+                            }
+                            if (settings.notifications.restTimerAlert && !hasExactAlarmPermission) {
+                                SettingsPermissionWarningCard(
+                                    title = s.timerOpenExactAlarmSettingsTitle,
+                                    body = s.timerOpenExactAlarmSettingsBody,
+                                    actionLabel = s.timerOpenSpecialPermissionAction,
+                                    onActionClick = { workoutReminderManager.openExactAlarmSettings() }
+                                )
                             }
 
                             if (settings.notifications.workoutReminders) {
@@ -2949,6 +2943,53 @@ private fun ThemeSettingsPage(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                val dynamicSupported = remember {
+                    com.bearbones.kumalift.core.designsystem.isPlatformDynamicColorSupported()
+                }
+                KumaCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = s.dynamicColorTitle,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (dynamicSupported) colors.textPrimary else colors.textSecondary
+                                )
+                            )
+                            Text(
+                                text = if (dynamicSupported) s.dynamicColorSubtitle else s.dynamicColorUnavailableSubtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = colors.textSecondary
+                                )
+                            )
+                        }
+                        Switch(
+                            checked = settings.appearance.dynamicColor && dynamicSupported,
+                            enabled = dynamicSupported,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update {
+                                    it.copy(appearance = it.appearance.copy(dynamicColor = enabled))
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.accentText,
+                                checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
+                            )
+                        )
+                    }
+                }
             }
         }
     }
@@ -3282,7 +3323,7 @@ private fun ExportImportDataPage(
                 Button(
                     onClick = {
                         val bytes = pendingImportBytes!!
-                        val pass = passwordInput
+                        val pass = passwordInput.trim()
                         showPasswordPromptDialog = false
                         pendingImportBytes = null
                         passwordInput = ""
@@ -4276,8 +4317,10 @@ private fun AboutSettingsPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 16.dp, bottom = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        KumaLogoMark(modifier = Modifier.size(56.dp))
                         Text(
                             text = "KumaLift",
                             style = MaterialTheme.typography.headlineLarge.copy(
@@ -4375,7 +4418,7 @@ private fun AboutSettingsPage(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "v1.0.0",
+                            text = com.bearbones.kumalift.core.util.getFormattedAppVersion(),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = colors.textSecondary.copy(alpha = 0.6f),
                                 fontWeight = FontWeight.Medium
@@ -4383,6 +4426,53 @@ private fun AboutSettingsPage(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPermissionWarningCard(
+    title: String,
+    body: String,
+    actionLabel: String,
+    onActionClick: () -> Unit
+) {
+    val colors = LocalKumaColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(KumaColors.SurfaceContainer)
+            .border(1.dp, KumaColors.ErrorRed.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .padding(12.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = KumaColors.ErrorRed,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.accentFill)
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = colors.onAccentFill,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
             }
         }
     }

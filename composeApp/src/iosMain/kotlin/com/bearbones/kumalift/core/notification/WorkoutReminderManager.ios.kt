@@ -9,6 +9,10 @@ actual class WorkoutReminderManager {
     actual fun syncSettings(settings: NotificationSettings, language: AppLanguage) {}
     actual fun hasNotificationPermission(): Boolean = true
     actual fun openNotificationSettings() {}
+    actual fun hasFullScreenIntentPermission(): Boolean = true
+    actual fun openFullScreenIntentSettings() {}
+    actual fun hasExactAlarmPermission(): Boolean = true
+    actual fun openExactAlarmSettings() {}
 }
 
 @Composable

@@ -329,6 +329,9 @@ actual class DatabaseDriverFactory {
             driver.execute(null, "ALTER TABLE ai_chat_messages ADD COLUMN taskExecutionJson TEXT DEFAULT NULL;", 0)
         } catch (_: Exception) {}
         try {
+            driver.execute(null, "ALTER TABLE sets ADD COLUMN isPr INTEGER NOT NULL DEFAULT 0;", 0)
+        } catch (_: Exception) {}
+        try {
             driver.execute(
                 null,
                 """

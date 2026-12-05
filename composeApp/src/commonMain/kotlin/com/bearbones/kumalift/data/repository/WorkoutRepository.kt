@@ -623,7 +623,7 @@ class WorkoutRepository(
                 SetLog(
                     id = IdGenerator.setId(exercise.id, setIndex + 1),
                     setNumber = setIndex + 1,
-                    setType = SetType.NORMAL,
+                    setType = setConfig.setType,
                     weightKg = targetWeight,
                     reps = targetReps,
                     rpe = setConfig.targetRpe,
@@ -639,7 +639,8 @@ class WorkoutRepository(
                 id = IdGenerator.workoutExerciseId(exercise.id),
                 exercise = exercise,
                 sets = sets,
-                restTimerSeconds = config.restTimerSeconds
+                restTimerSeconds = config.restTimerSeconds,
+                supersetGroupId = config.supersetGroupId
             )
         }
 
@@ -1121,15 +1122,9 @@ class WorkoutRepository(
                     val workingWeight = we.sets
                         .firstOrNull { it.setType != SetType.WARMUP && it.weightKg > 0.0 }?.weightKg
                         ?: we.exercise.currentPrWeightKg?.takeIf { it > 0.0 } ?: 60.0
-                    val barWeight = when (we.exercise.equipment) {
-                        Equipment.BARBELL -> 20.0
-                        Equipment.SMITH_MACHINE -> 15.0
-                        else -> 0.0
-                    }
-                    val warmupSets = com.bearbones.kumalift.domain.model.WarmupSetCalculator.generateWarmupSets(
-                        workingWeightKg = workingWeight,
-                        barWeightKg = barWeight,
-                        weightStepKg = we.exercise.defaultIncrementKg
+                    val warmupSets = com.bearbones.kumalift.domain.model.WarmupSetCalculator.generateWarmupSetsForExercise(
+                        exercise = we.exercise,
+                        workingWeightKg = workingWeight
                     )
                     val existingNonWarmup = we.sets.filterNot { it.setType == SetType.WARMUP }
                     val combined = (warmupSets + existingNonWarmup).mapIndexed { idx, s ->

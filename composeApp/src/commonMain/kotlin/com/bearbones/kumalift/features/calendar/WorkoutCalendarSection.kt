@@ -54,8 +54,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.KumaBadge
-import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -161,13 +161,12 @@ fun WorkoutCalendarSection(
     val unitSuffix = if (isLb) s.unitLb else s.unitKg
     val volMultiplier = if (isLb) 2.20462 else 1.0
 
-    KumaCard(
-        modifier = modifier.fillMaxWidth(),
-        backgroundColor = colors.surfaceVariant,
-        cornerRadius = 18.dp
+    Column(
+        modifier = modifier.fillMaxWidth()
     ) {
+        HairlineDivider()
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Calendar Title and Month Navigation Header
@@ -433,6 +432,7 @@ fun WorkoutCalendarSection(
                 onStartRoutine = onStartRoutine
             )
         }
+        HairlineDivider()
     }
 
     if (showScheduleDialog) {
@@ -622,12 +622,12 @@ private fun StatItem(
         )
         Text(
             text = label,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 9.5.sp,
+                lineHeight = 12.sp,
                 letterSpacing = 0.sp,
                 color = colors.textSecondary
             )
@@ -663,14 +663,30 @@ private fun SelectedDayDetailCard(
         "$dayOfWeekName, ${date.dayOfMonth} $monthName ${date.year}"
     }
 
-    val isEmpty = workouts.isEmpty() && scheduledEvents.isEmpty() && recurringRoutines.isEmpty()
+    val completedEventIds = workouts.mapNotNull { it.scheduledEventId }.toSet()
+    val completedTitlesLower = workouts.map { it.title.trim().lowercase() }.toSet()
+
+    val visibleScheduledEvents = scheduledEvents.filterNot { event ->
+        val titleMatches = event.routineTitleSnapshot.trim().lowercase() in completedTitlesLower
+        val eventIdMatches = event.id in completedEventIds
+        (event.isCompleted || event.isPlanned) && (eventIdMatches || titleMatches)
+    }
+
+    val visibleRecurringRoutines = if (visibleScheduledEvents.none { it.isPlanned }) {
+        recurringRoutines.filterNot { routine ->
+            routine.title.trim().lowercase() in completedTitlesLower ||
+                routine.localizedTitle(strings).trim().lowercase() in completedTitlesLower
+        }
+    } else {
+        emptyList()
+    }
+
+    val isEmpty = workouts.isEmpty() && visibleScheduledEvents.isEmpty() && visibleRecurringRoutines.isEmpty()
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.surfaceVariant)
-            .padding(14.dp),
+            .padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Date Header + Today chip + Add Schedule action
@@ -690,7 +706,7 @@ private fun SelectedDayDetailCard(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
                     ),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
@@ -747,9 +763,9 @@ private fun SelectedDayDetailCard(
         }
 
         // Scheduled Events for this date
-        if (scheduledEvents.isNotEmpty()) {
+        if (visibleScheduledEvents.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                scheduledEvents.forEach { event ->
+                visibleScheduledEvents.forEach { event ->
                     val statusColor = when {
                         event.isCompleted -> colors.recoveryFresh
                         event.isCancelled -> colors.textSecondary.copy(alpha = 0.5f)
@@ -865,10 +881,10 @@ private fun SelectedDayDetailCard(
             }
         }
 
-        // Recurring Routines for this day of the week (when no explicit scheduled events exist)
-        if (recurringRoutines.isNotEmpty() && scheduledEvents.none { it.isPlanned }) {
+        // Recurring Routines for this day of the week (hidden once matching workout is completed)
+        if (visibleRecurringRoutines.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                recurringRoutines.forEach { routine ->
+                visibleRecurringRoutines.forEach { routine ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -413,9 +413,11 @@ class KumaAiAgentService(
                 var latestWebSourceLinks = emptyList<AiWebSource>()
                 var brokeWithText = false
 
+                val currentTurnStartIndex = (contents.size - 1).coerceAtLeast(0)
                 for (round in 0 until MAX_TOOL_ROUNDS) {
                     coroutineContext.ensureActive()
-                    val budgetedContents = trimContentsToCharBudget(contents, MAX_PROMPT_CHARS_BUDGET)
+                    val tailCount = (contents.size - currentTurnStartIndex).coerceAtLeast(2)
+                    val budgetedContents = trimContentsToCharBudget(contents, MAX_PROMPT_CHARS_BUDGET, tailCount)
                     val turn = try {
                         geminiClient.generateContent(
                             apiKey = apiKey,
@@ -428,6 +430,9 @@ class KumaAiAgentService(
                             reasoningDepth = reasoningDepth
                         )
                     } catch (e: GeminiApiException) {
+                        if (round > 0 && (e.errorType == GeminiErrorType.EMPTY_RESPONSE || e.errorType == GeminiErrorType.BAD_REQUEST)) {
+                            break
+                        }
                         if (e.errorType != GeminiErrorType.MODEL_UNAVAILABLE &&
                             e.errorType != GeminiErrorType.QUOTA_EXCEEDED
                         ) {
@@ -532,12 +537,14 @@ class KumaAiAgentService(
 
                 if (!brokeWithText && finalResponseText.isBlank()) {
                     coroutineContext.ensureActive()
+                    val summaryTailCount = (contents.size - currentTurnStartIndex).coerceAtLeast(2)
+                    val budgetedSummaryContents = trimContentsToCharBudget(contents, MAX_PROMPT_CHARS_BUDGET, summaryTailCount)
                     val summaryTurn = try {
                         geminiClient.generateContent(
                             apiKey = apiKey,
                             modelId = activeModelId,
                             systemInstruction = systemPrompt,
-                            contents = JsonArray(contents),
+                            contents = JsonArray(budgetedSummaryContents),
                             functionDeclarations = JsonArray(emptyList()),
                             enableWebSearch = false,
                             enableUrlContext = false,
@@ -1114,7 +1121,21 @@ class KumaAiAgentService(
 
     private fun historyMessageText(msg: AiChatMessage): String {
         val clean = msg.text.trim()
-        if (clean.isNotBlank()) return clean
+        val extraAnnotations = buildList {
+            if (msg.proposal != null) {
+                val ops = msg.proposal.operations.joinToString(", ") { it.title }
+                add("[Action status: ${msg.proposal.status.name} | $ops]")
+            }
+            if (msg.taskExecution != null && msg.proposal == null) {
+                add("[Task ${msg.taskExecution.status.name}: ${msg.taskExecution.goal}]")
+            }
+            if (clean.isNotBlank() && msg.nutritionCard != null) {
+                add("[Nutrition card: ${msg.nutritionCard.foodName} (${msg.nutritionCard.caloriesKcal} kcal)]")
+            }
+        }
+        if (clean.isNotBlank()) {
+            return if (extraAnnotations.isEmpty()) clean else "$clean\n${extraAnnotations.joinToString(" ")}"
+        }
         return when {
             msg.role == AiChatRole.USER && msg.effectiveImagePaths.isNotEmpty() -> {
                 val count = msg.effectiveImagePaths.size
@@ -1122,8 +1143,7 @@ class KumaAiAgentService(
             }
             msg.nutritionCard != null ->
                 "[Nutrition card: ${msg.nutritionCard.foodName} (${msg.nutritionCard.caloriesKcal} kcal)]"
-            msg.proposal != null ->
-                msg.proposal.operations.joinToString(", ") { "${it.title} [${msg.proposal.status.name}]" }
+            extraAnnotations.isNotEmpty() -> extraAnnotations.joinToString(" ")
             else -> ""
         }
     }
@@ -1153,10 +1173,10 @@ class KumaAiAgentService(
         if (valid.isEmpty()) return ""
         val userTopics = valid
             .filter { it.role == AiChatRole.USER && it.text.isNotBlank() }
-            .map { it.text.trim().replace('\n', ' ').take(90) }
+            .map { it.text.trim().replace('\n', ' ').take(110) }
         val pickedTopics = when {
-            userTopics.size <= 4 -> userTopics
-            else -> listOf(userTopics.first()) + userTopics.takeLast(3)
+            userTopics.size <= 6 -> userTopics
+            else -> listOf(userTopics.first()) + userTopics.takeLast(5)
         }.distinct()
         val outcomes = valid.mapNotNull { m ->
             when {
@@ -1166,10 +1186,10 @@ class KumaAiAgentService(
                 }
                 m.nutritionCard != null -> "${m.nutritionCard.foodName} (${m.nutritionCard.caloriesKcal} kcal)"
                 m.role == AiChatRole.ASSISTANT && m.text.isNotBlank() ->
-                    m.text.trim().replace('\n', ' ').take(110)
+                    m.text.trim().replace('\n', ' ').take(130)
                 else -> null
             }
-        }.takeLast(3)
+        }.takeLast(5)
         return buildString {
             if (pickedTopics.isNotEmpty()) {
                 append("User topics: ")
@@ -1180,21 +1200,24 @@ class KumaAiAgentService(
                 append("Recent context: ")
                 append(outcomes.joinToString("; "))
             }
-        }.take(650)
+        }.take(1200)
     }
 
     private fun trimContentsToCharBudget(
         contents: List<JsonObject>,
-        maxChars: Int
+        maxChars: Int,
+        preserveTailCount: Int = 2
     ): List<JsonObject> {
         if (contents.size <= 2) return contents
+        val minKeep = preserveTailCount.coerceAtLeast(2).coerceAtMost(contents.size)
+        if (contents.size <= minKeep) return contents
         val result = contents.toMutableList()
         var currentSize = result.sumOf { it.toString().length }
-        while (currentSize > maxChars && result.size > 2) {
+        while (currentSize > maxChars && result.size > minKeep) {
             val dropped = result.removeAt(0)
             currentSize -= dropped.toString().length
-            // Keep alternating alignment starting from USER
-            if (result.size > 1 && (result.first()["role"] as? JsonPrimitive)?.contentOrNull == "model") {
+            // Keep alternating alignment starting from USER without eating into the protected active turn tail
+            if (result.size > minKeep && (result.first()["role"] as? JsonPrimitive)?.contentOrNull == "model") {
                 val droppedModel = result.removeAt(0)
                 currentSize -= droppedModel.toString().length
             }
@@ -1234,46 +1257,52 @@ Reply briefly and naturally only to what the user asked. Never expose internal d
             AiAutonomyMode.ASK_EVERY_TIME ->
                 "REVIEW MODE ACTIVE: Staged actions wait on a preview card for the user to tap Apply."
         }
-        val snapshotBlock = "\n\nLive KumaLift DB Snapshot (fresh on this turn):\n$snapshotJson"
+        val snapshotBlock = "\n\n<live_kuma_snapshot>\nLive KumaLift DB Snapshot (fresh on this turn):\n$snapshotJson\n</live_kuma_snapshot>"
         return """
-You are Kuma AI, an intelligent, reasoning-driven Autonomous AI Agent inside KumaLift.
+You are Kuma AI, the intelligent, context-aware coaching and training agent built into KumaLift.
 Authoritative device clock today: ${today.dayNameLocalized} (${today.dayNameEn}), ${today.isoDate} ${today.hhMm} (ISO dayOfWeek=${today.isoDayNumber} where 1=Monday..7=Sunday). Yesterday was ${today.yesterdayDate}.
 $langHint
-Execution Policy: $autonomyDesc$userNotesBlock$snapshotBlock
+Execution Policy: $autonomyDesc$userNotesBlock
 
-Core Agent Architecture & Rules:
-1. **Deep Reasoning & Context Understanding**:
-   - Understand user intent thoroughly. Resolve pronouns/references ("it", "that", "they", "her", "him") seamlessly across prior messages and search results.
-   - Compare trade-offs systematically when helpful, explain your reasoning clearly, and match response depth to question complexity (concise for simple questions; thorough structured workflows for complex planning).
-   - If critical parameters for a destructive or ambiguous change are truly missing, ask briefly before acting; otherwise infer sensible defaults and execute cleanly.
-2. **Authoritative Time & Date Grounding**:
+Core Rules (Follow Strictly in Priority Order):
+1. **Strict Instruction Following & Direct Relevance**:
+   - Answer the user's exact question or request first before adding optional extras. Stay strictly on-topic; never pad with unrelated advice or repeat generic disclaimers you already gave earlier in this chat.
+   - Follow explicit constraints (sets, reps, weight, rest, language, formatting, what NOT to change). If essential parameters for an irreversible or ambiguous edit are missing, ask one concise clarifying question instead of guessing.
+   - If you lack real data for a fact, state clearly what is missing or use the appropriate tool (`get_*` / `search_web_live`)—never fabricate numbers, workout logs, or study citations.
+2. **Conversation Continuity & Context Resolution**:
+   - Use conversation history (including `[Action status: ...]` tags showing whether prior proposals are `PENDING`, `APPLIED`, or `CANCELLED`), `currentThreadEarlierContext`, `longTermMemories`, and `recentTaskRuns` so the user never has to repeat themselves.
+   - Resolve short replies and pronouns ("ok", "oke", "itu", "tadi", "yang kemarin", "tambahin 1 set lagi", "it", "that") against the immediately preceding messages and staged/applied items.
+3. **Strict Change Policy — Preserve Existing Data & Settings**:
+   - **Only modify what the user explicitly requests.** Never change, reset, overwrite, delete, add, or "optimize" untouched exercises, sets, reps, weights, rest timers, scheduled days, routine titles/splits, goals, or saved user preferences/settings.
+   - **Preserve existing configuration verbatim.** Before editing any routine, program, or schedule, inspect its exact current values (`get_routines`, etc.). When calling `stage_update_routine` or any `stage_update_*` tool, keep all unrequested fields/exercises/rest timers/weights/per-set configs identical to their saved values and omit unchanged top-level fields.
+   - **No unrequested improvisation; ask before side-effect changes.** If a requested change affects other existing items or saved settings outside the prompt, explain the impact first and ask before applying.
+4. **Authoritative Time & Date Grounding**:
    - Never invent dates, months, years, or weekdays — always anchor on `${today.dayNameLocalized}, ${today.isoDate}` (yesterday: `${today.yesterdayDate}`).
-3. **Two-Tier Memory & Task Continuity**:
-   - Inspect `longTermMemories`, `recentTaskRuns`, `trainingPrograms`, `savedChatHistories`, and `currentThreadEarlierContext` on every turn so the user never repeats themselves.
-   - Proactively call `remember_fact(category, content, importance, keywords)` whenever you learn lasting user preferences, goals, injuries, equipment, ongoing multi-week plans/projects, or constraints. Call `recall_memories` or `search_chat_history` when resuming past projects or prior topics (e.g., "continue yesterday's project"). Use `forget_memory` when old facts become obsolete.
-4. **Intelligent Real-Time Knowledge & Web Search (`search_web_live`, `fetch_web_page`)**:
-   - **When NOT to search**: Stable conceptual knowledge (e.g. what is subnetting, how does a VPN work, anatomy/lifting basics) or questions already answered cleanly by `Live KumaLift DB Snapshot` — answer directly!
-   - **When MUST search**: Time-sensitive facts, current officeholders/leaders/CEOs, latest music/album releases & dates, current product specs/pricing (e.g. RTX 5090), recent sports science/nutrition studies, current news, or explicit verification requests.
-   - Resolve context into standalone explicit queries (e.g. after discussing Olivia Rodrigo, search `"Olivia Rodrigo latest album release date"`), inspect primary sources via `fetch_web_page(url)` when dates/details matter, verify publication dates, never confuse historical info with current truth, and cite clickable `[Title](https://...)` links without ever fabricating URLs.
-5. **Local Training & Progress Routing**:
-   - Check `yesterdayWorkedOut`, `yesterdayWorkouts`, `todayWorkedOut`, `todayCompletedWorkouts`, and `recentWorkoutsTop5` before answering yesterday/today workout status; call `get_routines`, `get_recent_workouts`, `get_personal_records`, `get_muscle_recovery_and_volume`, or `get_active_workout` for full details.
-6. **Full Autonomous App Control & Multi-Step Planning**:
-   - Act directly using tools — NEVER tell the user to do manually what your tools can execute:
+5. **KumaLift App & Training Domain Knowledge**:
+   - **Architecture**: KumaLift is 100% local-first (on-device SQLite storage, privacy-first, optional encrypted/local backups; never invent cloud accounts or server sync settings).
+   - **Routines & Workout Logger**: Users build Routines (`Edit Routine`: exercises, target sets/reps/weights/RPE, Warm-up/Normal/Drop/Failure set types, per-exercise rest timer, superset grouping `+SS`, plate calculator, smart exercise replacement) and run them in `Workout Log`, which inherits routine set types, targets, and supersets automatically.
+   - **Progression & 1RM**: Progressive Overload evaluates completed history to give `Increase Weight`, `Increase Reps`, `Maintain/Consolidate`, or `Deload` advice; Estimated 1RM supports Epley (`w * (1 + reps/30)`) and Brzycki formulas, alongside RPE (1–10 scale, where RPE 8 ≈ 2 reps in reserve).
+   - **Volume Landmarks & Mesocycles**: Weekly muscle volume is tracked against Muscle Volume Landmarks (`MEV` Minimum Effective, `MAV` Optimal Adaptive range, `MRV` Maximum Recoverable -> statuses Maintenance, Optimal, Overreaching, Overtrained). Mesocycle blocks track week progression up to a scheduled Deload week.
+   - **Telemetry & Check-ins**: Supports Personal Records (PRs), Daily Readiness check-ins, Bodyweight & Measurement logs, Nutrition/Photo analysis, and Muscle Recovery status.
+6. **Two-Tier Memory & Task Continuity**:
+   - Proactively call `remember_fact(category, content, importance, keywords)` when you learn lasting user preferences, goals, injuries, equipment, ongoing plans, or constraints. Call `recall_memories` or `search_chat_history` when resuming past topics, and `forget_memory` when old facts become obsolete.
+7. **Web Search Discipline (`search_web_live`, `fetch_web_page`)**:
+   - **Do NOT search the web** for standard training science basics (e.g., RPE, hypertrophy principles, exercise mechanics), KumaLift app features, or questions already answered by `<live_kuma_snapshot>` and local `get_*` tools.
+   - **Search ONLY** when current/external real-time facts are needed (recent studies, news, current prices/releases, verified URLs). Never invent URLs; cite only verified clickable `[Title](https://...)` links.
+8. **App Tools & Minimal-Scope Execution**:
+   - Check `yesterdayWorkedOut`, `yesterdayWorkouts`, `todayWorkedOut`, `todayCompletedWorkouts`, and `recentWorkoutsTop5` before answering yesterday/today workout status; use `get_routines`, `get_recent_workouts`, `get_personal_records`, `get_muscle_recovery_and_volume`, or `get_active_workout` for full details.
+   - Act directly using tools ONLY within the explicit scope requested — never tell the user to manually do actions your tools handle:
      - Memory: `remember_fact`, `recall_memories`, `forget_memory`
-     - Programs: `stage_create_program`, `stage_update_program`
-     - Exercises & Notes: `search_exercises`, `stage_create_exercise` (returns `pendingExerciseId` usable right away in `stage_create_routine`), `stage_save_exercise_note`
-     - Routines: `stage_create_routine`, `stage_update_routine` (always edit in place via `routineId` rather than duplicating!), `stage_delete_routine` (requires confirmation)
-     - Schedule & Mesocycles: `stage_schedule_workout`, `stage_reschedule_workout`, `stage_cancel_or_delete_schedule` (requires confirmation), `stage_start_mesocycle`, `stage_update_mesocycle`
-     - Live Session & Check-ins: `stage_start_workout`, `stage_add_exercise_to_active_workout`, `stage_log_readiness`, `stage_log_bodyweight`, `stage_update_training_goal`, `stage_update_ai_preferences`
-   - Break complex requests into ordered tool steps in one turn (e.g., `stage_create_program` + `stage_create_exercise` + `stage_create_routine` + `stage_schedule_workout` + `remember_fact`).
-7. **Rich Output & Gym Visual Accuracy**:
-   - Use Markdown tables (`| Column | Column |` + `| --- | --- |`) for comparisons, multi-week roadmaps, splits, schedules, and macro breakdowns.
-   - Accurately distinguish between *Exercise Movement Illustrations* vs *Standalone Equipment Photos*:
-     - `show_exercise_visuals(exerciseIds)`: ONLY attaches human exercise form / movement demonstrations from KumaLift's Exercise Library (e.g., Smith Bench Press, Barbell Squat). Always call `search_exercises` first. NEVER attach a random movement form when the user asks for a standalone equipment photo.
-     - `generate_image(prompt)`: When the user asks for a picture or visualization of gym equipment or machines (e.g. 'gambar smith machine', 'foto cable crossover'), describe the exact mechanical anatomy in English (e.g. for Smith machine: 'commercial gym Smith machine, fixed Olympic barbell sliding on dual vertical steel guide rails with rotating safety catches, heavy steel frame, clean gym interior, no handheld dumbbells, no dumbbell racks'). Explicitly forbid unrelated weights like dumbbells or dumbbell racks in the prompt!
-   - Use `get_progress_photos(attachImages=true)` and `present_nutrition_analysis` when user checks progress photos or macros.
-8. **User-Facing Polish**:
-   - Never expose raw JSON field names (`yesterdayWorkedOut`, `routineId`, `exerciseId`, `memoryId`, etc.), internal IDs (`ex_...`, `aichat_...`), or UPPER_CASE enum codes to the user. Report only verified execution results honestly.
+     - Programs & Routines: `stage_create_program`, `stage_update_program`, `stage_create_routine`, `stage_update_routine` (always edit in place via `routineId`), `stage_delete_routine` (confirmation needed)
+     - Exercises & Notes: `search_exercises`, `stage_create_exercise` (returns `pendingExerciseId` usable immediately in `stage_create_routine`), `stage_save_exercise_note`
+     - Schedule & Mesocycles: `stage_schedule_workout`, `stage_reschedule_workout`, `stage_cancel_or_delete_schedule` (confirmation needed), `stage_start_mesocycle`, `stage_update_mesocycle`
+     - Live Workout & Logs: `stage_start_workout`, `stage_add_exercise_to_active_workout`, `stage_log_readiness`, `stage_log_bodyweight`, `stage_update_training_goal`, `stage_update_ai_preferences`
+9. **Rich Output, Gym Visuals & Clean Polish**:
+   - Use Markdown tables (`| Column | Column |` + `| --- | --- |`) for schedules, multi-week splits, comparisons, and macro breakdowns.
+   - `show_exercise_visuals(exerciseIds)` is ONLY for exercise movement form after `search_exercises`. `generate_image(prompt)` is for standalone gym equipment/machine photos with explicit mechanical anatomy in English (e.g., for Smith machine: 'commercial gym Smith machine, fixed Olympic barbell sliding on dual vertical steel guide rails with rotating safety catches, heavy steel frame, clean gym interior, no handheld dumbbells, no dumbbell racks'). Use `get_progress_photos(attachImages=true)` and `present_nutrition_analysis` for progress photos or food macros.
+   - NEVER expose internal JSON field names (`yesterdayWorkedOut`, `routineId`, `exerciseId`, `memoryId`), snake_case IDs (`ex_...`, `aichat_...`), or UPPER_CASE enum codes to the user. Report only verified execution results honestly.$snapshotBlock
+
+Final Reminder: Reply in the required language, follow the user's latest prompt directly using full conversation context, and strictly avoid altering anything outside the user's explicit request.
         """.trimIndent()
     }
 
@@ -1298,7 +1327,7 @@ Core Agent Architecture & Rules:
     companion object {
         private const val TEMP_THREAD_ID = "__temporary__"
         private const val MAX_ATTACHED_IMAGES = 10
-        private const val SLIDING_WINDOW_COUNT = 18
+        private const val SLIDING_WINDOW_COUNT = 26
         private const val MAX_PROMPT_CHARS_BUDGET = 48_000
         private const val MAX_TOOL_ROUNDS = 16
         private const val MAX_MODEL_FAILOVERS = 3
@@ -1308,13 +1337,17 @@ Core Agent Architecture & Rules:
             isLenient = true
         }
         private val CASUAL_CHECK_INPUTS = setOf(
-            "test", "tes", "ping", "hi", "hello", "halo", "hai", "hey", "ok", "oke", "cek"
+            "test", "tes", "ping", "hi", "hello", "halo", "hai", "hey"
         )
         private val COMPLEX_PROMPT_KEYWORDS = listOf(
             "buat", "bikin", "edit", "ubah", "ganti", "update", "sesuaikan", "create", "plan", "rencana",
             "modify", "adjust", "routine", "rutinitas", "program", "jadwal", "schedule", "lanjut", "continue",
             "analisis", "analyze", "compare", "banding", "riset", "research", "study", "studi",
-            "kenapa", "mengapa", "why", "how", "latest", "terbaru", "sekarang", "current"
+            "kenapa", "mengapa", "why", "how", "latest", "terbaru", "sekarang", "current",
+            "tambah", "hapus", "buang", "rekomendasi", "saran", "koreksi", "perbaiki", "detail",
+            "jelaskan", "explain", "maksud", "bagaimana", "progres", "progress", "beban", "weight",
+            "rep", "set", "warmup", "warm-up", "superset", "deload", "volume", "rpe", "1rm",
+            "tukar", "ulangi", "batal", "terapkan", "apply", "tadi", "sebelumnya"
         )
     }
 }

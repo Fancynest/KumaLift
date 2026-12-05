@@ -425,6 +425,9 @@ interface AppStrings {
     val themeSystem: String
     val themeDark: String
     val themeLight: String
+    val dynamicColorTitle: String
+    val dynamicColorSubtitle: String
+    val dynamicColorUnavailableSubtitle: String
     val highContrastTitle: String
     val highContrastSubtitle: String
 
@@ -1412,4 +1415,34 @@ interface AppStrings {
     val shareSolidColorSection: String
     val shareOpacityLabel: String
     val shareHexColorLabel: String
+
+    // Lock-screen / full-screen expired Rest Timer screen
+    val timerExpiredChip: String
+    val timerDismissedChip: String
+    val timerRunningChip: String
+    val timerDoneSubtitle: String
+    val timerAddedOneMinuteSubtitle: String
+    fun timerPresetDurationLabel(formattedDuration: String): String
+    val timerDismissAction: String
+    val timerAddOneMinuteAction: String
+    fun timerOvertimeA11yLabel(secondsOver: Long): String
+    fun timerRemainingA11yLabel(secondsRemaining: Long): String
+    val timerFullScreenPermissionTitle: String
+    val timerFullScreenPermissionBody: String
+    val timerOpenExactAlarmSettingsTitle: String
+    val timerOpenExactAlarmSettingsBody: String
+    val timerOpenSpecialPermissionAction: String
+
+    // Editorial Redesign Strings
+    fun moreExercisesCount(count: Int): String
+    fun homeSessionsTarget(completed: Int, target: Int): String
+    val weeklyGoalShortLabel: String
+    val overflowMenuDesc: String
+    fun routineMetaSummary(count: Int, mins: Int, programTitle: String): String
+    fun optimalCountSummary(totalSets: Int, optimalCount: Int): String
+    val thisWeekShortLabel: String
+    val bestSetLabel: String
+    val unscheduledLabel: String
+    val manageMesocycleAction: String
+    fun repRecordSummary(reps: Int, tier: String, date: String): String
 }

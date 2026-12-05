@@ -41,7 +41,8 @@ data class RoutineSetConfig(
     val previousWeightKg: Double? = null,
     val previousReps: Int? = null,
     val previousPerformance: String? = null,
-    val restTimerSeconds: Int? = null
+    val restTimerSeconds: Int? = null,
+    val setType: SetType = SetType.NORMAL
 )
 
 @Serializable

@@ -1,29 +1,35 @@
 package com.bearbones.kumalift.features.routines
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,25 +43,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Share
-import com.bearbones.kumalift.core.designsystem.KumaBadge
-import com.bearbones.kumalift.core.designsystem.KumaCard
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
+import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
-import com.bearbones.kumalift.core.navigation.KumaBackHandler
+import com.bearbones.kumalift.core.designsystem.KumaTheme
+import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
-import com.bearbones.kumalift.core.designsystem.isolateHorizontalScroll
+import com.bearbones.kumalift.core.designsystem.SectionLabel
+import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.media.QrPlanScannerDialog
@@ -89,6 +98,7 @@ private data class ProgramImageShareRequest(
     val initialRoutineId: String? = null
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoutinesScreen(
     routineRepository: RoutineRepository,
@@ -213,8 +223,18 @@ fun RoutinesScreen(
         }
     }
 
-    val categories = remember(programRoutines, allCategoryLabel) {
-        listOf(allCategoryLabel) + programRoutines.map { it.splitCategory }.distinct()
+    val todayDayOfWeek = remember {
+        kotlinx.datetime.Clock.System.now()
+            .toLocalDateTime(TimeZone.currentSystemDefault()).dayOfWeek.ordinal + 1
+    }
+
+    val categories = remember(programRoutines, allCategoryLabel, s) {
+        val rawKeys = programRoutines.map { it.splitCategory }.distinct()
+        listOf(allCategoryLabel to allCategoryLabel) + rawKeys.map { raw ->
+            val localized = programRoutines.firstOrNull { it.splitCategory == raw }
+                ?.localizedSplitCategory(s) ?: raw
+            raw to localized
+        }
     }
 
     val filteredRoutines = remember(selectedCategory, programRoutines, allCategoryLabel) {
@@ -228,79 +248,57 @@ fun RoutinesScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Screen Top Header with statusBarsPadding
+            // Editorial Top Header: 34sp title + two 48dp circular icon buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = s.workoutRoutinesTitle,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = KumaColors.TextWhite
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        color = colors.textPrimary
                     )
                 )
 
-                // Scan Barcode pill (replaces Import Plan button in top bar)
                 Box(
                     modifier = Modifier
-                        .clip(PillShape)
-                        .background(KumaColors.SurfaceContainer)
-                        .border(1.dp, KumaColors.BorderDefault, PillShape)
-                        .clickable { showQrScannerModal = true }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .clickable { showQrScannerModal = true },
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = s.scanBarcodeAction,
-                            tint = colors.accentText,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = s.scanBarcodeAction,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentText
-                            )
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = s.scanBarcodeAction,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
 
-                // Button "Buat Routine"
                 Box(
                     modifier = Modifier
-                        .clip(PillShape)
+                        .size(48.dp)
+                        .clip(CircleShape)
                         .background(colors.accentFill)
-                        .clickable { showCreateRoutineScreen = true }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .clickable { showCreateRoutineScreen = true },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = s.createRoutineButton,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onAccentFill
-                        )
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = s.createRoutineButton,
+                        tint = colors.onAccentFill,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -310,212 +308,155 @@ fun RoutinesScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 124.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
+                // 1. Editorial Training Program Block (cardless + segmented adherence bar)
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                }
-
-                // 1. Dynamic Training Program Card
-                item {
-                    KumaCard(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showProgramSelectorModal = true },
-                        backgroundColor = KumaColors.SurfaceContainerLow,
-                        cornerRadius = 18.dp
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = LocalIndication.current
+                            ) { showProgramSelectorModal = true }
                     ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            // Subheader row: Label & target count
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = s.trainingProgramHeader,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = colors.accentFill,
-                                        letterSpacing = 1.sp
-                                    )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SectionLabel(
+                                text = s.trainingProgramHeader,
+                                color = colors.accentText,
+                                maxLines = 2,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
+                            SectionLabel(
+                                text = s.adherenceProgress(completedDaysCount, targetDays),
+                                color = colors.textSecondary,
+                                maxLines = 2
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = activeProgram.localizedTitle(s),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                color = colors.textPrimary
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = "${activeProgram.targetDaysPerWeek} ${s.daysPerWeek} · ${activeProgram.category.label(s)}",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = colors.textSecondary
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Segmented adherence bar (accent filled, #2C2B28 track)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (segIdx in 0 until targetDays) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(8.dp)
+                                        .clip(PillShape)
+                                        .background(
+                                            if (segIdx < completedDaysCount) colors.accentFill else colors.border
+                                        )
                                 )
-
-                                Box(
-                                    modifier = Modifier
-                                        .clip(PillShape)
-                                        .background(KumaColors.SurfaceContainer)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = s.adherenceProgress(completedDaysCount, targetDays),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = KumaColors.TextSecondary
-                                        )
-                                    )
-                                }
                             }
+                        }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                            // Program Name & Switch pill
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${s.weeklyAdherenceLabel} $adherencePct%",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = colors.textSecondary,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .padding(end = 12.dp)
+                            )
+
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = activeProgram.localizedTitle(s),
-                                        style = MaterialTheme.typography.headlineSmall.copy(
-                                            fontSize = 22.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = KumaColors.TextWhite
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "${activeProgram.category.label(s)} · ${activeProgram.targetDaysPerWeek} ${s.daysPerWeek}",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = KumaColors.TextSecondary
-                                        )
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(PillShape)
-                                        .background(KumaColors.SurfaceContainer)
-                                        .border(1.dp, KumaColors.BorderDefault, PillShape)
+                                        .heightIn(min = 48.dp)
                                         .clickable {
                                             programImageToShare = ProgramImageShareRequest(
                                                 programTitle = activeProgram.localizedTitle(s),
                                                 routines = programRoutines,
                                                 initialScope = ProgramShareScope.WHOLE_PROGRAM
                                             )
-                                        },
+                                        }
+                                        .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Share,
-                                        contentDescription = s.shareProgramImageAction,
-                                        tint = colors.accentText,
-                                        modifier = Modifier.size(15.dp)
+                                    Text(
+                                        text = s.shareExportToAppsButton,
+                                        style = MaterialTheme.typography.labelLarge.copy(color = colors.accentText)
                                     )
                                 }
-
-                                Spacer(modifier = Modifier.width(6.dp))
-
                                 Box(
                                     modifier = Modifier
-                                        .clip(PillShape)
-                                        .background(KumaColors.SurfaceContainer)
-                                        .border(1.dp, KumaColors.BorderDefault, PillShape)
+                                        .heightIn(min = 48.dp)
                                         .clickable { showProgramSelectorModal = true }
-                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = s.switchProgramButton,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.accentFill
-                                        )
+                                        style = MaterialTheme.typography.labelLarge.copy(color = colors.accentText)
                                     )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            // Weekly Adherence Row
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = s.weeklyAdherenceLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = KumaColors.TextSecondary
-                                    )
-                                )
-                                Text(
-                                    text = "$adherencePct%",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (adherencePct > 0) colors.accentFill else KumaColors.TextMuted
-                                    )
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            val animatedProgress = androidx.compose.animation.core.animateFloatAsState(
-                                targetValue = progressFraction,
-                                animationSpec = androidx.compose.animation.core.spring(
-                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-                                )
-                            ).value
-
-                            LinearProgressIndicator(
-                                progress = { animatedProgress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(PillShape),
-                                color = colors.accentFill,
-                                trackColor = KumaColors.SurfaceContainer
-                            )
                         }
+
+                        HairlineDivider()
                     }
                 }
 
-                // 2. Category Filter Pills (only if program has routines)
+                // 2. Program Filter as Accent-Underlined TabRow
                 if (programRoutines.isNotEmpty()) {
                     item {
-                        LazyRow(
-                            modifier = Modifier.isolateHorizontalScroll(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(vertical = 2.dp)
-                        ) {
-                            items(categories) { category ->
-                                val isSelected = category == selectedCategory
-                                Box(
-                                    modifier = Modifier
-                                        .clip(PillShape)
-                                        .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (isSelected) (if (colors.isDark) Color.Transparent else colors.accentFillBorder) else KumaColors.BorderDefault,
-                                            shape = PillShape
-                                        )
-                                        .clickable { selectedCategory = category }
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = category,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSelected) colors.onAccentFill else colors.textPrimary
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                        val selectedIdx = categories.indexOfFirst { it.first == selectedCategory }.coerceAtLeast(0)
+                        KumaUnderlineTabRow(
+                            labels = categories.map { it.second },
+                            selectedIndex = selectedIdx,
+                            onSelect = { idx ->
+                                selectedCategory = categories[idx].first
+                            },
+                            scrollable = true
+                        )
                     }
                 }
 
-                // 3. Routine Cards or Empty State
+                // 3. Routine Hairline Rows or Empty State
                 if (programRoutines.isEmpty()) {
                     item {
                         Column(
@@ -527,8 +468,8 @@ fun RoutinesScreen(
                             Icon(
                                 imageVector = Icons.Default.FitnessCenter,
                                 contentDescription = null,
-                                tint = KumaColors.TextMuted,
-                                modifier = Modifier.size(52.dp)
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(48.dp)
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
@@ -537,14 +478,13 @@ fun RoutinesScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
                                 ),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = s.createRoutineForProgramHint(activeProgram.localizedTitle(s)),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = KumaColors.TextSecondary,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary),
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                             KumaPrimaryButton(
@@ -568,14 +508,16 @@ fun RoutinesScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
                                 ),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
                 } else {
                     items(filteredRoutines, key = { it.id }) { routine ->
+                        val isToday = routine.scheduledDays.contains(todayDayOfWeek)
                         RoutineCardItem(
                             routine = routine,
+                            isScheduledToday = isToday,
                             onClick = { selectedRoutineForDetail = routine },
                             onStart = {
                                 if (activeWorkout != null) {
@@ -594,7 +536,7 @@ fun RoutinesScreen(
                 }
 
                 item {
-                    Spacer(modifier = Modifier.height(100.dp))
+                    Spacer(modifier = Modifier.navigationBarsPadding())
                 }
             }
         }
@@ -618,8 +560,12 @@ fun RoutinesScreen(
         // Routine Detail Screen Overlay
         if (selectedRoutineForDetail != null) {
             val routine = selectedRoutineForDetail!!
+            val detailUnit = currentSettings?.units?.weightUnit ?: com.bearbones.kumalift.domain.model.WeightUnit.KG
+            val detailLang = currentSettings?.appearance?.language ?: com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
             RoutineDetailScreen(
                 routine = routine,
+                weightUnit = detailUnit,
+                language = detailLang,
                 onNavigateBack = { selectedRoutineForDetail = null },
                 onStartWorkout = { r ->
                     selectedRoutineForDetail = null
@@ -649,11 +595,13 @@ fun RoutinesScreen(
         if (showCreateRoutineScreen) {
             val userSettingsState = settingsRepository?.settings?.collectAsState()
             val currentWeightUnit = userSettingsState?.value?.units?.weightUnit ?: com.bearbones.kumalift.domain.model.WeightUnit.KG
+            val currentLanguage = userSettingsState?.value?.appearance?.language ?: com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
             CreateRoutineScreen(
                 exerciseRepository = exerciseRepository,
                 routineToEdit = routineBeingEdited,
                 currentProgramId = activeProgram.id,
                 weightUnit = currentWeightUnit,
+                language = currentLanguage,
                 onNavigateBack = {
                     showCreateRoutineScreen = false
                     routineBeingEditedId = null
@@ -898,142 +846,156 @@ fun RoutinesScreen(
 @Composable
 fun RoutineCardItem(
     routine: RoutineBlueprint,
+    isScheduledToday: Boolean = false,
     onClick: (() -> Unit)? = null,
     onStart: () -> Unit,
     onShare: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
     val s = LocalStrings.current
-    KumaCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        backgroundColor = KumaColors.SurfaceContainerLow,
-        cornerRadius = 18.dp
+    val colors = LocalKumaColors.current
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
+    val dayText = when {
+        isScheduledToday -> s.todayLabel
+        routine.scheduledDays.isNotEmpty() -> {
+            routine.scheduledDays.mapNotNull { s.dayNamesShort.getOrNull(it - 1) }.joinToString(" · ")
+        }
+        routine.lastPerformedDaysAgo != null -> s.lastPerformedDaysAgo(routine.lastPerformedDaysAgo.toString())
+        else -> s.unscheduledLabel
+    }
+    val previewTemplates = routine.exerciseTemplates
+    val previewText = when {
+        previewTemplates.isEmpty() -> routine.localizedMuscleFocus(s)
+        previewTemplates.size <= 2 -> previewTemplates.joinToString(" · ") { it.name }
+        else -> previewTemplates.take(2).joinToString(" · ") { it.name } + " · " +
+            s.moreExercisesCount(previewTemplates.size - 2)
+    }
+
+    HairlineRow(
+        minHeight = 84.dp,
+        contentPadding = PaddingValues(vertical = 16.dp),
+        onClick = onClick
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // Left day column
+        Column(
+            modifier = Modifier
+                .width(68.dp)
+                .padding(end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            SectionLabel(
+                text = dayText,
+                color = if (isScheduledToday) colors.accentText else colors.textSecondary,
+                maxLines = 3
+            )
+        }
+
+        // Center: 24sp bold routine name + meta + 2-exercise preview
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = routine.localizedTitle(s),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    color = colors.textPrimary
+                )
+            )
+            Text(
+                text = "${routine.localizedMuscleFocus(s)} · ${routine.estimatedDurationMinutes} ${s.minAbbrev} · ${routine.localizedRpeTier(s)}",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textSecondary
+                )
+            )
+            Text(
+                text = previewText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textPreview
+                )
+            )
+        }
+
+        // Right: Round 48dp Play button + overflow menu for Share/Delete
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (isScheduledToday) colors.accentFill else colors.surface)
+                    .clickable(onClick = onStart),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    KumaBadge(text = routine.localizedSplitCategory(s))
-                    routine.sharedByCreator?.takeIf { it.isNotBlank() }?.let { creator ->
-                        KumaBadge(text = s.sharedByCreatorBadge(creator), isPr = false)
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = s.startRoutineButton,
+                    tint = if (isScheduledToday) colors.onAccentFill else colors.accentFill,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            if (onShare != null || onDelete != null) {
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable { showOverflowMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = s.overflowMenuDesc,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                    if (routine.scheduledDays.isNotEmpty()) {
-                        val dayLabels = routine.scheduledDays.mapNotNull { s.dayNamesShort.getOrNull(it - 1) }.joinToString(", ")
-                        Box(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .clip(PillShape)
-                                .background(LocalKumaColors.current.accentTint)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = dayLabels,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = LocalKumaColors.current.accentText
-                                )
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        containerColor = colors.surface
+                    ) {
+                        if (onShare != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = s.shareExportToAppsButton,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onShare()
+                                }
+                            )
+                        }
+                        if (onDelete != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = s.delete,
+                                        color = colors.accentText
+                                    )
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onDelete()
+                                }
                             )
                         }
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    routine.lastPerformedDaysAgo?.let { days ->
-                        Text(
-                            text = s.lastPerformedDaysAgo(days),
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = KumaColors.TextMuted
-                        )
-                    }
-                    if (onShare != null) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = s.sharePlanDesc,
-                            tint = LocalKumaColors.current.accentText,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable(onClick = onShare)
-                        )
-                    }
-                    if (onDelete != null) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = s.deleteRoutineContentDesc,
-                            tint = KumaColors.TextMuted,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable(onClick = onDelete)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = routine.localizedTitle(s),
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "${routine.localizedMuscleFocus(s)} · ${routine.estimatedDurationMinutes} ${s.minAbbrev} · ${routine.localizedRpeTier(s)}",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = KumaColors.TextSecondary,
-                    fontSize = 13.sp
-                )
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Exercise Preview Tags
-            LazyRow(
-                modifier = Modifier.isolateHorizontalScroll(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(routine.exerciseTemplates) { ex ->
-                    KumaBadge(text = ex.name)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Start Routine Button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(PillShape)
-                    .background(KumaColors.ElectricLime)
-                    .clickable(onClick = onStart),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = s.startRoutineButton,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = KumaColors.OnElectricLime
-                    )
-                )
             }
         }
     }

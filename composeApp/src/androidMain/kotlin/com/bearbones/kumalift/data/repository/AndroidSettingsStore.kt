@@ -50,6 +50,7 @@ class AndroidSettingsStore(private val context: Context) {
             AppTheme.SYSTEM
         }
         val highContrast = prefs.getBoolean("app_high_contrast", false)
+        val dynamicColor = prefs.getBoolean("app_dynamic_color", false)
 
         val langName = prefs.getString("app_language", AppLanguage.SYSTEM.name) ?: AppLanguage.SYSTEM.name
         val language = try {
@@ -72,6 +73,7 @@ class AndroidSettingsStore(private val context: Context) {
             ),
             appearance = AppearanceSettings(
                 theme = theme,
+                dynamicColor = dynamicColor,
                 highContrast = highContrast,
                 language = language
             )
@@ -98,6 +100,7 @@ class AndroidSettingsStore(private val context: Context) {
                 remove("profile_ht")
             }
             putString("app_theme", settings.appearance.theme.name)
+            putBoolean("app_dynamic_color", settings.appearance.dynamicColor)
             putBoolean("app_high_contrast", settings.appearance.highContrast)
             putString("app_language", settings.appearance.language.name)
             apply()

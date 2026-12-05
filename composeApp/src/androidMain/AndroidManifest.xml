@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
@@ -66,6 +69,15 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".features.timer.RestTimerExpiredActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.KumaLift" />
+
         <activity-alias
             android:name="ViewPermissionUsageActivity"
             android:exported="true"
@@ -94,12 +106,22 @@
             </intent-filter>
         </receiver>
 
+        <service
+            android:name=".core.timer.RestTimerForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Active workout rest timer countdown and audible completion alert" />
+        </service>
+
         <receiver
             android:name=".core.timer.RestTimerNotificationReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.bearbones.kumalift.ACTION_REST_TIMER_ADD_15" />
                 <action android:name="com.bearbones.kumalift.ACTION_REST_TIMER_ADD_30" />
+                <action android:name="com.bearbones.kumalift.ACTION_REST_TIMER_ADD_60" />
                 <action android:name="com.bearbones.kumalift.ACTION_REST_TIMER_PAUSE" />
                 <action android:name="com.bearbones.kumalift.ACTION_REST_TIMER_RESUME" />
                 <action android:name="com.bearbones.kumalift.ACTION_REST_TIMER_SKIP" />

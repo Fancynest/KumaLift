@@ -1,18 +1,21 @@
 package com.bearbones.kumalift.features.profile
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,22 +26,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,8 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -59,29 +55,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Surface
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.bearbones.kumalift.core.designsystem.KumaBadge
-import com.bearbones.kumalift.core.designsystem.KumaCard
+import com.bearbones.kumalift.core.designsystem.BigStat
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
+import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarChart
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarItem
+import com.bearbones.kumalift.core.designsystem.KumaTheme
+import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
-import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.buildDistinctChartDateLabels
 import com.bearbones.kumalift.core.designsystem.formatCompactChartValue
 import com.bearbones.kumalift.core.designsystem.formatIntegerChartValue
@@ -169,46 +163,47 @@ fun MeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 90.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(bottom = 124.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            // Top App Bar: Username + Actions (Edit, Share, Settings)
+            // Top App Bar: Name/Username left, round 48dp Edit and Settings buttons right
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(top = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = athleteUsername,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textPrimary,
-                            fontSize = 22.sp
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            color = colors.textPrimary
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
+                            .padding(end = 10.dp)
                             .clickable { showEditProfileDialog = true }
                     )
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Edit profile button
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(KumaColors.SurfaceDim)
+                                .background(colors.surface)
                                 .clickable { showEditProfileDialog = true },
                             contentAlignment = Alignment.Center
                         ) {
@@ -216,16 +211,15 @@ fun MeScreen(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = s.editProfileContentDesc,
                                 tint = colors.textPrimary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
-                        // Settings gear button
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(KumaColors.SurfaceDim)
+                                .background(colors.surface)
                                 .clickable(onClick = onNavigateToSettings),
                             contentAlignment = Alignment.Center
                         ) {
@@ -233,60 +227,63 @@ fun MeScreen(
                                 imageVector = Icons.Default.Settings,
                                 contentDescription = s.settingsContentDesc,
                                 tint = colors.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Athlete Profile Header: Avatar + Name + 3 Stats Counters
+            // Athlete Profile Header: 84dp round avatar (2dp accent outline) + 3 stats + 22sp bold full name + bio
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Avatar circle
                         Box(
                             modifier = Modifier
-                                .size(76.dp)
+                                .size(84.dp)
                                 .clip(CircleShape)
-                                .background(colors.surfaceVariant)
-                                .border(2.dp, colors.accentText.copy(alpha = 0.5f), CircleShape)
+                                .background(colors.surface)
+                                .border(2.dp, colors.accentFill, CircleShape)
                                 .clickable { showEditProfileDialog = true },
                             contentAlignment = Alignment.Center
                         ) {
                             ProfileAvatarMedia(
                                 avatarUri = settings.profile.avatarUri,
-                                fallbackInitial = athleteName.take(1).ifBlank { "G" },
+                                fallbackInitial = athleteName.take(1).ifBlank { "K" },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(20.dp))
+                        Spacer(modifier = Modifier.width(18.dp))
 
-                        // Stats counters (Workouts, PRs, Total Volume)
                         Row(
                             modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            StatCounter(
+                            BigStat(
                                 value = "$workoutCount",
                                 label = s.tabWorkouts,
+                                valueStyle = KumaTheme.typography.statNumberMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp
+                                ),
                                 modifier = Modifier.weight(1f)
                             )
-                            StatCounter(
+                            BigStat(
                                 value = "$prCount",
                                 label = s.prRecordsStatLabel,
+                                valueStyle = KumaTheme.typography.statNumberMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp
+                                ),
+                                valueColor = colors.accentText,
                                 modifier = Modifier.weight(1f)
                             )
-                            StatCounter(
+                            BigStat(
                                 value = if (totalVolumeDisplay >= 1000.0) {
                                     val thousands = ((totalVolumeDisplay / 100.0).toInt()) / 10.0
                                     "${thousands}k"
@@ -294,19 +291,23 @@ fun MeScreen(
                                     "${totalVolumeDisplay.toInt()}"
                                 },
                                 label = s.volumeStatLabel(unitSuffix),
+                                valueStyle = KumaTheme.typography.statNumberMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp
+                                ),
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
                         text = athleteName,
-                        style = MaterialTheme.typography.titleMedium.copy(
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary,
-                            fontSize = 18.sp
+                            color = colors.textPrimary
                         )
                     )
 
@@ -322,418 +323,290 @@ fun MeScreen(
                 }
             }
 
-            // Analytics Widget: Metric Toggle Pills + Interactive Chart Card
+            // Analytics: Duration/Volume/Reps underlined tabs, 36sp big total, shared BarChart
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                ) {
-                    // Metric Pills: Duration | Volume | Reps
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        MetricPill(
-                            label = s.metricDurationLabel,
-                            isSelected = selectedMetric == AnalyticsMetric.DURATION,
-                            onClick = { selectedMetric = AnalyticsMetric.DURATION },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricPill(
-                            label = s.metricVolumeLabel,
-                            isSelected = selectedMetric == AnalyticsMetric.VOLUME,
-                            onClick = { selectedMetric = AnalyticsMetric.VOLUME },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricPill(
-                            label = s.metricRepsLabel,
-                            isSelected = selectedMetric == AnalyticsMetric.REPS,
-                            onClick = { selectedMetric = AnalyticsMetric.REPS },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Analytics Chart Card
-                    KumaCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = when (selectedMetric) {
-                                            AnalyticsMetric.DURATION -> s.workoutDurationMetricLabel
-                                            AnalyticsMetric.VOLUME -> s.totalVolumeLiftedMetricLabel
-                                            AnalyticsMetric.REPS -> s.totalRepetitionsMetricLabel
-                                        },
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.textPrimary
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = when (selectedMetric) {
-                                            AnalyticsMetric.DURATION -> s.profileDurationChartSubtitle
-                                            AnalyticsMetric.VOLUME -> s.profileVolumeChartSubtitle
-                                            AnalyticsMetric.REPS -> s.profileRepsChartSubtitle
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = KumaColors.TextMuted
-                                        )
-                                    )
-                                }
-
-                                Text(
-                                    text = if (completedWorkouts.isEmpty()) "—" else when (selectedMetric) {
-                                        AnalyticsMetric.DURATION -> {
-                                            val avgMins = completedWorkouts
-                                                .map { (it.durationSeconds / 60).coerceAtLeast(1) }
-                                                .average()
-                                                .toInt()
-                                            s.avgMinutesLabel(avgMins)
-                                        }
-                                        AnalyticsMetric.VOLUME -> totalVolumeText
-                                        AnalyticsMetric.REPS -> {
-                                            val totalReps = completedWorkouts.sumOf { w ->
-                                                w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps } }
-                                            }
-                                            "${formatIntegerChartValue(totalReps.toDouble(), language)} ${s.repsAbbrev}"
-                                        }
-                                    },
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = colors.accentText
-                                    )
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            if (completedWorkouts.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(110.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = s.noWorkoutDataChartMessage,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                    )
-                                }
-                            } else {
-                                val chartWorkouts = remember(completedWorkouts) {
-                                    completedWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
-                                }
-                                var selectedBarIdx by remember(chartWorkouts, selectedMetric) {
-                                    mutableStateOf((chartWorkouts.size - 1).coerceAtLeast(0))
-                                }
-                                val clampedIdx = selectedBarIdx.coerceIn(0, (chartWorkouts.size - 1).coerceAtLeast(0))
-
-                                val barItems = remember(chartWorkouts, selectedMetric, multiplier, language, dateFormat, s.todayShortLabel, unitSuffix) {
-                                    val xLabels = buildDistinctChartDateLabels(
-                                        epochs = chartWorkouts.map { it.startTimeEpochMs },
-                                        fallbacks = chartWorkouts.map { "" },
-                                        pref = dateFormat,
-                                        language = language,
-                                        todayFallback = s.todayShortLabel
-                                    )
-                                    chartWorkouts.mapIndexed { idx, w ->
-                                        val rawVal = when (selectedMetric) {
-                                            AnalyticsMetric.DURATION -> (w.durationSeconds / 60).coerceAtLeast(1).toDouble()
-                                            AnalyticsMetric.VOLUME -> w.totalVolumeKg * multiplier
-                                            AnalyticsMetric.REPS -> w.exercises.sumOf { ex ->
-                                                ex.sets.filter { it.isCompleted }.sumOf { it.reps }
-                                            }.toDouble()
-                                        }
-                                        val unitLabel = when (selectedMetric) {
-                                            AnalyticsMetric.DURATION -> s.minAbbrev
-                                            AnalyticsMetric.VOLUME -> unitSuffix
-                                            AnalyticsMetric.REPS -> s.repsAbbrev
-                                        }
-                                        val fullFormatted = formatIntegerChartValue(rawVal, language)
-                                        KumaSessionBarItem(
-                                            valueDisplay = rawVal,
-                                            compactValueLabel = formatCompactChartValue(rawVal, language),
-                                            xLabel = xLabels[idx],
-                                            detailSummary = "${xLabels[idx]} · ${w.title} · $fullFormatted $unitLabel"
-                                        )
-                                    }
-                                }
-                                val avgVal = barItems.map { it.valueDisplay }.average()
-
-                                KumaSessionBarChart(
-                                    bars = barItems,
-                                    avgDisplay = avgVal,
-                                    selectedIndex = clampedIdx,
-                                    onSelectBar = { selectedBarIdx = it },
-                                    language = language
-                                )
-
-                                barItems.getOrNull(clampedIdx)?.let { activeItem ->
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = activeItem.detailSummary,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = colors.textSecondary
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Dashboard Grid (2x2 Cards: Statistics, Exercises, Measures, Calendar)
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = s.dashboardSection,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textPrimary
-                        ),
-                        modifier = Modifier.padding(bottom = 12.dp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val metricTabs = listOf(AnalyticsMetric.DURATION, AnalyticsMetric.VOLUME, AnalyticsMetric.REPS)
+                    KumaUnderlineTabRow(
+                        labels = listOf(s.metricDurationLabel, s.metricVolumeLabel, s.metricRepsLabel),
+                        selectedIndex = metricTabs.indexOf(selectedMetric).coerceAtLeast(0),
+                        onSelect = { idx -> selectedMetric = metricTabs[idx] }
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Statistics Card
-                        DashboardCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            icon = Icons.AutoMirrored.Filled.ShowChart,
-                            title = s.statisticsCardTitle,
-                            subtitle = s.statisticsCardSubtitle,
-                            onClick = onNavigateToProgress
-                        )
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                        // Exercises Card
-                        DashboardCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            icon = Icons.Default.FitnessCenter,
-                            title = s.exercisesCardTitle,
-                            subtitle = s.exercisesCardSubtitle,
-                            onClick = onNavigateToLibrary
-                        )
+                    val metricTitle = when (selectedMetric) {
+                        AnalyticsMetric.DURATION -> s.workoutDurationMetricLabel
+                        AnalyticsMetric.VOLUME -> s.totalVolumeLiftedMetricLabel
+                        AnalyticsMetric.REPS -> s.totalRepetitionsMetricLabel
+                    }
+                    val metricSubtitle = when (selectedMetric) {
+                        AnalyticsMetric.DURATION -> s.profileDurationChartSubtitle
+                        AnalyticsMetric.VOLUME -> s.profileVolumeChartSubtitle
+                        AnalyticsMetric.REPS -> s.profileRepsChartSubtitle
+                    }
+                    val heroMetricValue = if (completedWorkouts.isEmpty()) "—" else when (selectedMetric) {
+                        AnalyticsMetric.DURATION -> {
+                            val avgMins = completedWorkouts
+                                .map { (it.durationSeconds / 60).coerceAtLeast(1) }
+                                .average()
+                                .toInt()
+                            s.avgMinutesLabel(avgMins)
+                        }
+                        AnalyticsMetric.VOLUME -> totalVolumeText
+                        AnalyticsMetric.REPS -> {
+                            val totalReps = completedWorkouts.sumOf { w ->
+                                w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps } }
+                            }
+                            "${formatIntegerChartValue(totalReps.toDouble(), language)} ${s.repsAbbrev}"
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    SectionLabel(text = metricTitle, maxLines = 2)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = heroMetricValue,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = KumaTheme.typography.statNumberHero.copy(
+                            fontSize = 32.sp,
+                            lineHeight = 36.sp,
+                            color = colors.textPrimary
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = metricSubtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+                    )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Measures Card
-                        val bw = settings.profile.bodyweightKg
-                        val ht = settings.profile.heightCm
-                        val unitStr = if (settings.units.weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
-                        val formattedBw = bw?.let {
-                            NumberFormatUtils.formatDecimal(
-                                UnitConverters.toDisplayWeight(it, settings.units.weightUnit),
-                                settings.appearance.language,
-                                1,
-                                trimTrailingZeros = true
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    if (completedWorkouts.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(100.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.noWorkoutDataChartMessage,
+                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary),
+                                textAlign = TextAlign.Center
                             )
                         }
-                        val measuresSubtitle = when {
-                            formattedBw != null && ht != null -> "$formattedBw $unitStr · ${ht.toInt()} ${s.sizeUnitCm}"
-                            formattedBw != null -> "$formattedBw $unitStr"
-                            ht != null -> "${ht.toInt()} ${s.sizeUnitCm}"
-                            else -> s.noMeasuresRecorded
+                    } else {
+                        val chartWorkouts = remember(completedWorkouts) {
+                            completedWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
                         }
-                        DashboardCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            icon = Icons.Default.AccessibilityNew,
-                            title = s.measuresCardTitle,
-                            subtitle = measuresSubtitle,
-                            onClick = { showMeasuresDialog = true }
-                        )
+                        var selectedBarIdx by remember(chartWorkouts, selectedMetric) {
+                            mutableStateOf((chartWorkouts.size - 1).coerceAtLeast(0))
+                        }
+                        val clampedIdx = selectedBarIdx.coerceIn(0, (chartWorkouts.size - 1).coerceAtLeast(0))
 
-                        // Calendar Card
-                        DashboardCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            icon = Icons.Default.CalendarToday,
-                            title = s.calendarCardTitle,
-                            subtitle = s.trainingDaysSubtitle(settings.profile.trainingDaysPerWeek),
-                            onClick = { showScheduleModal = true }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Progress Photos & Share Card Studio (2-column row)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        DashboardCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            icon = Icons.Default.CameraAlt,
-                            title = s.progressPhotosTitle,
-                            subtitle = s.progressPhotosDashboardSubtitle(photoCount),
-                            onClick = onOpenProgressPhotos
-                        )
-
-                        DashboardCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            icon = Icons.Default.Share,
-                            title = s.shareStudioCardTitle,
-                            subtitle = s.shareStudioCardSubtitle,
-                            onClick = {
-                                workoutToShare = completedWorkouts.firstOrNull() ?: Workout(
-                                    id = "preview_session",
-                                    title = s.freestyleWorkoutName,
-                                    startTimeEpochMs = com.bearbones.kumalift.core.util.currentEpochMillis(),
-                                    durationSeconds = 2700L,
-                                    isFinished = true
+                        val barItems = remember(chartWorkouts, selectedMetric, multiplier, language, dateFormat, s.todayShortLabel, unitSuffix) {
+                            val xLabels = buildDistinctChartDateLabels(
+                                epochs = chartWorkouts.map { it.startTimeEpochMs },
+                                fallbacks = chartWorkouts.map { "" },
+                                pref = dateFormat,
+                                language = language,
+                                todayFallback = s.todayShortLabel
+                            )
+                            chartWorkouts.mapIndexed { idx, w ->
+                                val rawVal = when (selectedMetric) {
+                                    AnalyticsMetric.DURATION -> (w.durationSeconds / 60).coerceAtLeast(1).toDouble()
+                                    AnalyticsMetric.VOLUME -> w.totalVolumeKg * multiplier
+                                    AnalyticsMetric.REPS -> w.exercises.sumOf { ex ->
+                                        ex.sets.filter { it.isCompleted }.sumOf { it.reps }
+                                    }.toDouble()
+                                }
+                                val unitLabel = when (selectedMetric) {
+                                    AnalyticsMetric.DURATION -> s.minAbbrev
+                                    AnalyticsMetric.VOLUME -> unitSuffix
+                                    AnalyticsMetric.REPS -> s.repsAbbrev
+                                }
+                                val fullFormatted = formatIntegerChartValue(rawVal, language)
+                                KumaSessionBarItem(
+                                    valueDisplay = rawVal,
+                                    compactValueLabel = formatCompactChartValue(rawVal, language),
+                                    xLabel = xLabels[idx],
+                                    detailSummary = "${xLabels[idx]} · ${w.title} · $fullFormatted $unitLabel"
                                 )
                             }
+                        }
+                        val avgVal = barItems.map { it.valueDisplay }.average()
+
+                        KumaSessionBarChart(
+                            bars = barItems,
+                            avgDisplay = avgVal,
+                            selectedIndex = clampedIdx,
+                            onSelectBar = { selectedBarIdx = it },
+                            language = language
                         )
+
+                        barItems.getOrNull(clampedIdx)?.let { activeItem ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = activeItem.detailSummary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.textSecondary,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HairlineDivider()
                 }
             }
 
-            // Workouts Section (Monthly Expandable Workout History)
+            // Dashboard Hairline Row List (replaces 6-card grid)
+            item {
+                val bw = settings.profile.bodyweightKg
+                val ht = settings.profile.heightCm
+                val formattedBw = bw?.let {
+                    NumberFormatUtils.formatDecimal(
+                        UnitConverters.toDisplayWeight(it, settings.units.weightUnit),
+                        settings.appearance.language,
+                        1,
+                        trimTrailingZeros = true
+                    )
+                }
+                val measuresSubtitle = when {
+                    formattedBw != null && ht != null -> "$formattedBw $unitSuffix · ${ht.toInt()} ${s.sizeUnitCm}"
+                    formattedBw != null -> "$formattedBw $unitSuffix"
+                    ht != null -> "${ht.toInt()} ${s.sizeUnitCm}"
+                    else -> s.noMeasuresRecorded
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SectionLabel(text = s.dashboardSection)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HairlineDivider()
+
+                    DashboardHairlineItem(
+                        title = s.statisticsCardTitle,
+                        subtitle = s.statisticsCardSubtitle,
+                        onClick = onNavigateToProgress
+                    )
+                    DashboardHairlineItem(
+                        title = s.exercisesCardTitle,
+                        subtitle = s.exercisesCardSubtitle,
+                        onClick = onNavigateToLibrary
+                    )
+                    DashboardHairlineItem(
+                        title = s.measuresCardTitle,
+                        subtitle = measuresSubtitle,
+                        onClick = { showMeasuresDialog = true }
+                    )
+                    DashboardHairlineItem(
+                        title = s.calendarCardTitle,
+                        subtitle = s.trainingDaysSubtitle(settings.profile.trainingDaysPerWeek),
+                        onClick = { showScheduleModal = true }
+                    )
+                    DashboardHairlineItem(
+                        title = s.progressPhotosTitle,
+                        subtitle = s.progressPhotosDashboardSubtitle(photoCount),
+                        onClick = onOpenProgressPhotos
+                    )
+                    DashboardHairlineItem(
+                        title = s.shareStudioCardTitle,
+                        subtitle = s.shareStudioCardSubtitle,
+                        onClick = {
+                            workoutToShare = completedWorkouts.firstOrNull() ?: Workout(
+                                id = "preview_session",
+                                title = s.freestyleWorkoutName,
+                                startTimeEpochMs = com.bearbones.kumalift.core.util.currentEpochMillis(),
+                                durationSeconds = 2700L,
+                                isFinished = true
+                            )
+                        }
+                    )
+                }
+            }
+
+            // Workout History: monthly hairline rows with expand chevron
             item {
                 val monthlyGroups = remember(completedWorkouts) {
                     FitnessHistoryOrganizer.groupWorkoutsByMonth(completedWorkouts)
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
+                        SectionLabel(
                             text = s.allWorkoutsHeader,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.textPrimary
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable { showAllWorkoutHistoryDialog = true }
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.viewAllButton,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    color = colors.accentText
+                                )
                             )
-                        )
-
-                        Text(
-                            text = s.viewAllButton,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentText
-                            ),
-                            modifier = Modifier.clickable { showAllWorkoutHistoryDialog = true }
-                        )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
                     if (monthlyGroups.isEmpty()) {
-                        // Empty workouts card matching reference screenshot
-                        KumaCard(
-                            modifier = Modifier.fillMaxWidth()
+                        HairlineDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            Text(
+                                text = s.noWorkoutsCompletedYet,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = colors.textSecondary
+                                ),
+                                textAlign = TextAlign.Center
+                            )
+                            Button(
+                                onClick = onStartWorkout,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accentFill,
+                                    contentColor = colors.onAccentFill
+                                ),
+                                shape = com.bearbones.kumalift.core.designsystem.HeroButtonShape
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.FitnessCenter,
+                                    imageVector = Icons.Default.PlayArrow,
                                     contentDescription = null,
-                                    tint = colors.textSecondary.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = s.noWorkoutsCompletedYet,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = colors.textSecondary
-                                    )
+                                    text = s.startWorkoutButton,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Button(
-                                    onClick = onStartWorkout,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.accentFill,
-                                        contentColor = colors.onAccentFill
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = s.startWorkoutButton,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
                             }
                         }
+                        HairlineDivider()
                     } else {
                         Text(
                             text = s.historyMonthCollapsedHint,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = colors.textSecondary,
-                                fontSize = 11.sp
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = colors.textSecondary
                             ),
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
+                        HairlineDivider()
                         monthlyGroups.forEach { group ->
                             val isExpanded = expandedHistoryMonths[group.key] ?: false
                             MonthlyWorkoutGroupCard(
@@ -745,9 +618,9 @@ fun MeScreen(
                                 unitSuffix = unitSuffix,
                                 language = language
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
                     }
+                    Spacer(modifier = Modifier.navigationBarsPadding())
                 }
             }
         }
@@ -833,53 +706,46 @@ private fun MonthlyWorkoutGroupCard(
     val volText = "${NumberFormatUtils.formatIntegerWithSeparators(volVal.toLong(), language)} $unitSuffix"
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        KumaCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggleExpand),
-            backgroundColor = KumaColors.SurfaceContainerLow,
-            cornerRadius = 16.dp
+        HairlineRow(
+            minHeight = 64.dp,
+            showDivider = !isExpanded,
+            contentPadding = PaddingValues(vertical = 14.dp),
+            onClick = onToggleExpand
         ) {
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = monthHeader,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
+                Text(
+                    text = monthHeader,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Text(
-                        text = s.monthlyWorkoutCountSummary(group.workouts.size, totalMinutes, volText),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.textSecondary
-                        )
+                )
+                Text(
+                    text = s.monthlyWorkoutCountSummary(group.workouts.size, totalMinutes, volText),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = colors.textSecondary,
+                        fontFeatureSettings = "tnum"
                     )
-                }
-                Icon(
-                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (isExpanded) s.collapseMonthActionDesc else s.expandMonthActionDesc,
-                    tint = colors.accentText,
-                    modifier = Modifier.size(22.dp)
                 )
             }
+            Icon(
+                imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (isExpanded) s.collapseMonthActionDesc else s.expandMonthActionDesc,
+                tint = colors.accentText,
+                modifier = Modifier.size(22.dp)
+            )
         }
 
         AnimatedVisibility(visible = isExpanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(start = 12.dp)
             ) {
                 group.workouts.forEach { workout ->
                     val durationMin = (workout.durationSeconds / 60).coerceAtLeast(1)
@@ -1012,129 +878,47 @@ private fun FullMonthlyWorkoutHistoryDialog(
 }
 
 @Composable
-private fun StatCounter(
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalKumaColors.current
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = value,
-            maxLines = 1,
-            softWrap = false,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontWeight = FontWeight.ExtraBold,
-                color = colors.textPrimary,
-                fontSize = 20.sp
-            )
-        )
-        Text(
-            text = label,
-            maxLines = 1,
-            softWrap = false,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
-        )
-    }
-}
-
-@Composable
-private fun MetricPill(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalKumaColors.current
-    val bgColor = if (isSelected) colors.accentFill else KumaColors.SurfaceDim
-    val textColor = if (isSelected) colors.onAccentFill else colors.textSecondary
-
-    Box(
-        modifier = modifier
-            .clip(PillShape)
-            .background(bgColor)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            maxLines = 1,
-            softWrap = false,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                color = textColor
-            )
-        )
-    }
-}
-
-@Composable
-private fun DashboardCard(
-    modifier: Modifier = Modifier,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun DashboardHairlineItem(
     title: String,
     subtitle: String,
     onClick: () -> Unit
 ) {
     val colors = LocalKumaColors.current
-    KumaCard(
-        modifier = modifier.clickable(onClick = onClick)
+    HairlineRow(
+        minHeight = 64.dp,
+        contentPadding = PaddingValues(vertical = 14.dp),
+        onClick = onClick
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KumaColors.SurfaceContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = colors.accentText,
-                    modifier = Modifier.size(22.dp)
+            Text(
+                text = title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    color = colors.textPrimary
                 )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
+            )
+            Text(
+                text = subtitle,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textSecondary,
+                    fontFeatureSettings = "tnum"
                 )
-                Text(
-                    text = subtitle,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = colors.textSecondary,
-                        fontSize = 11.sp
-                    )
-                )
-            }
+            )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textSecondary,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -1149,74 +933,47 @@ private fun WorkoutSummaryCard(
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
-    KumaCard(modifier = Modifier.fillMaxWidth()) {
+    HairlineRow(
+        minHeight = 64.dp,
+        contentPadding = PaddingValues(vertical = 12.dp)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
+                .weight(1f)
+                .padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Text(
+                text = title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+            Text(
+                text = "$date · $duration · $volume · ${s.workoutSummaryMovements(exerciseCount)}",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textSecondary,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+        if (onShareClick != null) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(onClick = onShareClick),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-                Text(
-                    text = date,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = colors.textSecondary
-                    )
-                )
-                if (onShareClick != null) {
-                    IconButton(
-                        onClick = onShareClick,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = s.shareWorkoutCardAction,
-                            tint = colors.accentText,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = LocalStrings.current.workoutSummaryMovements(exerciseCount),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = colors.textSecondary
-                    )
-                )
-                Text(
-                    text = "· $duration",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = colors.textSecondary
-                    )
-                )
-                Text(
-                    text = "· $volume",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = colors.accentText,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = s.shareWorkoutCardAction,
+                    tint = colors.accentText,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -15,7 +16,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -46,7 +54,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -378,8 +388,8 @@ fun KumaBadge(
 @Composable
 fun KumaLogoMark(
     modifier: Modifier = Modifier,
-    accentColor: Color = Color(0xFFC6FF3D),
-    darkColor: Color = Color(0xFF111317)
+    accentColor: Color = LocalKumaColors.current.accentFill,
+    darkColor: Color = LocalKumaColors.current.canvas
 ) {
     Canvas(modifier = modifier) {
         val s = size.minDimension / 512f
@@ -621,5 +631,238 @@ fun KumaDeleteConfirmationDialog(
             }
         }
     )
+}
+
+@Composable
+fun SectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = LocalKumaColors.current.textSecondary,
+    maxLines: Int = 1
+) {
+    Text(
+        text = text.uppercase(),
+        modifier = modifier,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        style = KumaTheme.typography.sectionLabel.copy(color = color)
+    )
+}
+
+@Composable
+fun HairlineDivider(
+    modifier: Modifier = Modifier,
+    color: Color = LocalKumaColors.current.border
+) {
+    HorizontalDivider(
+        modifier = modifier.fillMaxWidth(),
+        thickness = 1.dp,
+        color = color
+    )
+}
+
+@Composable
+fun HairlineRow(
+    modifier: Modifier = Modifier,
+    minHeight: Dp = 56.dp,
+    showDivider: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(vertical = 14.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = LocalIndication.current,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .then(clickModifier)
+                .padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+        if (showDivider) {
+            HairlineDivider()
+        }
+    }
+}
+
+@Composable
+fun BigStat(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    unit: String? = null,
+    valueStyle: TextStyle = KumaTheme.typography.statNumber30,
+    valueColor: Color = LocalKumaColors.current.textPrimary,
+    labelColor: Color = LocalKumaColors.current.textSecondary,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = horizontalAlignment,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = value,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                style = valueStyle.copy(color = valueColor)
+            )
+            if (!unit.isNullOrBlank()) {
+                Text(
+                    text = unit,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                    style = KumaTheme.typography.statUnit.copy(color = labelColor)
+                )
+            }
+        }
+        Text(
+            text = label.uppercase(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = KumaTheme.typography.sectionLabel.copy(
+                color = labelColor,
+                letterSpacing = 0.08.em
+            )
+        )
+    }
+}
+
+@Composable
+fun KumaUnderlineTabRow(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = false
+) {
+    val colors = LocalKumaColors.current
+    if (labels.isEmpty()) return
+    val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (scrollable) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .isolateHorizontalScroll()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                labels.forEachIndexed { idx, label ->
+                    val isSelected = idx == safeIndex
+                    val textColor = animateColorAsState(
+                        targetValue = if (isSelected) colors.textPrimary else colors.textSecondary,
+                        animationSpec = tween(150)
+                    ).value
+                    val indicatorAlpha = animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = tween(150)
+                    ).value
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 48.dp)
+                            .heightIn(min = 48.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = LocalIndication.current
+                            ) { onSelect(idx) }
+                            .padding(horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(colors.accentFill.copy(alpha = indicatorAlpha))
+                        )
+                    }
+                }
+            }
+        } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val tabWidth = maxWidth / labels.size
+                val indicatorX = animateDpAsState(
+                    targetValue = tabWidth * safeIndex,
+                    animationSpec = KumaMotion.expressiveSpatialSpring()
+                ).value
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        labels.forEachIndexed { idx, label ->
+                            val isSelected = idx == safeIndex
+                            val textColor = animateColorAsState(
+                                targetValue = if (isSelected) colors.textPrimary else colors.textSecondary,
+                                animationSpec = tween(150)
+                            ).value
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = LocalIndication.current
+                                    ) { onSelect(idx) }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = textColor
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(2.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = indicatorX)
+                                .width(tabWidth)
+                                .height(2.dp)
+                                .background(colors.accentFill)
+                        )
+                    }
+                }
+            }
+        }
+        HairlineDivider()
+    }
 }
 

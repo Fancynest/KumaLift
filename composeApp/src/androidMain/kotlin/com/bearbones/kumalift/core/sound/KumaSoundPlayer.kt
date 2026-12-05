@@ -10,6 +10,9 @@ import android.media.SoundPool
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import com.bearbones.kumalift.R
 import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.core.timer.AndroidAppProvider
@@ -229,11 +232,11 @@ object KumaSoundPlayer {
     private var activeFocusRequest: AudioFocusRequest? = null
     private var pendingAbandonRunnable: Runnable? = null
 
-    private fun requestTransientDuckFocus(audioManager: AudioManager) {
+    private fun requestTransientDuckFocus(audioManager: AudioManager, useAlarmUsage: Boolean = false) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val playbackAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(if (useAlarmUsage) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
 
@@ -251,7 +254,7 @@ object KumaSoundPlayer {
                 @Suppress("DEPRECATION")
                 audioManager.requestAudioFocus(
                     null,
-                    AudioManager.STREAM_MUSIC,
+                    if (useAlarmUsage) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC,
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
                 )
             }
@@ -346,6 +349,14 @@ object KumaSoundPlayer {
         }
     }
 
+    private fun resolveAlarmUsage(audioManager: AudioManager?): Boolean {
+        if (audioManager == null) return true
+        val alarmVol = try { audioManager.getStreamVolume(AudioManager.STREAM_ALARM) } catch (_: Throwable) { 1 }
+        val mediaVol = try { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) } catch (_: Throwable) { 0 }
+        // Prefer ALARM stream, but fall back to MEDIA stream if phone alarm volume is muted while media is audible
+        return alarmVol > 0 || mediaVol <= 0
+    }
+
     private fun playAlarmMediaPlayer(
         appContext: Context,
         volumeMultiplier: Float,
@@ -354,15 +365,16 @@ object KumaSoundPlayer {
     ) {
         var mp: MediaPlayer? = null
         val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val useAlarmUsage = resolveAlarmUsage(audioManager)
         try {
-            audioManager?.let { requestTransientDuckFocus(it) }
+            audioManager?.let { requestTransientDuckFocus(it, useAlarmUsage = useAlarmUsage) }
 
             val player = MediaPlayer()
             mp = player
             configureSource(player)
             player.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setUsage(if (useAlarmUsage) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
@@ -419,27 +431,50 @@ object KumaSoundPlayer {
         context: Context,
         volumePercent: Int,
         source: RestTimerSoundSource,
-        customPath: String?
+        customPath: String?,
+        forceAlarmStream: Boolean = false
     ) {
         val volumeMultiplier = (volumePercent / 100f).coerceIn(0f, 1f)
         if (volumeMultiplier <= 0f) {
             KumaLogger.d(TAG, "Muted (volume 0%) for rest timer sound")
             return
         }
+        val appContext = context.applicationContext ?: context
         when (source) {
             RestTimerSoundSource.CUSTOM -> {
                 if (!customPath.isNullOrBlank()) {
-                    playCustomSound(context, customPath, volumeMultiplier)
+                    playCustomSound(appContext, customPath, volumeMultiplier)
                 } else {
-                    play(context, SoundEvent.REST_END, volumePercent)
+                    playBuiltinRestEnd(appContext, volumePercent, volumeMultiplier, forceAlarmStream)
                 }
             }
             RestTimerSoundSource.SYSTEM_DEFAULT -> {
-                playSystemDefaultSound(context, volumeMultiplier)
+                playSystemDefaultSound(appContext, volumeMultiplier)
             }
             RestTimerSoundSource.BUILTIN -> {
-                play(context, SoundEvent.REST_END, volumePercent)
+                playBuiltinRestEnd(appContext, volumePercent, volumeMultiplier, forceAlarmStream)
             }
+        }
+    }
+
+    private fun playBuiltinRestEnd(
+        appContext: Context,
+        volumePercent: Int,
+        volumeMultiplier: Float,
+        forceAlarmStream: Boolean
+    ) {
+        if (!forceAlarmStream) {
+            play(appContext, SoundEvent.REST_END, volumePercent)
+            return
+        }
+        // In background / lockscreen, bypass SoundPool (USAGE_MEDIA) and play via USAGE_ALARM
+        // so timer completion remains audible even when Media/Notification volumes differ or screen is off.
+        stopCustomSound()
+        stopFallbackPlayer()
+        playAlarmMediaPlayer(appContext, volumeMultiplier, "builtin rest_end alarm") { mp ->
+            val afd = appContext.resources.openRawResourceFd(R.raw.kumalift_rest_end)
+                ?: throw IllegalStateException("Missing raw resource kumalift_rest_end")
+            afd.use { d -> mp.setDataSource(d.fileDescriptor, d.startOffset, d.length) }
         }
     }
 
@@ -469,6 +504,7 @@ object KumaSoundPlayer {
     }
 
     fun stopAllSounds(context: Context? = null) {
+        stopRestTimerRingingLoop(context)
         stopCustomSound()
         stopFallbackPlayer()
         synchronized(soundPoolLock) {
@@ -485,5 +521,81 @@ object KumaSoundPlayer {
         val ctx = context ?: AndroidAppProvider.appContext
         val audioManager = ctx?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioManager?.let { abandonFocus(it) }
+    }
+
+    @Volatile
+    private var ringingLoopActive = false
+    private var ringingLoopRunnable: Runnable? = null
+
+    fun startRestTimerRingingLoop(
+        context: Context,
+        volumePercent: Int,
+        source: RestTimerSoundSource,
+        customPath: String?,
+        playSound: Boolean,
+        vibrate: Boolean
+    ) {
+        val appContext = context.applicationContext ?: context
+        stopRestTimerRingingLoop(appContext)
+        ringingLoopActive = true
+        val startedAtMs = System.currentTimeMillis()
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!ringingLoopActive) return
+                // Safety cap after 5 minutes so an unattended timer cannot drain battery endlessly
+                if (System.currentTimeMillis() - startedAtMs >= 300_000L) {
+                    stopRestTimerRingingLoop(appContext)
+                    return
+                }
+                if (playSound && volumePercent > 0) {
+                    playRestTimerSound(appContext, volumePercent, source, customPath, forceAlarmStream = true)
+                }
+                if (vibrate) {
+                    triggerAlarmPulseVibration(appContext)
+                }
+                if (ringingLoopActive) {
+                    handler.postDelayed(this, 2_400L)
+                }
+            }
+        }
+        ringingLoopRunnable = runnable
+        handler.post(runnable)
+    }
+
+    fun stopRestTimerRingingLoop(context: Context? = null) {
+        ringingLoopActive = false
+        ringingLoopRunnable?.let { handler.removeCallbacks(it) }
+        ringingLoopRunnable = null
+        val ctx = context ?: AndroidAppProvider.appContext ?: return
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.cancel()
+        } catch (_: Throwable) {}
+    }
+
+    private fun triggerAlarmPulseVibration(context: Context) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator?.hasVibrator() == true) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(
+                        VibrationEffect.createWaveform(longArrayOf(0, 350, 200, 350), -1)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(longArrayOf(0, 350, 200, 350), -1)
+                }
+            }
+        } catch (_: Throwable) {}
     }
 }

@@ -1,17 +1,14 @@
 package com.bearbones.kumalift.features.analytics
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,10 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,18 +32,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
+import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.domain.model.DefaultVolumeLandmarks
@@ -85,156 +83,141 @@ fun AnatomyBodyHighlighter(
     var selectedMuscle by remember { mutableStateOf(MuscleGroup.CHEST) }
 
     fun statusColor(status: MuscleVolumeStatus): Color = when (status) {
-        MuscleVolumeStatus.RECOVERING -> colors.surfaceVariant.copy(alpha = 0.55f)
-        MuscleVolumeStatus.MAINTENANCE -> colors.info
-        MuscleVolumeStatus.OPTIMAL -> colors.recoveryFresh
-        MuscleVolumeStatus.OVERREACHING -> colors.warning
-        MuscleVolumeStatus.OVERTRAINED -> colors.error
+        MuscleVolumeStatus.RECOVERING -> colors.surfaceBright
+        MuscleVolumeStatus.MAINTENANCE -> colors.textSecondary
+        MuscleVolumeStatus.OPTIMAL -> colors.accentFill
+        MuscleVolumeStatus.OVERREACHING -> colors.recoveryMid
+        MuscleVolumeStatus.OVERTRAINED -> colors.accentFill
     }
 
     val totalWeeklySets = statsMap.values.sumOf { it.weeklySets }
     val optimalCount = statsMap.values.count { it.status == MuscleVolumeStatus.OPTIMAL }
-    val maintenanceCount = statsMap.values.count { it.status == MuscleVolumeStatus.MAINTENANCE }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Weekly Hypertrophy KPI Summary Bar
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceVariant.copy(alpha = 0.45f))
-                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        // 1. Summary Line ("57 weekly sets · 4 optimal")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                    contentDescription = null,
-                    tint = colors.accentText,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "$totalWeeklySets ${s.weeklySetsCountLabel}",
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                )
-            }
+            SectionLabel(
+                text = s.muscleVolumeIntelligenceTitle,
+                maxLines = 2,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
+            SectionLabel(
+                text = s.optimalCountSummary(totalWeeklySets, optimalCount),
+                color = if (optimalCount > 0) colors.accentText else colors.textSecondary,
+                maxLines = 2
+            )
+        }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (optimalCount > 0) {
+        // 2. Volume Landmarks per muscle as hairline rows (name, 8dp bar, "12 / 12–20", empty track when 0)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HairlineDivider()
+            muscleList.forEach { muscle ->
+                val mStat = statsMap[muscle] ?: MuscleVolumeStats(
+                    muscleGroup = muscle,
+                    weeklySets = 0,
+                    directSets = 0,
+                    indirectSets = 0,
+                    totalVolumeKg = 0.0,
+                    landmark = DefaultVolumeLandmarks.forMuscle(muscle),
+                    status = MuscleVolumeStatus.RECOVERING
+                )
+                val mColor = statusColor(mStat.status)
+                val isSelected = muscle == selectedMuscle
+                val maxVolume = maxOf(mStat.landmark.mrv, 20)
+                val fillFraction = if (mStat.weeklySets <= 0) 0f else (mStat.weeklySets.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+
+                HairlineRow(
+                    minHeight = 52.dp,
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    onClick = {
+                        selectedMuscle = muscle
+                        onMuscleSelected?.invoke(muscle)
+                        if (muscle == MuscleGroup.CHEST || muscle == MuscleGroup.CORE) {
+                            currentView = BodyView.FRONT
+                        } else if (muscle == MuscleGroup.BACK) {
+                            currentView = BodyView.BACK
+                        }
+                    }
+                ) {
+                    Text(
+                        text = muscle.label(s),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) colors.accentText else colors.textPrimary
+                        ),
+                        modifier = Modifier.width(92.dp)
+                    )
+
                     Box(
                         modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 10.dp)
+                            .height(8.dp)
                             .clip(PillShape)
-                            .background(colors.recoveryFresh.copy(alpha = 0.15f))
-                            .border(1.dp, colors.recoveryFresh.copy(alpha = 0.5f), PillShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .background(colors.border)
                     ) {
-                        Text(
-                            text = "$optimalCount ${s.volumeStatusOptimal}",
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.recoveryFresh,
-                                fontSize = 10.sp
+                        if (fillFraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fillFraction)
+                                    .height(8.dp)
+                                    .clip(PillShape)
+                                    .background(mColor)
                             )
-                        )
+                        }
                     }
-                }
-                if (maintenanceCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .background(colors.info.copy(alpha = 0.15f))
-                            .border(1.dp, colors.info.copy(alpha = 0.5f), PillShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "$maintenanceCount ${s.volumeStatusMaintenance}",
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.info,
-                                fontSize = 10.sp
-                            )
+
+                    Text(
+                        text = "${mStat.weeklySets} / ${mStat.landmark.mavMin}–${mStat.landmark.mavMax}",
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                            color = if (isSelected) colors.textPrimary else colors.textSecondary
                         )
-                    }
+                    )
                 }
             }
         }
 
-        // 2. Interactive SVG Anatomy Body Highlighter (from HichamELBSI/react-native-body-highlighter)
+        // 3. Preserved Interactive SVG Anatomy Body Highlighter recolored to dark editorial tokens
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(colors.anatomyBase)
-                .border(1.dp, colors.border, RoundedCornerShape(16.dp))
                 .padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // View Switcher: Front View / Back View
-            Row(
-                modifier = Modifier
-                    .clip(PillShape)
-                    .background(if (colors.isDark) colors.surfaceVariant else colors.surfaceBright)
-                    .border(1.dp, colors.border, PillShape)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf(
-                    BodyView.FRONT to s.bodyViewFront,
-                    BodyView.BACK to s.bodyViewBack
-                ).forEach { (view, label) ->
-                    val isViewSelected = currentView == view
-                    Box(
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .background(
-                                if (isViewSelected) {
-                                    if (colors.isDark) colors.surfaceBright else colors.surface
-                                } else {
-                                    Color.Transparent
-                                }
-                            )
-                            .clickable {
-                                currentView = view
-                                if (view == BodyView.BACK && selectedMuscle == MuscleGroup.CHEST) {
-                                    selectedMuscle = MuscleGroup.BACK
-                                    onMuscleSelected?.invoke(MuscleGroup.BACK)
-                                } else if (view == BodyView.FRONT && selectedMuscle == MuscleGroup.BACK) {
-                                    selectedMuscle = MuscleGroup.CHEST
-                                    onMuscleSelected?.invoke(MuscleGroup.CHEST)
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isViewSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isViewSelected) colors.textPrimary else colors.textSecondary
-                            )
-                        )
+            KumaUnderlineTabRow(
+                labels = listOf(s.bodyViewFront, s.bodyViewBack),
+                selectedIndex = if (currentView == BodyView.FRONT) 0 else 1,
+                onSelect = { idx ->
+                    val view = if (idx == 0) BodyView.FRONT else BodyView.BACK
+                    currentView = view
+                    if (view == BodyView.BACK && selectedMuscle == MuscleGroup.CHEST) {
+                        selectedMuscle = MuscleGroup.BACK
+                        onMuscleSelected?.invoke(MuscleGroup.BACK)
+                    } else if (view == BodyView.FRONT && selectedMuscle == MuscleGroup.BACK) {
+                        selectedMuscle = MuscleGroup.CHEST
+                        onMuscleSelected?.invoke(MuscleGroup.CHEST)
                     }
                 }
-            }
+            )
 
-            // Anatomical SVG Canvas
             AnatomySvgBodyCanvas(
                 currentView = currentView,
                 selectedMuscle = selectedMuscle,
@@ -243,58 +226,24 @@ fun AnatomyBodyHighlighter(
             )
         }
 
-        // 3. Muscle Group Selector Chips
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            muscleList.forEach { muscle ->
-                val isSelected = muscle == selectedMuscle
-                val stat = statsMap[muscle]
-                val status = stat?.status ?: MuscleVolumeStatus.RECOVERING
-                val chipColor = statusColor(status)
-
-                Row(
-                    modifier = Modifier
-                        .clip(PillShape)
-                        .background(if (isSelected) colors.surfaceBright else colors.surfaceVariant.copy(alpha = 0.6f))
-                        .border(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) colors.accentFill else colors.border,
-                            shape = PillShape
-                        )
-                        .clickable {
-                            selectedMuscle = muscle
-                            onMuscleSelected?.invoke(muscle)
-                            if (muscle == MuscleGroup.CHEST || muscle == MuscleGroup.CORE) {
-                                currentView = BodyView.FRONT
-                            } else if (muscle == MuscleGroup.BACK) {
-                                currentView = BodyView.BACK
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(chipColor)
-                    )
-                    Text(
-                        text = muscle.label(s),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) colors.textPrimary else colors.textSecondary
-                        )
-                    )
+        // 4. Muscle Selector Underlined Tabs + Inspection Detail
+        val selectedMuscleIdx = muscleList.indexOf(selectedMuscle).coerceAtLeast(0)
+        KumaUnderlineTabRow(
+            labels = muscleList.map { it.label(s) },
+            selectedIndex = selectedMuscleIdx,
+            onSelect = { idx ->
+                val muscle = muscleList[idx]
+                selectedMuscle = muscle
+                onMuscleSelected?.invoke(muscle)
+                if (muscle == MuscleGroup.CHEST || muscle == MuscleGroup.CORE) {
+                    currentView = BodyView.FRONT
+                } else if (muscle == MuscleGroup.BACK) {
+                    currentView = BodyView.BACK
                 }
-            }
-        }
+            },
+            scrollable = true
+        )
 
-        // 3. Featured Inspection Card for Selected Muscle
         val activeStat = statsMap[selectedMuscle] ?: MuscleVolumeStats(
             muscleGroup = selectedMuscle,
             weeklySets = 0,
@@ -309,101 +258,6 @@ fun AnatomyBodyHighlighter(
             stat = activeStat,
             statusColor = statusColor(activeStat.status)
         )
-
-        // 4. Full Body Muscle Volume Matrix
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surfaceVariant)
-                .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = s.targetVolumeLandmarkLabel,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary
-                )
-            )
-
-            muscleList.forEach { muscle ->
-                val mStat = statsMap[muscle] ?: MuscleVolumeStats(
-                    muscleGroup = muscle,
-                    weeklySets = 0,
-                    directSets = 0,
-                    indirectSets = 0,
-                    totalVolumeKg = 0.0,
-                    landmark = DefaultVolumeLandmarks.forMuscle(muscle),
-                    status = MuscleVolumeStatus.RECOVERING
-                )
-                val mColor = statusColor(mStat.status)
-                val isSelected = muscle == selectedMuscle
-                val maxVolume = maxOf(mStat.landmark.mrv, 20)
-                val fillFraction = (mStat.weeklySets.toFloat() / maxVolume.toFloat()).coerceIn(0.04f, 1f)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSelected) colors.surfaceBright else Color.Transparent)
-                        .clickable {
-                            selectedMuscle = muscle
-                            onMuscleSelected?.invoke(muscle)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(mColor)
-                    )
-
-                    Text(
-                        text = muscle.label(s),
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = colors.textPrimary
-                        ),
-                        modifier = Modifier.width(88.dp)
-                    )
-
-                    // Compact Volume Progress Bar
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(6.dp)
-                            .clip(PillShape)
-                            .background(colors.surfaceBright)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(fillFraction)
-                                .height(6.dp)
-                                .clip(PillShape)
-                                .background(mColor)
-                        )
-                    }
-
-                    Text(
-                        text = "${mStat.weeklySets} / ${mStat.landmark.mavMin}-${mStat.landmark.mavMax}",
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textSecondary,
-                            fontSize = 11.sp
-                        )
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -427,97 +281,74 @@ private fun MuscleVolumeDetailCard(
     val setsNeededForOptimal = maxOf(0, stat.landmark.mev - stat.weeklySets)
     val recommendationText = s.volumeRecommendationHint(stat.status.name, setsNeededForOptimal)
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.surfaceVariant)
-            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-            .padding(16.dp)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Header Row: Muscle Title + Status Badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stat.muscleGroup.label(s),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stat.muscleGroup.label(s),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
                     )
-                    Text(
-                        text = "${stat.weeklySets} ${s.weeklySetsCountLabel} (${stat.directSets} ${s.directVsIndirectSetsLabel})",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.textSecondary
-                        )
+                )
+                Text(
+                    text = "${stat.weeklySets} ${s.weeklySetsCountLabel} (${stat.directSets} ${s.directVsIndirectSetsLabel})",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = colors.textSecondary,
+                        fontFeatureSettings = "tnum"
                     )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(PillShape)
-                        .background(statusColor.copy(alpha = 0.15f))
-                        .border(1.dp, statusColor, PillShape)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = statusText,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = statusColor
-                        )
-                    )
-                }
+                )
             }
 
-            // Landmark Progress Indicator (Israetel Hypertrophy Gauge: MEV -> MAV -> MRV)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = s.targetVolumeLandmarkLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textSecondary
-                        )
-                    )
-                    Text(
-                        text = s.landmarkValuesFormat(
-                            stat.landmark.mev,
-                            stat.landmark.mavMin,
-                            stat.landmark.mavMax,
-                            stat.landmark.mrv
-                        ),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.textSecondary,
-                            fontSize = 10.sp
-                        )
-                    )
-                }
+            SectionLabel(
+                text = statusText,
+                color = if (stat.status == MuscleVolumeStatus.OPTIMAL) colors.accentText else colors.textSecondary
+            )
+        }
 
-                // Volume Bar
-                val maxScale = maxOf(stat.landmark.mrv + 4, stat.weeklySets + 2)
-                val fillFraction = (stat.weeklySets.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                SectionLabel(text = s.targetVolumeLandmarkLabel)
+                Text(
+                    text = s.landmarkValuesFormat(
+                        stat.landmark.mev,
+                        stat.landmark.mavMin,
+                        stat.landmark.mavMax,
+                        stat.landmark.mrv
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = colors.textSecondary,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+            }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(PillShape)
-                        .background(colors.surfaceBright)
-                ) {
+            val maxScale = maxOf(stat.landmark.mrv + 4, stat.weeklySets + 2)
+            val fillFraction = if (stat.weeklySets <= 0) 0f else (stat.weeklySets.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(PillShape)
+                    .background(colors.border)
+            ) {
+                if (fillFraction > 0f) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fillFraction)
@@ -527,68 +358,36 @@ private fun MuscleVolumeDetailCard(
                     )
                 }
             }
+        }
 
-            // Recommendation Callout
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.surface.copy(alpha = 0.7f))
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    tint = colors.accentText,
-                    modifier = Modifier.size(16.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = null,
+                tint = colors.accentText,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = recommendationText,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textSecondary
                 )
-                Text(
-                    text = recommendationText,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = colors.textPrimary,
-                        fontSize = 11.sp
-                    )
-                )
-            }
+            )
+        }
 
-            // Top Exercises Contributing
-            if (stat.topExercises.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = s.topExercisesContributingLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textSecondary
-                        )
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        stat.topExercises.take(3).forEach { (exName, count) ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(colors.surfaceBright)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "$exName ($count)",
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        color = colors.textPrimary
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        if (stat.topExercises.isNotEmpty()) {
+            SectionLabel(text = s.topExercisesContributingLabel)
+            Text(
+                text = stat.topExercises.take(3).joinToString(" · ") { (exName, count) -> "$exName ($count)" },
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textPreview,
+                    fontFeatureSettings = "tnum"
+                )
+            )
         }
     }
 }

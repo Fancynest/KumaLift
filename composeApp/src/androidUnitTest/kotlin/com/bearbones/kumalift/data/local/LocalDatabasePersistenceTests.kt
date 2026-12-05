@@ -19,6 +19,8 @@ import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.PersonalRecord
 import com.bearbones.kumalift.domain.model.ProfileSettings
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
+import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
+import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.ScheduleStatus
 import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.SharedExerciseSpec
@@ -29,6 +31,7 @@ import com.bearbones.kumalift.domain.model.WorkoutScheduleEvent
 import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.UnitSettings
 import com.bearbones.kumalift.domain.model.UserSettings
+import com.bearbones.kumalift.domain.model.WarmupSetCalculator
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.Workout
 import com.bearbones.kumalift.domain.model.WorkoutExercise
@@ -425,5 +428,97 @@ class LocalDatabasePersistenceTests {
             "Pause 2 seconds at top contraction",
             reloadedExerciseRepo.getExerciseById(created.id)?.pinnedNote
         )
+    }
+
+    @Test
+    fun testRoutineSetTypesWarmupRestAndSupersetPersistAndLaunchInLogger() {
+        val bench = Exercise(
+            id = "ex_bench_rt_cfg",
+            name = "Barbell Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val fly = Exercise(
+            id = "ex_fly_rt_cfg",
+            name = "Dumbbell Fly",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.ISOLATION
+        )
+        val exerciseRepo = ExerciseRepository(initialExercises = listOf(bench, fly), databaseRepo = repository)
+        val warmupSet = WarmupSetCalculator.generateWarmupSetsForExercise(bench, workingWeightKg = 80.0).first()
+
+        val routine = RoutineBlueprint(
+            id = "rt_full_cfg_roundtrip",
+            title = "Chest Custom Config",
+            splitCategory = "Push",
+            muscleFocus = "CHEST",
+            estimatedDurationMinutes = 55,
+            exerciseTemplates = listOf(bench, fly),
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = bench,
+                    targetSets = 4,
+                    targetReps = 8,
+                    targetWeightKg = 80.0,
+                    restTimerSeconds = 120,
+                    supersetGroupId = "A",
+                    setConfigs = listOf(
+                        RoutineSetConfig(setNumber = 1, targetReps = warmupSet.reps, targetWeightKg = warmupSet.weightKg, setType = SetType.WARMUP),
+                        RoutineSetConfig(setNumber = 2, targetReps = 8, targetWeightKg = 80.0, targetRpe = 8.0, restTimerSeconds = 120, setType = SetType.NORMAL),
+                        RoutineSetConfig(setNumber = 3, targetReps = 10, targetWeightKg = 60.0, restTimerSeconds = 60, setType = SetType.DROP),
+                        RoutineSetConfig(setNumber = 4, targetReps = 8, targetWeightKg = 60.0, restTimerSeconds = 150, setType = SetType.FAILURE)
+                    )
+                ),
+                RoutineExerciseConfig(
+                    exercise = fly,
+                    targetSets = 3,
+                    targetReps = 12,
+                    targetWeightKg = 14.0,
+                    restTimerSeconds = 75,
+                    supersetGroupId = "A"
+                )
+            )
+        )
+
+        val routineRepo = RoutineRepository(databaseRepo = repository)
+        routineRepo.addRoutine(routine)
+
+        // Reload from SQLite and verify every setting persists accurately
+        val reloadedRoutines = repository.getAllCustomRoutines { exerciseRepo.getExerciseById(it) }
+        val reloadedRoutineRepo = RoutineRepository(initialRoutines = reloadedRoutines, databaseRepo = repository)
+        val loaded = reloadedRoutineRepo.getRoutineById(routine.id)
+        assertNotNull(loaded)
+        assertEquals(2, loaded.effectiveConfigs.size)
+        val loadedBench = loaded.effectiveConfigs[0]
+        assertEquals("A", loadedBench.supersetGroupId)
+        assertEquals(120, loadedBench.restTimerSeconds)
+        assertEquals(
+            listOf(SetType.WARMUP, SetType.NORMAL, SetType.DROP, SetType.FAILURE),
+            loadedBench.setConfigs.map { it.setType }
+        )
+        assertEquals(listOf(null, 120, 60, 150), loadedBench.setConfigs.map { it.restTimerSeconds })
+
+        // Launch in WorkoutRepository and verify Workout Logger receives exact config
+        val workoutRepo = WorkoutRepository(
+            prRepository = PersonalRecordRepository(databaseRepo = repository),
+            databaseRepo = repository
+        )
+        workoutRepo.startWorkoutFromRoutine(loaded)
+        val active = workoutRepo.activeWorkout.value
+        assertNotNull(active)
+        assertEquals(2, active.exercises.size)
+        val activeBench = active.exercises[0]
+        assertEquals("A", activeBench.supersetGroupId)
+        assertEquals(120, activeBench.restTimerSeconds)
+        assertEquals(
+            listOf(SetType.WARMUP, SetType.NORMAL, SetType.DROP, SetType.FAILURE),
+            activeBench.sets.map { it.setType }
+        )
+        assertEquals(listOf(null, 120, 60, 150), activeBench.sets.map { it.restTimerSeconds })
+        assertEquals(80.0, activeBench.sets[1].weightKg)
+        assertEquals(8.0, activeBench.sets[1].rpe)
+        assertEquals("A", active.exercises[1].supersetGroupId)
     }
 }

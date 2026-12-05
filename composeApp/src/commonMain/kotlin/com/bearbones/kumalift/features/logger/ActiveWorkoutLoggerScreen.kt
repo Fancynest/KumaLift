@@ -2,8 +2,10 @@ package com.bearbones.kumalift.features.logger
 
 import kotlinx.datetime.Clock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -108,6 +110,8 @@ import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.sound.SoundEvent
 import com.bearbones.kumalift.core.sound.SoundManager
+import com.bearbones.kumalift.core.notification.rememberNotificationPermissionLauncher
+import com.bearbones.kumalift.core.notification.rememberWorkoutReminderManager
 import com.bearbones.kumalift.core.timer.RestTimerCoordinator
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.KumaSetCheckbox
@@ -152,6 +156,8 @@ fun ActiveWorkoutLoggerScreen(
     val s = LocalStrings.current
     val restTimer = remember { RestTimerCoordinator.getOrCreateTimer() }
     val timerState by restTimer.state.collectAsState()
+    val reminderManager = rememberWorkoutReminderManager()
+    val requestNotificationPermission = rememberNotificationPermissionLauncher {}
 
     var inspectedExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
     val inspectedExercise = inspectedExerciseId?.let { id ->
@@ -186,6 +192,18 @@ fun ActiveWorkoutLoggerScreen(
 
     LaunchedEffect(settings) {
         RestTimerCoordinator.userSettingsProvider = { settings }
+    }
+
+    var askedNotifPermThisSession by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(workout?.id, timerState.isVisible) {
+        if (!askedNotifPermThisSession &&
+            workout != null &&
+            (settings.notifications.restTimerAlert || settings.notifications.ongoingWorkout) &&
+            !reminderManager.hasNotificationPermission()
+        ) {
+            askedNotifPermThisSession = true
+            requestNotificationPermission()
+        }
     }
 
     // T4: Wire keepScreenOn setting to real behavior
@@ -844,7 +862,15 @@ fun ActiveWorkoutLoggerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                AnimatedVisibility(visible = timerState.isVisible) {
+                AnimatedVisibility(
+                    visible = timerState.isVisible,
+                    enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(durationMillis = 240, easing = FastOutSlowInEasing)) { it / 2 } +
+                        expandVertically(tween(durationMillis = 240, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(tween(durationMillis = 220, easing = FastOutSlowInEasing)) { it / 2 } +
+                        shrinkVertically(tween(durationMillis = 220, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Bottom)
+                ) {
                     FloatingRestTimerCard(
                         timerState = timerState,
                         addStepSec = settings.logging.restTimerAddStepSec,
@@ -1095,7 +1121,6 @@ fun ExerciseLoggingCard(
 ) {
     val exercise = workoutExercise.exercise
     val s = LocalStrings.current
-    var showMenu by remember { mutableStateOf(false) }
     var showPlateCalcModal by remember { mutableStateOf(false) }
     var showRestTimerModal by remember { mutableStateOf(false) }
     var showAlternativesModal by remember { mutableStateOf(false) }
@@ -1256,114 +1281,15 @@ fun ExerciseLoggingCard(
                     )
                 }
 
-                Box {
-                    IconButton(
-                        onClick = { showMenu = true },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = null,
-                            tint = KumaColors.TextMuted,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(s.addWarmupSetsAction, style = MaterialTheme.typography.bodyMedium) },
-                            onClick = {
-                                showMenu = false
-                                onAddWarmupSets()
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.FitnessCenter,
-                                    contentDescription = null,
-                                    tint = LocalKumaColors.current.accentText
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(s.replaceExerciseAction, style = MaterialTheme.typography.bodyMedium) },
-                            onClick = {
-                                showMenu = false
-                                showAlternativesModal = true
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = LocalKumaColors.current.accentText
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(s.plateCalculatorTitle, style = MaterialTheme.typography.bodyMedium) },
-                            onClick = {
-                                showMenu = false
-                                showPlateCalcModal = true
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.FitnessCenter,
-                                    contentDescription = null,
-                                    tint = LocalKumaColors.current.info
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(s.customRestTimerTitle, style = MaterialTheme.typography.bodyMedium) },
-                            onClick = {
-                                showMenu = false
-                                showRestTimerModal = true
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Timer,
-                                    contentDescription = null,
-                                    tint = LocalKumaColors.current.warning,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (workoutExercise.supersetGroupId != null) s.supersetUngroupAction else s.supersetGroupAction,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            },
-                            onClick = {
-                                showMenu = false
-                                onToggleSuperset()
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.SwapVert,
-                                    contentDescription = null,
-                                    tint = LocalKumaColors.current.supersetBadge
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(s.removeExerciseAction, style = MaterialTheme.typography.bodyMedium.copy(color = KumaColors.ErrorRed)) },
-                            onClick = {
-                                showMenu = false
-                                showRemoveExerciseConfirm = true
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = KumaColors.ErrorRed
-                                )
-                            }
-                        )
-                    }
-                }
+                ExerciseOptionsMenuButton(
+                    isSupersetGrouped = workoutExercise.supersetGroupId != null,
+                    onAddWarmupSets = onAddWarmupSets,
+                    onReplaceExercise = { showAlternativesModal = true },
+                    onOpenPlateCalculator = { showPlateCalcModal = true },
+                    onOpenCustomRestTimer = { showRestTimerModal = true },
+                    onToggleSuperset = onToggleSuperset,
+                    onRemoveExercise = { showRemoveExerciseConfirm = true }
+                )
             }
 
             // Progression Overload Advisor Banner
@@ -1754,7 +1680,6 @@ fun SetRowItem(
 
     var showWeightDialog by remember { mutableStateOf(false) }
     var showRepsDialog by remember { mutableStateOf(false) }
-    var showTypeMenu by remember { mutableStateOf(false) }
     var showPrevDialog by remember { mutableStateOf(false) }
     var showRpeDialog by remember { mutableStateOf(false) }
     var showRestTimerDialog by remember { mutableStateOf(false) }
@@ -1827,96 +1752,15 @@ fun SetRowItem(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val label = when (set.setType) {
-            SetType.WARMUP -> s.setTypeWarmupBadge
-            SetType.DROP -> s.setTypeDropBadge
-            SetType.FAILURE -> s.setTypeFailureBadge
-            SetType.NORMAL -> s.setTypeNormalBadge(set.setNumber)
-        }
-        val typeColor = when (set.setType) {
-            SetType.WARMUP -> LocalKumaColors.current.setTypeWarmup
-            SetType.DROP -> LocalKumaColors.current.setTypeDrop
-            SetType.FAILURE -> LocalKumaColors.current.setTypeFailure
-            SetType.NORMAL -> if (set.isCompleted) {
-                if (LocalKumaColors.current.isDark) LocalKumaColors.current.accentText else LocalKumaColors.current.accentTextOnTint
-            } else LocalKumaColors.current.textPrimary
-        }
-
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .clickable { showTypeMenu = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = typeColor
-                    )
-                )
-                if (set.restTimerSeconds != null) {
-                    Text(
-                        text = s.timerBadgeSeconds(set.restTimerSeconds),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = LocalKumaColors.current.warning
-                        )
-                    )
-                }
-            }
-
-            DropdownMenu(
-                expanded = showTypeMenu,
-                onDismissRequest = { showTypeMenu = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text(s.setTypeNormalMenuLabel(set.setNumber), style = MaterialTheme.typography.bodyMedium) },
-                    onClick = {
-                        onSetTypeChange(SetType.NORMAL)
-                        showTypeMenu = false
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text(s.setTypeWarmupMenuLabel, style = MaterialTheme.typography.bodyMedium.copy(color = LocalKumaColors.current.setTypeWarmup)) },
-                    onClick = {
-                        onSetTypeChange(SetType.WARMUP)
-                        showTypeMenu = false
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text(s.setTypeDropMenuLabel, style = MaterialTheme.typography.bodyMedium.copy(color = LocalKumaColors.current.setTypeDrop)) },
-                    onClick = {
-                        onSetTypeChange(SetType.DROP)
-                        showTypeMenu = false
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text(s.setTypeFailureMenuLabel, style = MaterialTheme.typography.bodyMedium.copy(color = LocalKumaColors.current.setTypeFailure)) },
-                    onClick = {
-                        onSetTypeChange(SetType.FAILURE)
-                        showTypeMenu = false
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text(s.setRestTimerMenuLabel(set.setNumber), style = MaterialTheme.typography.bodyMedium) },
-                    onClick = {
-                        showTypeMenu = false
-                        showRestTimerDialog = true
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = LocalKumaColors.current.warning,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                )
-            }
-        }
+        SetTypeBadgeSelector(
+            setNumber = set.setNumber,
+            setType = set.setType,
+            restTimerSeconds = set.restTimerSeconds,
+            isCompleted = set.isCompleted,
+            onSetTypeChange = onSetTypeChange,
+            onOpenRestTimer = { showRestTimerDialog = true },
+            modifier = Modifier.width(36.dp)
+        )
 
         // Previous & Set Heart Rate (respects showPreviousColumn)
         if (settings.logging.showPreviousColumn) {
@@ -2114,13 +1958,19 @@ fun FloatingRestTimerCard(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
     var showCustomDialog by remember { mutableStateOf(false) }
-    val isCompleted = timerState.status == com.bearbones.kumalift.core.timer.TimerStatus.COMPLETED
-    val isOvertime = isCompleted && timerState.remainingSeconds < 0
+    // Freeze last visible state during exit transition so COMPLETED UI doesn't flash back to PAUSED controls
+    var stableState by remember { mutableStateOf(timerState) }
+    if (timerState.isVisible) {
+        stableState = timerState
+    }
+    val displayState = if (timerState.isVisible) timerState else stableState
+    val isCompleted = displayState.status == com.bearbones.kumalift.core.timer.TimerStatus.COMPLETED
+    val isOvertime = isCompleted && displayState.remainingSeconds < 0
     val overtimeOrAccentText = if (isOvertime) colors.error else colors.accentText
 
     if (showCustomDialog && onCustomTimer != null) {
         CustomRestTimerDialog(
-            initialSeconds = if (timerState.remainingSeconds > 0) timerState.remainingSeconds else timerState.totalSeconds,
+            initialSeconds = if (displayState.remainingSeconds > 0) displayState.remainingSeconds else displayState.totalSeconds,
             onDismiss = { showCustomDialog = false },
             onConfirm = { newSeconds ->
                 onCustomTimer(newSeconds)
@@ -2147,7 +1997,7 @@ fun FloatingRestTimerCard(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
-            modifier = Modifier.clickable {
+            modifier = Modifier.clickable(enabled = timerState.isVisible) {
                 if (isCompleted) {
                     onDismiss()
                 } else {
@@ -2157,7 +2007,7 @@ fun FloatingRestTimerCard(
             contentAlignment = Alignment.Center
         ) {
             val animatedTimerProgress = androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (isCompleted) 1f else timerState.progressFraction,
+                targetValue = if (isCompleted) 1f else displayState.progressFraction,
                 animationSpec = tween(durationMillis = 220)
             ).value
             CircularProgressIndicator(
@@ -2169,12 +2019,12 @@ fun FloatingRestTimerCard(
             KumaAnimatedIcon(
                 imageVector = when {
                     isCompleted -> Icons.Default.Check
-                    timerState.isRunning -> Icons.Default.Pause
+                    displayState.isRunning -> Icons.Default.Pause
                     else -> Icons.Default.PlayArrow
                 },
                 contentDescription = when {
                     isCompleted -> s.complete
-                    timerState.isRunning -> s.pause
+                    displayState.isRunning -> s.pause
                     else -> s.play
                 },
                 tint = overtimeOrAccentText,
@@ -2185,7 +2035,7 @@ fun FloatingRestTimerCard(
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .clickable { showCustomDialog = true }
+                .clickable(enabled = timerState.isVisible) { showCustomDialog = true }
         ) {
             Text(
                 text = if (isCompleted) s.restTimerNotificationTitle else s.restTimerHeader,
@@ -2200,7 +2050,7 @@ fun FloatingRestTimerCard(
                 )
             )
             Text(
-                text = timerState.formattedTime,
+                text = displayState.formattedTime,
                 maxLines = 1,
                 softWrap = false,
                 style = MaterialTheme.typography.titleLarge.copy(
@@ -2219,7 +2069,7 @@ fun FloatingRestTimerCard(
                     modifier = Modifier
                         .clip(PillShape)
                         .background(colors.surfaceVariant)
-                        .clickable(onClick = onMinus)
+                        .clickable(enabled = timerState.isVisible, onClick = onMinus)
                         .padding(horizontal = 9.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -2237,7 +2087,7 @@ fun FloatingRestTimerCard(
                 modifier = Modifier
                     .clip(PillShape)
                     .background(colors.surfaceVariant)
-                    .clickable(onClick = onAdd)
+                    .clickable(enabled = timerState.isVisible, onClick = onAdd)
                     .padding(horizontal = 9.dp, vertical = 6.dp)
             ) {
                 Text(
@@ -2252,6 +2102,7 @@ fun FloatingRestTimerCard(
             }
             IconButton(
                 onClick = onDismiss,
+                enabled = timerState.isVisible,
                 modifier = Modifier.size(30.dp)
             ) {
                 Icon(

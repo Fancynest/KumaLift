@@ -1,14 +1,7 @@
 package com.bearbones.kumalift.app
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,43 +11,17 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import com.bearbones.kumalift.core.designsystem.KumaFloatingToolbar
-import com.bearbones.kumalift.core.designsystem.PillShape
-import com.bearbones.kumalift.core.designsystem.kumaScale
-import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -65,12 +32,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.GlassNavBar
+import com.bearbones.kumalift.core.designsystem.GlassNavDestination
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
@@ -266,7 +231,8 @@ fun App() {
     ) {
         KumaLiftTheme(
             theme = settings.appearance.theme,
-            highContrast = settings.appearance.highContrast
+            highContrast = settings.appearance.highContrast,
+            dynamicColor = settings.appearance.dynamicColor
         ) {
             if (!settings.profile.hasCompletedOnboarding) {
                 com.bearbones.kumalift.features.onboarding.OnboardingScreen(
@@ -277,18 +243,107 @@ fun App() {
                     }
                 )
             } else {
-                Scaffold(
-                    containerColor = KumaColors.CanvasLowest,
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = {
-                    // Bottom navigation bar is visible ONLY when no fullscreen overlay is active
+                val hazeState = remember { HazeState() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(KumaColors.CanvasLowest)
+                ) {
+                    val startTodayOrFreestyle: () -> Unit = {
+                        if (workoutRepository.activeWorkout.value == null) {
+                            val nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+                            val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
+                            val todayRoutine = routineRepository.routines.value.firstOrNull {
+                                it.scheduledDays.contains(todayDayOfWeek)
+                            }
+                            if (todayRoutine != null) {
+                                workoutRepository.startWorkoutFromRoutine(todayRoutine)
+                            } else {
+                                workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
+                            }
+                        }
+                        navigator.push(Overlay.ActiveLogger)
+                    }
+
+                    // Tab content scrolls cleanly behind the floating liquid-glass navbar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = hazeState)
+                    ) {
+                        saveableStateHolder.SaveableStateProvider(navigator.selectedTab) {
+                            when (navigator.selectedTab) {
+                                Tab.HOME -> HomeScreen(
+                                    workoutRepository = workoutRepository,
+                                    settingsRepository = settingsRepository,
+                                    routineRepository = routineRepository,
+                                    trainingProgramRepository = trainingProgramRepository,
+                                    personalRecordRepository = personalRecordRepository,
+                                    workoutScheduleRepository = workoutScheduleRepository,
+                                    mesocycleRepository = mesocycleRepository,
+                                    dailyReadinessRepository = dailyReadinessRepository,
+                                    onStartWorkout = startTodayOrFreestyle,
+                                    onStartFreestyle = {
+                                        if (workoutRepository.activeWorkout.value == null) {
+                                            workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
+                                        }
+                                        navigator.push(Overlay.ActiveLogger)
+                                    },
+                                    onOpenSettings = {
+                                        navigator.pendingSettingsDestinationName = null
+                                        navigator.push(Overlay.Settings)
+                                    },
+                                    onOpenAiChat = { navigator.push(Overlay.AiChat) }
+                                )
+                                Tab.ROUTINES -> RoutinesScreen(
+                                    routineRepository = routineRepository,
+                                    workoutRepository = workoutRepository,
+                                    trainingProgramRepository = trainingProgramRepository,
+                                    exerciseRepository = exerciseRepository,
+                                    settingsRepository = settingsRepository,
+                                    listState = routinesListState,
+                                    initialSharedPlanInput = pendingDeepLinkPlan,
+                                    onConsumeSharedPlanInput = { WorkoutPlanDeepLinkBus.consume() },
+                                    onStartRoutine = { navigator.push(Overlay.ActiveLogger) }
+                                )
+                                Tab.LIBRARY -> ExerciseLibraryScreen(
+                                    exerciseRepository = exerciseRepository,
+                                    workoutRepository = workoutRepository,
+                                    settingsRepository = settingsRepository,
+                                    filterState = libraryFilterState,
+                                    listState = libraryListState,
+                                    onExerciseSelected = {
+                                        if (activeWorkout != null) {
+                                            navigator.push(Overlay.ActiveLogger)
+                                        }
+                                    }
+                                )
+                                Tab.PROGRESS -> ProgressAnalyticsScreen(
+                                    personalRecordRepository = personalRecordRepository,
+                                    settingsRepository = settingsRepository,
+                                    workoutRepository = workoutRepository,
+                                    listState = progressListState
+                                )
+                                Tab.ME -> MeScreen(
+                                    workoutRepository = workoutRepository,
+                                    settingsRepository = settingsRepository,
+                                    personalRecordRepository = personalRecordRepository,
+                                    progressPhotoRepository = progressPhotoRepository,
+                                    onNavigateToSettings = { navigator.push(Overlay.Settings) },
+                                    onNavigateToProgress = { navigator.selectTab(Tab.PROGRESS) },
+                                    onNavigateToLibrary = { navigator.selectTab(Tab.LIBRARY) },
+                                    onNavigateToRoutines = { navigator.selectTab(Tab.ROUTINES) },
+                                    onOpenProgressPhotos = { navigator.push(Overlay.ProgressPhotos) },
+                                    onStartWorkout = startTodayOrFreestyle
+                                )
+                            }
+                        }
+                    }
+
+                    // Floating Liquid-Glass Bottom Navigation overlay
                     if (navigator.currentOverlay == null) {
-                        KumaBottomNavigation(
-                            selectedTab = navigator.selectedTab,
-                            hasActiveWorkout = activeWorkout != null,
-                            onTabSelected = { targetTab ->
+                        val onSelectNavTab: (Tab) -> Unit = { targetTab ->
                             if (navigator.selectedTab == targetTab) {
-                                // Tapping current tab again: scroll its list to top (never resets filters)
                                 when (targetTab) {
                                     Tab.ROUTINES -> coroutineScope.launch { routinesListState.animateScrollToItem(0) }
                                     Tab.LIBRARY -> coroutineScope.launch { libraryListState.animateScrollToItem(0) }
@@ -298,106 +353,51 @@ fun App() {
                             } else {
                                 navigator.selectTab(targetTab)
                             }
-                        },
-                        onActiveLoggerClick = {
-                            navigator.push(Overlay.ActiveLogger)
                         }
-                    )
-                }
-            }
-        ) { paddingValues ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = paddingValues.calculateBottomPadding())
-            ) {
-                // Tab content wrapped in SaveableStateProvider so each tab retains scroll and filters
-                val startTodayOrFreestyle: () -> Unit = {
-                    if (workoutRepository.activeWorkout.value == null) {
-                        val nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-                        val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
-                        val todayRoutine = routineRepository.routines.value.firstOrNull {
-                            it.scheduledDays.contains(todayDayOfWeek)
-                        }
-                        if (todayRoutine != null) {
-                            workoutRepository.startWorkoutFromRoutine(todayRoutine)
-                        } else {
-                            workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
-                        }
-                    }
-                    navigator.push(Overlay.ActiveLogger)
-                }
-
-                saveableStateHolder.SaveableStateProvider(navigator.selectedTab) {
-                    when (navigator.selectedTab) {
-                        Tab.HOME -> HomeScreen(
-                            workoutRepository = workoutRepository,
-                            settingsRepository = settingsRepository,
-                            routineRepository = routineRepository,
-                            trainingProgramRepository = trainingProgramRepository,
-                            personalRecordRepository = personalRecordRepository,
-                            workoutScheduleRepository = workoutScheduleRepository,
-                            mesocycleRepository = mesocycleRepository,
-                            dailyReadinessRepository = dailyReadinessRepository,
-                            onStartWorkout = startTodayOrFreestyle,
-                            onStartFreestyle = {
-                                if (workoutRepository.activeWorkout.value == null) {
-                                    workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
-                                }
-                                navigator.push(Overlay.ActiveLogger)
-                            },
-                            onOpenSettings = {
-                                navigator.pendingSettingsDestinationName = null
-                                navigator.push(Overlay.Settings)
-                            },
-                            onOpenAiChat = { navigator.push(Overlay.AiChat) }
-                        )
-                        Tab.ROUTINES -> RoutinesScreen(
-                            routineRepository = routineRepository,
-                            workoutRepository = workoutRepository,
-                            trainingProgramRepository = trainingProgramRepository,
-                            exerciseRepository = exerciseRepository,
-                            settingsRepository = settingsRepository,
-                            listState = routinesListState,
-                            initialSharedPlanInput = pendingDeepLinkPlan,
-                            onConsumeSharedPlanInput = { WorkoutPlanDeepLinkBus.consume() },
-                            onStartRoutine = { navigator.push(Overlay.ActiveLogger) }
-                        )
-                        Tab.LIBRARY -> ExerciseLibraryScreen(
-                            exerciseRepository = exerciseRepository,
-                            workoutRepository = workoutRepository,
-                            settingsRepository = settingsRepository,
-                            filterState = libraryFilterState,
-                            listState = libraryListState,
-                            onExerciseSelected = {
-                                if (activeWorkout != null) {
-                                    navigator.push(Overlay.ActiveLogger)
-                                }
-                            }
-                        )
-                        Tab.PROGRESS -> ProgressAnalyticsScreen(
-                            personalRecordRepository = personalRecordRepository,
-                            settingsRepository = settingsRepository,
-                            workoutRepository = workoutRepository,
-                            listState = progressListState
-                        )
-                        Tab.ME -> MeScreen(
-                            workoutRepository = workoutRepository,
-                            settingsRepository = settingsRepository,
-                            personalRecordRepository = personalRecordRepository,
-                            progressPhotoRepository = progressPhotoRepository,
-                            onNavigateToSettings = { navigator.push(Overlay.Settings) },
-                            onNavigateToProgress = { navigator.selectTab(Tab.PROGRESS) },
-                            onNavigateToLibrary = { navigator.selectTab(Tab.LIBRARY) },
-                            onNavigateToRoutines = { navigator.selectTab(Tab.ROUTINES) },
-                            onOpenProgressPhotos = { navigator.push(Overlay.ProgressPhotos) },
-                            onStartWorkout = startTodayOrFreestyle
+                        GlassNavBar(
+                            items = listOf(
+                                GlassNavDestination(
+                                    icon = Icons.Default.Home,
+                                    label = appStrings.tabHome,
+                                    isSelected = navigator.selectedTab == Tab.HOME,
+                                    onClick = { onSelectNavTab(Tab.HOME) }
+                                ),
+                                GlassNavDestination(
+                                    icon = Icons.Default.FitnessCenter,
+                                    label = appStrings.tabWorkouts,
+                                    isSelected = navigator.selectedTab == Tab.ROUTINES,
+                                    onClick = { onSelectNavTab(Tab.ROUTINES) }
+                                ),
+                                GlassNavDestination(
+                                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                                    label = appStrings.tabExercises,
+                                    isSelected = navigator.selectedTab == Tab.LIBRARY,
+                                    onClick = { onSelectNavTab(Tab.LIBRARY) }
+                                ),
+                                GlassNavDestination(
+                                    icon = Icons.AutoMirrored.Filled.ShowChart,
+                                    label = appStrings.tabProgress,
+                                    isSelected = navigator.selectedTab == Tab.PROGRESS,
+                                    onClick = { onSelectNavTab(Tab.PROGRESS) }
+                                ),
+                                GlassNavDestination(
+                                    icon = Icons.Default.Person,
+                                    label = appStrings.tabProfile,
+                                    isSelected = navigator.selectedTab == Tab.ME,
+                                    onClick = { onSelectNavTab(Tab.ME) }
+                                )
+                            ),
+                            hazeState = hazeState,
+                            hasActiveWorkout = activeWorkout != null,
+                            activeWorkoutText = appStrings.workoutInProgress,
+                            resumeText = appStrings.resume,
+                            onActiveLoggerClick = { navigator.push(Overlay.ActiveLogger) },
+                            modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
-                }
 
-                // Fullscreen overlays rendered above tab content
-                AnimatedContent(
+                    // Fullscreen overlays rendered above tab content & floating navbar
+                    AnimatedContent(
                     targetState = navigator.currentOverlay,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
@@ -557,204 +557,4 @@ fun App() {
         }
     }
 }
-}
-}
-
-@Composable
-fun KumaBottomNavigation(
-    selectedTab: Tab,
-    hasActiveWorkout: Boolean,
-    onTabSelected: (Tab) -> Unit,
-    onActiveLoggerClick: () -> Unit
-) {
-    val s = LocalStrings.current
-    val haptic = LocalHapticFeedback.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color.Transparent)
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Floating Active Session Pill when workout is active
-        if (hasActiveWorkout) {
-            val infiniteTransition = rememberInfiniteTransition()
-            val dotAlpha by infiniteTransition.animateFloat(
-                initialValue = 1f,
-                targetValue = 0.15f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                )
-            )
-            val (activeInteraction, activeScale) = rememberKumaPressScale(targetScale = 0.97f)
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .kumaScale(activeScale),
-                shape = PillShape,
-                color = KumaColors.ElectricLime,
-                shadowElevation = 8.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .clip(PillShape)
-                        .clickable(
-                            interactionSource = activeInteraction,
-                            indication = LocalIndication.current
-                        ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onActiveLoggerClick()
-                        }
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .alpha(dotAlpha)
-                                .clip(CircleShape)
-                                .background(KumaColors.OnElectricLime)
-                        )
-                        Text(
-                            text = "  ${s.workoutInProgress}",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = KumaColors.OnElectricLime,
-                                letterSpacing = 0.5.sp
-                            )
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = s.resume,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = KumaColors.OnElectricLime
-                            )
-                        )
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = KumaColors.OnElectricLime,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Main Floating Pill Navigation Toolbar
-        KumaFloatingToolbar(
-            modifier = Modifier.fillMaxWidth(),
-            fillWidth = true,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            NavItem(
-                icon = Icons.Default.Home,
-                label = s.tabHome,
-                isSelected = selectedTab == Tab.HOME,
-                onClick = { onTabSelected(Tab.HOME) }
-            )
-            NavItem(
-                icon = Icons.Default.FitnessCenter,
-                label = s.tabWorkouts,
-                isSelected = selectedTab == Tab.ROUTINES,
-                onClick = { onTabSelected(Tab.ROUTINES) }
-            )
-            NavItem(
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                label = s.tabExercises,
-                isSelected = selectedTab == Tab.LIBRARY,
-                onClick = { onTabSelected(Tab.LIBRARY) }
-            )
-            NavItem(
-                icon = Icons.AutoMirrored.Filled.ShowChart,
-                label = s.tabProgress,
-                isSelected = selectedTab == Tab.PROGRESS,
-                onClick = { onTabSelected(Tab.PROGRESS) }
-            )
-            NavItem(
-                icon = Icons.Default.Person,
-                label = s.tabProfile,
-                isSelected = selectedTab == Tab.ME,
-                onClick = { onTabSelected(Tab.ME) }
-            )
-        }
-    }
-}
-
-@Composable
-fun NavItem(
-    icon: ImageVector,
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = KumaColors.current
-    val haptic = LocalHapticFeedback.current
-    val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.92f)
-    val iconScale = animateFloatAsState(
-        targetValue = if (isSelected) 1.10f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        )
-    ).value
-    val tintColor = animateColorAsState(
-        targetValue = if (isSelected) colors.accentText else colors.textSubtle,
-        animationSpec = tween(180)
-    ).value
-    Column(
-        modifier = Modifier
-            .kumaScale(pressScale)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = LocalIndication.current
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tintColor,
-            modifier = Modifier
-                .size(24.dp)
-                .kumaScale(iconScale)
-        )
-        Text(
-            text = label,
-            maxLines = 1,
-            softWrap = false,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                color = if (isSelected) colors.accentText else colors.textSecondary
-            )
-        )
-    }
 }

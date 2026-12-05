@@ -13,6 +13,20 @@ data class WarmupSetTemplate(
 
 object WarmupSetCalculator {
 
+    fun barWeightForEquipment(equipment: Equipment): Double = when (equipment) {
+        Equipment.BARBELL -> 20.0
+        Equipment.SMITH_MACHINE -> 15.0
+        else -> 0.0
+    }
+
+    fun generateWarmupSetsForExercise(exercise: Exercise, workingWeightKg: Double): List<SetLog> {
+        return generateWarmupSets(
+            workingWeightKg = workingWeightKg,
+            barWeightKg = barWeightForEquipment(exercise.equipment),
+            weightStepKg = exercise.defaultIncrementKg
+        )
+    }
+
     /**
      * Rounds a weight to the nearest step (default 2.5 kg).
      */

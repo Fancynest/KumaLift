@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -168,7 +169,7 @@ class GeminiApiClient(
             }
             put("generationConfig", buildJsonObject {
                 if (!isThinkingGeneration) {
-                    val temp = if (functionDeclarations.isNotEmpty()) 0.35 else 0.55
+                    val temp = if (functionDeclarations.isNotEmpty()) 0.2 else 0.45
                     put("temperature", temp)
                 }
                 if (includeExtras) {
@@ -258,43 +259,41 @@ class GeminiApiClient(
             throw mapHttpError(response.statusCode, response.body)
         }
 
-        val root = try {
-            json.parseToJsonElement(response.body) as? JsonObject
-                ?: throw GeminiApiException(GeminiErrorType.EMPTY_RESPONSE, "Unexpected root JSON type")
-        } catch (e: GeminiApiException) {
-            throw e
-        } catch (e: Exception) {
-            throw GeminiApiException(GeminiErrorType.EMPTY_RESPONSE, e.message ?: "Invalid JSON")
+        var parsed = parseCandidateResponse(response.body)
+
+        // Small/free Gemini models occasionally emit MALFORMED_FUNCTION_CALL or spend output budget
+        // exclusively on internal thought parts; retry once cleanly before surfacing an error.
+        val needsMalformedRetry = parsed.finishReason == "MALFORMED_FUNCTION_CALL" &&
+            parsed.calls.isEmpty() &&
+            parsed.combinedText.isEmpty()
+        val needsThoughtOnlyRetry = parsed.hadThoughtParts &&
+            parsed.calls.isEmpty() &&
+            parsed.combinedText.isEmpty() &&
+            useExtras
+
+        if (needsMalformedRetry || needsThoughtOnlyRetry) {
+            val nextExtras = if (needsThoughtOnlyRetry || (!useSearch && !useUrlContext)) false else useExtras
+            val retryResp = send(buildBody(nextExtras, includeWebSearch = false, includeUrlContext = false))
+            if (retryResp.statusCode !in 200..299) {
+                throw mapHttpError(retryResp.statusCode, retryResp.body)
+            }
+            parsed = parseCandidateResponse(retryResp.body)
         }
 
-        val firstCandidate = (root["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
+        if (parsed.blockReason != null) {
+            throw GeminiApiException(GeminiErrorType.BAD_REQUEST, "Blocked by filter: ${parsed.blockReason}")
+        }
+        val firstCandidate = parsed.firstCandidate
             ?: throw GeminiApiException(GeminiErrorType.EMPTY_RESPONSE, "No candidates in response")
-        val contentObj = firstCandidate["content"] as? JsonObject
-            ?: throw GeminiApiException(GeminiErrorType.EMPTY_RESPONSE, "No content in candidate")
-        val rawParts = (contentObj["parts"] as? JsonArray) ?: JsonArray(emptyList())
-
-        val textParts = mutableListOf<String>()
-        val calls = mutableListOf<GeminiFunctionCall>()
-
-        rawParts.forEach { element ->
-            val partObj = element as? JsonObject ?: return@forEach
-            val text = (partObj["text"] as? JsonPrimitive)?.contentOrNull
-            if (!text.isNullOrBlank()) {
-                textParts.add(text)
+        if (parsed.combinedText.isEmpty() && parsed.calls.isEmpty()) {
+            val reason = parsed.finishReason
+            if (reason in BLOCKED_FINISH_REASONS) {
+                throw GeminiApiException(GeminiErrorType.BAD_REQUEST, "Response blocked ($reason)")
             }
-            val fnCall = partObj["functionCall"] as? JsonObject
-            if (fnCall != null) {
-                val fnName = (fnCall["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                val fnArgs = (fnCall["args"] as? JsonObject) ?: JsonObject(emptyMap())
-                if (fnName.isNotBlank()) {
-                    calls.add(GeminiFunctionCall(name = fnName, args = fnArgs))
-                }
-            }
-        }
-
-        val combinedText = textParts.joinToString("\n").trim()
-        if (combinedText.isEmpty() && calls.isEmpty()) {
-            throw GeminiApiException(GeminiErrorType.EMPTY_RESPONSE, "Empty model parts")
+            throw GeminiApiException(
+                GeminiErrorType.EMPTY_RESPONSE,
+                if (reason != null) "Empty model parts ($reason)" else "No content or parts in candidate"
+            )
         }
 
         val webSourceLinks = (firstCandidate["groundingMetadata"] as? JsonObject)
@@ -322,11 +321,73 @@ class GeminiApiClient(
         val webSources = webSourceLinks.map { it.title }.distinct().take(6)
 
         return GeminiTurnResult(
-            text = combinedText,
-            functionCalls = calls,
-            rawModelParts = rawParts,
+            text = parsed.combinedText,
+            functionCalls = parsed.calls,
+            rawModelParts = parsed.rawParts,
             webSources = webSources,
             webSourceLinks = webSourceLinks
+        )
+    }
+
+    private data class ParsedCandidate(
+        val firstCandidate: JsonObject?,
+        val finishReason: String?,
+        val blockReason: String?,
+        val rawParts: JsonArray,
+        val combinedText: String,
+        val calls: List<GeminiFunctionCall>,
+        val hadThoughtParts: Boolean
+    )
+
+    private fun parseCandidateResponse(responseBody: String): ParsedCandidate {
+        val root = try {
+            json.parseToJsonElement(responseBody) as? JsonObject
+                ?: throw GeminiApiException(GeminiErrorType.EMPTY_RESPONSE, "Unexpected root JSON type")
+        } catch (e: GeminiApiException) {
+            throw e
+        } catch (e: Exception) {
+            throw GeminiApiException(GeminiErrorType.EMPTY_RESPONSE, e.message ?: "Invalid JSON")
+        }
+
+        val blockReason = (root["promptFeedback"] as? JsonObject)
+            ?.get("blockReason")
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val firstCandidate = (root["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
+        val finishReason = firstCandidate?.get("finishReason")?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val contentObj = firstCandidate?.get("content") as? JsonObject
+        val rawParts = (contentObj?.get("parts") as? JsonArray) ?: JsonArray(emptyList())
+
+        val textParts = mutableListOf<String>()
+        val calls = mutableListOf<GeminiFunctionCall>()
+        var hadThoughtParts = false
+
+        rawParts.forEach { element ->
+            val partObj = element as? JsonObject ?: return@forEach
+            val isThought = (partObj["thought"] as? JsonPrimitive)?.booleanOrNull == true
+            val text = (partObj["text"] as? JsonPrimitive)?.contentOrNull
+            if (isThought) {
+                hadThoughtParts = true
+            } else if (!text.isNullOrBlank()) {
+                textParts.add(text)
+            }
+            val fnCall = partObj["functionCall"] as? JsonObject
+            if (fnCall != null) {
+                val fnName = (fnCall["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val fnArgs = (fnCall["args"] as? JsonObject) ?: JsonObject(emptyMap())
+                if (fnName.isNotBlank()) {
+                    calls.add(GeminiFunctionCall(name = fnName, args = fnArgs))
+                }
+            }
+        }
+
+        return ParsedCandidate(
+            firstCandidate = firstCandidate,
+            finishReason = finishReason,
+            blockReason = blockReason,
+            rawParts = rawParts,
+            combinedText = textParts.joinToString("\n").trim(),
+            calls = calls,
+            hadThoughtParts = hadThoughtParts
         )
     }
 
@@ -650,6 +711,7 @@ class GeminiApiClient(
     companion object {
         const val DEFAULT_MODEL = "gemini-2.5-flash"
         private val TRANSIENT_SERVER_CODES = setOf(500, 502, 503, 504)
+        private val BLOCKED_FINISH_REASONS = setOf("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII")
         val AVAILABLE_MODELS = listOf(
             "gemini-2.5-flash",
             "gemini-2.5-flash-lite",

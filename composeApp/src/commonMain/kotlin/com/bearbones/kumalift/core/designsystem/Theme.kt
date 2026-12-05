@@ -1,6 +1,5 @@
 package com.bearbones.kumalift.core.designsystem
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -78,26 +77,26 @@ private fun KumaColors.toMaterialColorScheme() = if (isDark) {
 
 @Composable
 fun KumaLiftTheme(
-    theme: AppTheme = AppTheme.SYSTEM,
+    theme: AppTheme = AppTheme.DARK,
     highContrast: Boolean = false,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val isDark = when (theme) {
-        AppTheme.DARK -> true
-        AppTheme.LIGHT -> false
-        AppTheme.SYSTEM -> isSystemInDarkTheme()
+    // Editorial design system enforces dark-only single-accent theme
+    val resolvedColors = remember(highContrast) {
+        if (highContrast) DarkColors.toHighContrast() else DarkColors
+    }
+    val materialScheme = remember(resolvedColors) {
+        resolvedColors.toMaterialColorScheme()
     }
 
-    val baseColors = if (isDark) DarkColors else LightColors
-    val resolvedColors = if (highContrast) baseColors.toHighContrast() else baseColors
-
-    val barlowCondensed = rememberBarlowCondensedFontFamily()
-    val barlow = rememberBarlowFontFamily()
-    val typography = remember(barlowCondensed, barlow) {
-        createKumaTypography(barlowCondensed, barlow)
+    val spaceGrotesk = rememberSpaceGroteskFontFamily()
+    val inter = rememberInterFontFamily()
+    val typography = remember(spaceGrotesk, inter) {
+        createKumaTypography(spaceGrotesk, inter)
     }
-    val customTypography = remember(barlowCondensed, barlow) {
-        createKumaCustomTypography(barlowCondensed, barlow)
+    val customTypography = remember(spaceGrotesk, inter) {
+        createKumaCustomTypography(spaceGrotesk, inter)
     }
 
     CompositionLocalProvider(
@@ -105,7 +104,7 @@ fun KumaLiftTheme(
         LocalKumaCustomTypography provides customTypography
     ) {
         MaterialTheme(
-            colorScheme = resolvedColors.toMaterialColorScheme(),
+            colorScheme = materialScheme,
             typography = typography,
             shapes = KumaShapes
         ) {

@@ -46,6 +46,7 @@ kotlin {
             implementation("androidx.camera:camera-lifecycle:1.4.1")
             implementation("androidx.camera:camera-view:1.4.1")
             implementation("com.google.guava:guava:32.1.3-android")
+            implementation("androidx.graphics:graphics-shapes:1.0.1")
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -62,6 +63,7 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.sqldelight.runtime)
             implementation(libs.sqldelight.coroutines)
+            implementation(libs.haze)
         }
         iosMain.dependencies {
             implementation(libs.sqldelight.native)
@@ -83,8 +85,8 @@ android {
         applicationId = "com.bearbones.kumalift"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 10
+        versionName = "1.0.9"
     }
     sourceSets {
         getByName("main") {

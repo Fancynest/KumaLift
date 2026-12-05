@@ -26,8 +26,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.unit.dp
@@ -63,6 +70,7 @@ import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.WeightUnit
 import kotlin.math.roundToInt
 
@@ -1275,4 +1283,240 @@ fun ExerciseRestTimerDialog(
             }
         }
     )
+}
+
+@Composable
+fun ExerciseOptionsMenuButton(
+    isSupersetGrouped: Boolean,
+    onAddWarmupSets: () -> Unit,
+    onReplaceExercise: () -> Unit,
+    onOpenPlateCalculator: () -> Unit,
+    onOpenCustomRestTimer: () -> Unit,
+    onToggleSuperset: () -> Unit,
+    onRemoveExercise: () -> Unit,
+    modifier: Modifier = Modifier,
+    removeLabel: String? = null
+) {
+    val s = LocalStrings.current
+    val colors = LocalKumaColors.current
+    var showMenu by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        IconButton(
+            onClick = { showMenu = true },
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = null,
+                tint = KumaColors.TextMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text(s.addWarmupSetsAction, style = MaterialTheme.typography.bodyMedium) },
+                onClick = {
+                    showMenu = false
+                    onAddWarmupSets()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.FitnessCenter,
+                        contentDescription = null,
+                        tint = colors.accentText
+                    )
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(s.replaceExerciseAction, style = MaterialTheme.typography.bodyMedium) },
+                onClick = {
+                    showMenu = false
+                    onReplaceExercise()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        tint = colors.accentText
+                    )
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(s.plateCalculatorTitle, style = MaterialTheme.typography.bodyMedium) },
+                onClick = {
+                    showMenu = false
+                    onOpenPlateCalculator()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.FitnessCenter,
+                        contentDescription = null,
+                        tint = colors.info
+                    )
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(s.customRestTimerTitle, style = MaterialTheme.typography.bodyMedium) },
+                onClick = {
+                    showMenu = false
+                    onOpenCustomRestTimer()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        tint = colors.warning,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        if (isSupersetGrouped) s.supersetUngroupAction else s.supersetGroupAction,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                onClick = {
+                    showMenu = false
+                    onToggleSuperset()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.SwapVert,
+                        contentDescription = null,
+                        tint = colors.supersetBadge
+                    )
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        removeLabel ?: s.removeExerciseAction,
+                        style = MaterialTheme.typography.bodyMedium.copy(color = KumaColors.ErrorRed)
+                    )
+                },
+                onClick = {
+                    showMenu = false
+                    onRemoveExercise()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        tint = KumaColors.ErrorRed
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun SetTypeBadgeSelector(
+    setNumber: Int,
+    setType: SetType,
+    restTimerSeconds: Int?,
+    isCompleted: Boolean = false,
+    onSetTypeChange: (SetType) -> Unit,
+    onOpenRestTimer: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalStrings.current
+    val colors = LocalKumaColors.current
+    var showTypeMenu by remember { mutableStateOf(false) }
+
+    val label = when (setType) {
+        SetType.WARMUP -> s.setTypeWarmupBadge
+        SetType.DROP -> s.setTypeDropBadge
+        SetType.FAILURE -> s.setTypeFailureBadge
+        SetType.NORMAL -> s.setTypeNormalBadge(setNumber)
+    }
+    val typeColor = when (setType) {
+        SetType.WARMUP -> colors.setTypeWarmup
+        SetType.DROP -> colors.setTypeDrop
+        SetType.FAILURE -> colors.setTypeFailure
+        SetType.NORMAL -> if (isCompleted) {
+            if (colors.isDark) colors.accentText else colors.accentTextOnTint
+        } else colors.textPrimary
+    }
+
+    Box(
+        modifier = modifier
+            .clickable { showTypeMenu = true },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    color = typeColor
+                )
+            )
+            if (restTimerSeconds != null) {
+                Text(
+                    text = s.timerBadgeSeconds(restTimerSeconds),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.warning
+                    )
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = showTypeMenu,
+            onDismissRequest = { showTypeMenu = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text(s.setTypeNormalMenuLabel(setNumber), style = MaterialTheme.typography.bodyMedium) },
+                onClick = {
+                    onSetTypeChange(SetType.NORMAL)
+                    showTypeMenu = false
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(s.setTypeWarmupMenuLabel, style = MaterialTheme.typography.bodyMedium.copy(color = colors.setTypeWarmup)) },
+                onClick = {
+                    onSetTypeChange(SetType.WARMUP)
+                    showTypeMenu = false
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(s.setTypeDropMenuLabel, style = MaterialTheme.typography.bodyMedium.copy(color = colors.setTypeDrop)) },
+                onClick = {
+                    onSetTypeChange(SetType.DROP)
+                    showTypeMenu = false
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(s.setTypeFailureMenuLabel, style = MaterialTheme.typography.bodyMedium.copy(color = colors.setTypeFailure)) },
+                onClick = {
+                    onSetTypeChange(SetType.FAILURE)
+                    showTypeMenu = false
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(s.setRestTimerMenuLabel(setNumber), style = MaterialTheme.typography.bodyMedium) },
+                onClick = {
+                    showTypeMenu = false
+                    onOpenRestTimer()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        tint = colors.warning,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            )
+        }
+    }
 }

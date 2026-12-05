@@ -1,5 +1,6 @@
 package com.bearbones.kumalift.core.designsystem
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -17,6 +18,7 @@ data class KumaColors(
     val textPrimary: Color,
     val textSecondary: Color,
     val textSubtle: Color,
+    val textPreview: Color,
     val accentFill: Color,
     val accentFillPressed: Color,
     val onAccentFill: Color,
@@ -45,6 +47,7 @@ data class KumaColors(
     // Muscle recovery tokens
     val recoveryFresh: Color,
     val onRecoveryFresh: Color,
+    val recoveryMid: Color,
     val recoveryTired: Color,
     val onRecoveryTired: Color,
     val recoveryExhausted: Color,
@@ -112,6 +115,43 @@ data class KumaColors(
         )
     }
 
+    /**
+     * Maps Material You / Material 3 dynamic wallpaper roles onto KumaColors while leaving
+     * semantic fitness telemetry tokens (plates, set types, recovery, muscle map) intuitive.
+     */
+    fun withDynamicScheme(scheme: ColorScheme): KumaColors {
+        return copy(
+            canvas = scheme.surfaceContainerLowest,
+            surface = scheme.surfaceContainerLow,
+            surfaceVariant = scheme.surfaceContainer,
+            surfaceBright = scheme.surfaceContainerHighest,
+            border = scheme.outlineVariant,
+            borderStrong = scheme.outline,
+            scrim = scheme.scrim.copy(alpha = if (isDark) 0.6f else 0.45f),
+            textPrimary = scheme.onSurface,
+            textSecondary = scheme.onSurfaceVariant,
+            textSubtle = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+            accentFill = scheme.primary,
+            accentFillPressed = scheme.primary.copy(alpha = 0.86f),
+            onAccentFill = scheme.onPrimary,
+            accentFillBorder = if (isDark) Color.Transparent else scheme.outlineVariant,
+            accentText = scheme.primary,
+            accentTextOnTint = scheme.onPrimaryContainer,
+            accentChart = scheme.primary,
+            accentTint = scheme.primaryContainer.copy(alpha = if (isDark) 0.36f else 0.75f),
+            error = scheme.error,
+            onError = scheme.onError,
+            errorTint = scheme.errorContainer,
+            chartSeriesMuted = scheme.surfaceContainerHighest,
+            chartGrid = scheme.outlineVariant,
+            chartThreshold = scheme.outline,
+            dayActiveBg = scheme.primaryContainer,
+            dayActiveText = scheme.onPrimaryContainer,
+            mediaPlaceholder = scheme.surfaceContainerLow,
+            mediaPlaceholderIcon = scheme.onSurfaceVariant
+        )
+    }
+
     companion object {
         val current: KumaColors @Composable get() = LocalKumaColors.current
 
@@ -151,6 +191,7 @@ data class KumaColors(
         val TextMuted: Color @Composable get() = LocalKumaColors.current.textSecondary
         val TextSecondary: Color @Composable get() = LocalKumaColors.current.textSecondary
         val TextTertiary: Color @Composable get() = LocalKumaColors.current.textSubtle
+        val TextPreview: Color @Composable get() = LocalKumaColors.current.textPreview
 
         val BorderDefault: Color @Composable get() = LocalKumaColors.current.border
         val BorderSubtle: Color @Composable get() = LocalKumaColors.current.border
@@ -172,6 +213,7 @@ data class KumaColors(
 
         val RecoveryFresh: Color @Composable get() = LocalKumaColors.current.recoveryFresh
         val OnRecoveryFresh: Color @Composable get() = LocalKumaColors.current.onRecoveryFresh
+        val RecoveryMid: Color @Composable get() = LocalKumaColors.current.recoveryMid
         val RecoveryTired: Color @Composable get() = LocalKumaColors.current.recoveryTired
         val OnRecoveryTired: Color @Composable get() = LocalKumaColors.current.onRecoveryTired
         val RecoveryExhausted: Color @Composable get() = LocalKumaColors.current.recoveryExhausted
@@ -222,46 +264,48 @@ data class KumaColors(
 }
 
 val DarkColors = KumaColors(
-    canvas = Color(0xFF0C0E12),
-    surface = Color(0xFF1A1C20),
-    surfaceVariant = Color(0xFF22252A),
-    surfaceBright = Color(0xFF37393E),
-    border = Color(0xFF2A2D35),
-    borderStrong = Color(0xFF6B7280),
-    scrim = Color(0x99000000),
-    textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFF94A3B8),
-    textSubtle = Color(0xFF64748B),
-    accentFill = Color(0xFFC6FF3D),
-    accentFillPressed = Color(0xFFB3EB2A),
-    onAccentFill = Color(0xFF0C0E12),
+    canvas = Color(0xFF0F0F0E),
+    surface = Color(0xFF1A1A18),
+    surfaceVariant = Color(0xFF1A1A18),
+    surfaceBright = Color(0xFF3A3835),
+    border = Color(0xFF2C2B28),
+    borderStrong = Color(0xFF6B675E),
+    scrim = Color(0xB3000000),
+    textPrimary = Color(0xFFF4F1EA),
+    textSecondary = Color(0xFFA29E94),
+    textSubtle = Color(0xFFA29E94),
+    textPreview = Color(0xFFD6D2C8),
+    accentFill = Color(0xFFFF6A3D),
+    accentFillPressed = Color(0xFFE55B31),
+    onAccentFill = Color(0xFF1A0B05),
     accentFillBorder = Color.Transparent,
-    accentText = Color(0xFFC6FF3D),
-    accentTextOnTint = Color(0xFFC6FF3D),
-    accentChart = Color(0xFFC6FF3D),
-    accentTint = Color(0x24C6FF3D),
-    error = Color(0xFFFF5C5C),
-    onError = Color(0xFF0C0E12),
-    errorTint = Color(0x24FF5C5C),
-    chartSeriesMuted = Color(0xFF37393E),
-    chartGrid = Color(0xFF2A2D35),
-    chartThreshold = Color(0xFF64748B),
+    accentText = Color(0xFFFF6A3D),
+    accentTextOnTint = Color(0xFFFF6A3D),
+    accentChart = Color(0xFFFF6A3D),
+    accentTint = Color(0xFF3A2016),
+    error = Color(0xFFFF6A3D),
+    onError = Color(0xFF1A0B05),
+    errorTint = Color(0xFF3A2016),
+    chartSeriesMuted = Color(0xFF3A3835),
+    chartGrid = Color(0xFF2C2B28),
+    chartThreshold = Color(0xFFA29E94),
     isDark = true,
 
     // E4: Semantic role tokens
-    setTypeWarmup = Color(0xFFF59E0B),
-    onSetTypeWarmup = Color(0xFF0C0E12),
-    setTypeDrop = Color(0xFF60A5FA),
-    onSetTypeDrop = Color(0xFF0C0E12),
-    setTypeFailure = Color(0xFFFF5C5C),
-    onSetTypeFailure = Color(0xFF0C0E12),
+    setTypeWarmup = Color(0xFFE9C9BD),
+    onSetTypeWarmup = Color(0xFF1A0B05),
+    setTypeDrop = Color(0xFFF4F1EA),
+    onSetTypeDrop = Color(0xFF0F0F0E),
+    setTypeFailure = Color(0xFFFF6A3D),
+    onSetTypeFailure = Color(0xFF1A0B05),
 
-    recoveryFresh = Color(0xFF34D399),
-    onRecoveryFresh = Color(0xFF0C0E12),
-    recoveryTired = Color(0xFFF59E0B),
-    onRecoveryTired = Color(0xFF0C0E12),
-    recoveryExhausted = Color(0xFFFF5C5C),
-    onRecoveryExhausted = Color(0xFF0C0E12),
+    recoveryFresh = Color(0xFFF4F1EA),
+    onRecoveryFresh = Color(0xFF0F0F0E),
+    recoveryMid = Color(0xFFE9C9BD),
+    recoveryTired = Color(0xFFE9C9BD),
+    onRecoveryTired = Color(0xFF1A0B05),
+    recoveryExhausted = Color(0xFFFF6A3D),
+    onRecoveryExhausted = Color(0xFF1A0B05),
 
     plateRed = Color(0xFFDC2626),
     onPlateRed = Color(0xFFFFFFFF),
@@ -291,25 +335,25 @@ val DarkColors = KumaColors(
     onInfo = Color(0xFF0C0E12),
     gold = Color(0xFFFBBF24),
     onGold = Color(0xFF0C0E12),
-    dayActiveBg = Color(0xFF1A2C18),
-    dayActiveText = Color(0xFFC6FF3D),
-    mediaPlaceholder = Color(0xFF161A22),
-    mediaPlaceholderIcon = Color(0xFF64748B),
+    dayActiveBg = Color(0xFF3A2016),
+    dayActiveText = Color(0xFFFF6A3D),
+    mediaPlaceholder = Color(0xFF1A1A18),
+    mediaPlaceholderIcon = Color(0xFFA29E94),
 
-    muscleChest = Color(0xFFFF6B6B),
-    muscleBack = Color(0xFF4ECDC4),
-    muscleLegs = Color(0xFFFFE66D),
-    muscleShoulders = Color(0xFF6BCB77),
-    muscleArms = Color(0xFF4D96FF),
-    muscleCore = Color(0xFFFF9F43),
-    muscleCardio = Color(0xFFFF5252),
-    muscleNeck = Color(0xFFE056FD),
-    muscleOther = Color(0xFFBDBDBD),
+    muscleChest = Color(0xFFFF6A3D),
+    muscleBack = Color(0xFFE9C9BD),
+    muscleLegs = Color(0xFFF4F1EA),
+    muscleShoulders = Color(0xFFD6D2C8),
+    muscleArms = Color(0xFFA29E94),
+    muscleCore = Color(0xFFFF6A3D),
+    muscleCardio = Color(0xFFE9C9BD),
+    muscleNeck = Color(0xFFA29E94),
+    muscleOther = Color(0xFF6B675E),
 
-    anatomyBase = Color(0xFF1E2128),
-    anatomyNeutral = Color(0xFF383C46),
-    anatomyNeutralStroke = Color(0xFF5A6070),
-    anatomySilhouette = Color(0xFF8E97A8),
+    anatomyBase = Color(0xFF1A1A18),
+    anatomyNeutral = Color(0xFF2C2B28),
+    anatomyNeutralStroke = Color(0xFF3A3835),
+    anatomySilhouette = Color(0xFFA29E94),
 )
 
 val LightColors = KumaColors(
@@ -323,14 +367,15 @@ val LightColors = KumaColors(
     textPrimary = Color(0xFF0C0E12),
     textSecondary = Color(0xFF475569),
     textSubtle = Color(0xFF64748B),
-    accentFill = Color(0xFFC6FF3D),
-    accentFillPressed = Color(0xFFB3EB2A),
-    onAccentFill = Color(0xFF0C0E12),
-    accentFillBorder = Color(0xFF9FD11F),
-    accentText = Color(0xFF4D7C0F),
-    accentTextOnTint = Color(0xFF3F6212),
-    accentChart = Color(0xFF65A30D),
-    accentTint = Color(0xFFEAF7C2),
+    textPreview = Color(0xFF334155),
+    accentFill = Color(0xFFFF6A3D),
+    accentFillPressed = Color(0xFFE55B31),
+    onAccentFill = Color(0xFF1A0B05),
+    accentFillBorder = Color(0xFFD94E25),
+    accentText = Color(0xFFB83C16),
+    accentTextOnTint = Color(0xFF8C2A0B),
+    accentChart = Color(0xFFD94E25),
+    accentTint = Color(0xFFFFEDE6),
     error = Color(0xFFD92D20),
     onError = Color(0xFFFFFFFF),
     errorTint = Color(0xFFFDE7E5),
@@ -349,6 +394,7 @@ val LightColors = KumaColors(
 
     recoveryFresh = Color(0xFF047857),
     onRecoveryFresh = Color(0xFFFFFFFF),
+    recoveryMid = Color(0xFFB45309),
     recoveryTired = Color(0xFFB45309),
     onRecoveryTired = Color(0xFFFFFFFF),
     recoveryExhausted = Color(0xFFB91C1C),
@@ -404,3 +450,29 @@ val LightColors = KumaColors(
 )
 
 val LocalKumaColors = staticCompositionLocalOf { DarkColors }
+
+/**
+ * Tonal mint dark surface palette dedicated to the full-screen Rest Timer expired screen.
+ */
+object RestTimerMintColors {
+    val Primary = Color(0xFF86D5BF)
+    val OnPrimary = Color(0xFF00382B)
+    val SecondaryContainer = Color(0xFF334B43)
+    val OnSecondaryContainer = Color(0xFFCDE9DF)
+    val Surface = Color(0xFF0F1513)
+    val OnSurface = Color(0xFFDEE4E0)
+    val OnSurfaceVariant = Color(0xFFBFC9C4)
+}
+
+object KumaGlassColors {
+    val HazeBackground = Color(0xFF0F0F0E)
+    val DarkBaseVeil = Color(0x730F0F0E)
+    val GlassWhiteFill = Color(0x12FFFFFF) // ~7% white alpha
+    val FallbackScrim = Color(0xE01A1A18)
+    val BorderWhite = Color(0x24FFFFFF) // ~14% white alpha
+    val TopHighlight = Color(0x66FFFFFF) // ~40% white alpha
+    val BottomHighlight = Color(0x1AFFFFFF) // ~10% white alpha
+    val ActivePillBg = Color(0x8C000000) // ~55% black alpha
+    val ActivePillHighlight = Color(0x29FFFFFF)
+    val OuterShadow = Color(0x99000000) // ~60% black alpha
+}

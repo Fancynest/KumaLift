@@ -35,7 +35,9 @@ object AppForegroundTracker : Application.ActivityLifecycleCallbacks {
     }
 
     override fun onActivityResumed(activity: Activity) {
-        // Section 5 Rule 6: Dismiss pending rest finished notification when returning to foreground
+        // Section 5 Rule 6: Dismiss pending rest finished notification when returning to main app,
+        // but NEVER cancel sound/notification when the lock-screen alarm Activity itself opens.
+        if (activity is com.bearbones.kumalift.features.timer.RestTimerExpiredActivity) return
         PlatformSoundPlayer.cancelRestFinishedNotification()
     }
 

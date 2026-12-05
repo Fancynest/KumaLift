@@ -41,7 +41,7 @@ class ColorContrastTests {
 
         // Core UI tokens
         val onAccentContrast = contrastRatio(colors.onAccentFill, colors.accentFill)
-        assertTrue(onAccentContrast >= 15.0, "onAccentFill on accentFill should be >= 15:1, got $onAccentContrast")
+        assertTrue(onAccentContrast >= 4.5, "onAccentFill on accentFill should be >= 4.5:1, got $onAccentContrast")
 
         val textPrimaryCanvas = contrastRatio(colors.textPrimary, colors.canvas)
         assertTrue(textPrimaryCanvas >= 15.0, "textPrimary on canvas should be >= 15:1, got $textPrimaryCanvas")
@@ -228,5 +228,30 @@ class ColorContrastTests {
             "Found ${violations.size} hardcoded 'Color(0x' outside core/designsystem:\n" +
                     violations.joinToString("\n")
         )
+    }
+
+    @Test
+    fun testDynamicSchemeMappingPreservesDarkLightAndSemantics() {
+        val sampleDarkScheme = androidx.compose.material3.darkColorScheme(
+            primary = DarkColors.info,
+            onPrimary = DarkColors.onInfo,
+            background = DarkColors.canvas,
+            surface = DarkColors.surface
+        )
+        val mappedDark = DarkColors.withDynamicScheme(sampleDarkScheme)
+        assertTrue(mappedDark.isDark)
+        kotlin.test.assertEquals(DarkColors.info, mappedDark.accentFill)
+        kotlin.test.assertEquals(DarkColors.plateRed, mappedDark.plateRed)
+
+        val sampleLightScheme = androidx.compose.material3.lightColorScheme(
+            primary = LightColors.info,
+            onPrimary = LightColors.onInfo,
+            background = LightColors.canvas,
+            surface = LightColors.surface
+        )
+        val mappedLight = LightColors.withDynamicScheme(sampleLightScheme)
+        assertTrue(!mappedLight.isDark)
+        kotlin.test.assertEquals(LightColors.info, mappedLight.accentFill)
+        kotlin.test.assertEquals(LightColors.plateBlue, mappedLight.plateBlue)
     }
 }

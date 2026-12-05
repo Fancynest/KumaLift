@@ -27,6 +27,7 @@ import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
+import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.UserSettings
 import com.bearbones.kumalift.domain.model.Workout
@@ -2740,5 +2741,277 @@ class AiAgentTests {
         assertTrue(capturedImageGenBody.contains("vertical steel guide rails", ignoreCase = true))
         assertTrue(capturedImageGenBody.contains("no handheld dumbbells", ignoreCase = true))
         assertTrue(capturedImageGenBody.contains("no dumbbell rack", ignoreCase = true))
+    }
+
+    @Test
+    fun testStageUpdateRoutinePreservesUntouchedRestWeightAndSetConfigs() = runBlocking {
+        val fly = testExercises[0]
+        val press = testExercises[1]
+        val raise = testExercises[2]
+        val existingRoutine = RoutineBlueprint(
+            id = "rt_push_preserve",
+            title = "Push Day (Chest, Shoulders, Triceps)",
+            splitCategory = "Upper / Lower",
+            muscleFocus = "CHEST · SHOULDERS",
+            estimatedDurationMinutes = 75,
+            plannedSetsPerExercise = 3,
+            scheduledDays = listOf(4),
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = fly,
+                    targetSets = 3,
+                    targetReps = 8,
+                    targetWeightKg = 14.0,
+                    restTimerSeconds = 90,
+                    setConfigs = listOf(
+                        RoutineSetConfig(setNumber = 1, targetReps = 8, targetWeightKg = 14.0, restTimerSeconds = 90),
+                        RoutineSetConfig(setNumber = 2, targetReps = 8, targetWeightKg = 14.0, restTimerSeconds = 90),
+                        RoutineSetConfig(setNumber = 3, targetReps = 8, targetWeightKg = 14.0, restTimerSeconds = 90)
+                    )
+                ),
+                RoutineExerciseConfig(
+                    exercise = press,
+                    targetSets = 3,
+                    targetReps = 8,
+                    targetWeightKg = 22.5,
+                    restTimerSeconds = 90
+                )
+            )
+        )
+        routineRepo.addRoutine(existingRoutine)
+
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val session = KumaAiToolSessionState()
+
+        // LLM passes existing exercises omitting restTimerSeconds, targetWeightKg, and setConfigs,
+        // while adding a new exercise (also omitting restTimerSeconds -> uses logging.restTimerDefaultSec = 90).
+        executor.executeCall(
+            call = GeminiFunctionCall(
+                name = "stage_update_routine",
+                args = Json.parseToJsonElement(
+                    """
+                    {
+                      "routineId": "rt_push_preserve",
+                      "exercises": [
+                        {"exerciseId": "${fly.id}", "targetSets": 3, "targetReps": 8},
+                        {"exerciseId": "${press.id}", "targetSets": 3, "targetReps": 8},
+                        {"exerciseId": "${raise.id}", "targetSets": 3, "targetReps": 12}
+                      ]
+                    }
+                    """.trimIndent()
+                ).jsonObject
+            ),
+            session = session,
+            strings = EnStrings
+        )
+
+        val op = session.stagedOperations.single()
+        val detail = op.previewDetail
+        assertNotNull(detail)
+        assertEquals(3, detail.updatedExercises.size)
+
+        // Existing exercises MUST NOT be marked MODIFIED or reset to 75s rest / null weight
+        val flyDiff = detail.exerciseDiffs.first { it.after?.exerciseId == fly.id }
+        val pressDiff = detail.exerciseDiffs.first { it.after?.exerciseId == press.id }
+        val raiseDiff = detail.exerciseDiffs.first { it.after?.exerciseId == raise.id }
+        assertEquals(AiExerciseDiffStatus.UNCHANGED, flyDiff.status)
+        assertEquals(AiExerciseDiffStatus.UNCHANGED, pressDiff.status)
+        assertEquals(AiExerciseDiffStatus.ADDED, raiseDiff.status)
+        assertEquals(90, flyDiff.after?.restSeconds)
+        assertEquals(14.0, flyDiff.after?.weightKg)
+        assertEquals(3, flyDiff.after?.setDetails?.size)
+        assertEquals(90, pressDiff.after?.restSeconds)
+        assertEquals(22.5, pressDiff.after?.weightKg)
+        assertEquals(settingsRepo.settings.value.logging.restTimerDefaultSec, raiseDiff.after?.restSeconds)
+
+        val proposal = AiActionProposal(id = "p_preserve", operations = listOf(op))
+        val (ok, _) = executor.commitProposal(proposal, EnStrings)
+        assertTrue(ok)
+        val saved = routineRepo.getRoutineById("rt_push_preserve")!!
+        assertEquals(90, saved.effectiveConfigs[0].restTimerSeconds)
+        assertEquals(14.0, saved.effectiveConfigs[0].targetWeightKg)
+        assertEquals(3, saved.effectiveConfigs[0].setConfigs.size)
+        assertEquals(90, saved.effectiveConfigs[1].restTimerSeconds)
+        assertEquals(22.5, saved.effectiveConfigs[1].targetWeightKg)
+    }
+
+    @Test
+    fun testThoughtTokensFilteredAndMalformedFunctionCallRecovered() = runBlocking {
+        val postedBodies = mutableListOf<String>()
+        val responses = ArrayDeque(
+            listOf(
+                // 1) Free/small model hits MALFORMED_FUNCTION_CALL without content
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL"}]}"""
+                ),
+                // 2) Clean retry returns internal thought scratchpad + visible answer + thoughtSignature
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"Internal reasoning scratchpad that must stay hidden"},{"text":"Rutin Push kamu sudah siap dijalankan.","thoughtSignature":"sig_keep"}]},"finishReason":"STOP"}]}"""
+                )
+            )
+        )
+        val client = GeminiApiClient(object : AiHttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>, timeoutMs: Int) =
+                error("Unexpected GET")
+            override suspend fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): AiHttpResponse {
+                postedBodies.add(body)
+                return responses.removeFirst()
+            }
+        })
+
+        val res = client.generateContent(
+            apiKey = "free-key",
+            modelId = "gemini-2.5-flash-lite",
+            systemInstruction = "Be helpful",
+            contents = Json.parseToJsonElement("""[{"role":"user","parts":[{"text":"cek push day"}]}]""").jsonArray,
+            functionDeclarations = Json.parseToJsonElement("""[{"name":"get_routines"}]""").jsonArray,
+            enableWebSearch = true,
+            reasoningDepth = AiReasoningDepth.BALANCED
+        )
+
+        assertEquals(2, postedBodies.size)
+        assertEquals("Rutin Push kamu sudah siap dijalankan.", res.text)
+        assertFalse(res.text.contains("Internal reasoning scratchpad"))
+        assertTrue(res.rawModelParts.toString().contains("sig_keep"))
+    }
+
+    @Test
+    fun testFreeModelOkeFollowUpRetainsToolsSnapshotAndProposalStatus() = runBlocking {
+        settingsRepo.update { it.copy(ai = it.ai.copy(modelId = "gemini-2.5-flash-lite")) }
+        val exId = exerciseRepo.exercises.value.first().id
+        val postedBodies = mutableListOf<String>()
+        val responses = ArrayDeque(
+            listOf(
+                // Turn 1 round 0: model stages creating a routine
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"stage_create_routine","args":{"title":"Push Day A","splitCategory":"Push","exercises":[{"exerciseId":"$exId"}]}}}]}}]}"""
+                ),
+                // Turn 1 round 1: model responds cleanly; AUTO_SAFE_ACTIONS commits proposal -> APPLIED
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"text":"Push Day A sudah dibuat. Mau dijadwalkan juga?"}]}}]}"""
+                ),
+                // Turn 2: user replies "oke"
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"text":"Siap, mau dijadwalkan hari apa?"}]}}]}"""
+                )
+            )
+        )
+        val transport = object : AiHttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>, timeoutMs: Int) =
+                AiHttpResponse(200, """{"models":[{"name":"models/gemini-2.5-flash-lite"}]}""")
+            override suspend fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int): AiHttpResponse {
+                postedBodies.add(body)
+                return responses.removeFirst()
+            }
+        }
+
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val service = KumaAiAgentService(
+            geminiClient = GeminiApiClient(transport),
+            toolExecutor = executor,
+            secretStore = InMemoryAiSecretStore("free-key"),
+            settingsRepository = settingsRepo,
+            databaseRepo = dbRepo
+        )
+
+        service.sendMessage("buatin rutin push day a", null, IdStrings, AppLanguage.ID)
+        repeat(80) {
+            if (!service.isWorking.value && service.messages.value.size >= 2) return@repeat
+            delay(25)
+        }
+        assertEquals(AiProposalStatus.APPLIED, service.messages.value.last().proposal?.status)
+
+        service.sendMessage("oke", null, IdStrings, AppLanguage.ID)
+        repeat(80) {
+            if (!service.isWorking.value && postedBodies.size >= 3 && service.messages.value.size >= 4) return@repeat
+            delay(25)
+        }
+
+        assertEquals(3, postedBodies.size)
+        val okeReqBody = postedBodies[2]
+        assertTrue(okeReqBody.contains("functionDeclarations"), "Mid-conversation 'oke' must keep tools")
+        assertTrue(okeReqBody.contains("<live_kuma_snapshot>"), "Mid-conversation 'oke' must keep DB snapshot")
+        assertTrue(okeReqBody.contains("MEV") && okeReqBody.contains("MRV"), "System prompt must carry KumaLift domain knowledge")
+        assertTrue(okeReqBody.contains("[Action status: APPLIED |"), "Prior proposal outcome must survive in chat history")
+        assertEquals("gemini-2.5-flash-lite", settingsRepo.settings.value.ai.modelId)
+    }
+
+    @Test
+    fun testWipeAllUserDataClearsAiMemoriesTaskRunsAndAuditLogs() = runBlocking {
+        val exId = exerciseRepo.exercises.value.first().id
+        val executor = KumaAiToolExecutor(
+            exerciseRepo, routineRepo, programRepo, scheduleRepo,
+            mesocycleRepo, readinessRepo, prRepo, workoutRepo, settingsRepo, dbRepo
+        )
+        val session = KumaAiToolSessionState()
+
+        executor.executeCall(
+            GeminiFunctionCall(
+                name = "remember_fact",
+                args = buildJsonObject {
+                    put("category", "PREFERENCE")
+                    put("content", "Prefers 3-minute rests on heavy compound lifts")
+                    put("importance", 4)
+                }
+            ),
+            session,
+            EnStrings
+        )
+
+        val responses = ArrayDeque(
+            listOf(
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"stage_create_routine","args":{"title":"Wipe Verification Day","splitCategory":"Upper","exercises":[{"exerciseId":"$exId"}]}}}]}}]}"""
+                ),
+                AiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"role":"model","parts":[{"text":"Created Wipe Verification Day."}]}}]}"""
+                )
+            )
+        )
+        val transport = object : AiHttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>, timeoutMs: Int) =
+                AiHttpResponse(200, """{"models":[{"name":"models/gemini-2.5-flash"}]}""")
+
+            override suspend fun postJson(url: String, headers: Map<String, String>, body: String, timeoutMs: Int) =
+                responses.removeFirst()
+        }
+        val service = KumaAiAgentService(
+            geminiClient = GeminiApiClient(transport),
+            toolExecutor = executor,
+            secretStore = InMemoryAiSecretStore("wipe-test-key"),
+            settingsRepository = settingsRepo,
+            databaseRepo = dbRepo
+        )
+        service.sendMessage("Create upper routine", null, EnStrings, AppLanguage.EN)
+        repeat(80) {
+            if (!service.isWorking.value && service.messages.value.size >= 2) return@repeat
+            delay(20)
+        }
+
+        assertTrue(dbRepo.getActiveAiMemories(20).isNotEmpty())
+        assertTrue(dbRepo.getRecentAiTaskRuns(5).isNotEmpty())
+        assertTrue(dbRepo.getRecentAiAuditLogs(10).isNotEmpty())
+        assertTrue(dbRepo.getAllAiChatMessages().isNotEmpty())
+
+        dbRepo.wipeAllUserData()
+
+        assertTrue(dbRepo.getActiveAiMemories(20).isEmpty())
+        assertTrue(dbRepo.getRecentAiTaskRuns(5).isEmpty())
+        assertTrue(dbRepo.getRecentAiAuditLogs(10).isEmpty())
+        assertTrue(dbRepo.getAllAiChatThreads().isEmpty())
+        assertTrue(dbRepo.getAllAiChatMessages().isEmpty())
     }
 }

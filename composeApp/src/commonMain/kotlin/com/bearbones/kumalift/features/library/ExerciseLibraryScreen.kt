@@ -1,9 +1,10 @@
 package com.bearbones.kumalift.features.library
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,29 +14,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,22 +45,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.bearbones.kumalift.core.designsystem.KumaCard
-import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.DropdownChipShape
+import com.bearbones.kumalift.core.designsystem.HairlineDivider
+import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaTheme
+import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
-import com.bearbones.kumalift.core.designsystem.PillShape
-import com.bearbones.kumalift.core.designsystem.isolateHorizontalScroll
+import com.bearbones.kumalift.core.designsystem.SearchFieldShape
+import com.bearbones.kumalift.core.designsystem.SectionLabel
+import com.bearbones.kumalift.core.designsystem.ThumbnailSquareShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
+import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.data.repository.ExerciseRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
@@ -92,7 +94,6 @@ fun ExerciseLibraryScreen(
     val activeWorkout by (workoutRepository?.activeWorkout ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
     val selectedExerciseForDetail = allExercises.find { it.id == selectedExerciseId }
 
-    // T10: Sub-navigation back handlers
     KumaBackHandler(enabled = selectedExerciseId != null) {
         selectedExerciseId = null
     }
@@ -111,7 +112,6 @@ fun ExerciseLibraryScreen(
             LibraryViewState.DETAIL -> {
                 val detailedExercise = selectedExerciseForDetail
                 if (detailedExercise != null) {
-                    // Keep detailed exercise updated with latest repository state (e.g. pinned notes)
                     val liveExercise = allExercises.find { it.id == detailedExercise.id } ?: detailedExercise
                     ExerciseDetailScreen(
                         exercise = liveExercise,
@@ -149,6 +149,7 @@ fun ExerciseLibraryScreen(
                 ExerciseCatalogList(
                     exerciseRepository = exerciseRepository,
                     workoutRepository = workoutRepository,
+                    settingsRepository = settingsRepository,
                     filterState = filterState,
                     listState = listState,
                     onOpenDetail = { selectedExerciseId = it.id },
@@ -167,6 +168,7 @@ fun ExerciseLibraryScreen(
 private fun ExerciseCatalogList(
     exerciseRepository: ExerciseRepository,
     workoutRepository: WorkoutRepository?,
+    settingsRepository: SettingsRepository?,
     filterState: LibraryFilterState,
     listState: LazyListState,
     onOpenDetail: (Exercise) -> Unit,
@@ -175,6 +177,8 @@ private fun ExerciseCatalogList(
 ) {
     val allExercises by exerciseRepository.exercises.collectAsState()
     val activeWorkout = workoutRepository?.activeWorkout?.collectAsState()?.value
+    val settings = settingsRepository?.settings?.collectAsState()?.value
+    val language = settings?.appearance?.language ?: AppLanguage.SYSTEM
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
@@ -192,44 +196,61 @@ private fun ExerciseCatalogList(
         }
     }
 
+    val muscleFilters = remember {
+        listOf<MuscleGroup?>(null) + MuscleGroup.entries.filter { it != MuscleGroup.FULL_BODY }
+    }
+    val selectedMuscleIdx = muscleFilters.indexOf(filterState.selectedMuscle).coerceAtLeast(0)
+
+    var showEquipmentMenu by remember { mutableStateOf(false) }
+    var showTypeMenu by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header Bar: "Exercises", "Create"
+            // Editorial Header: 34sp Title + Create CTA (>= 48dp hit target)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = s.exercisesTitle,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colors.textPrimary,
-                        fontSize = 22.sp
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        color = colors.textPrimary
                     )
                 )
 
-                Text(
-                    text = s.createExerciseButton,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accentText
-                    ),
-                    modifier = Modifier.clickable { onOpenCreate() }
-                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = LocalIndication.current,
+                            onClick = onOpenCreate
+                        )
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = s.createExerciseButton,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            color = colors.accentText
+                        )
+                    )
+                }
             }
 
             Column(
@@ -237,17 +258,14 @@ private fun ExerciseCatalogList(
                     .fillMaxSize()
                     .padding(horizontal = 20.dp)
             ) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Search Bar matching screenshot
+                // Search Bar: surface (#1A1A18), radius 16dp, height 52dp, NO border
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(KumaColors.SurfaceContainer)
-                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp),
+                        .height(52.dp)
+                        .clip(SearchFieldShape)
+                        .background(colors.surface)
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -256,7 +274,7 @@ private fun ExerciseCatalogList(
                         tint = colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Box(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.CenterStart
@@ -264,8 +282,11 @@ private fun ExerciseCatalogList(
                         if (filterState.searchQuery.isEmpty()) {
                             Text(
                                 text = s.searchExerciseHint,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                                color = colors.textSecondary.copy(alpha = 0.6f)
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = colors.textSecondary
+                                )
                             )
                         }
                         BasicTextField(
@@ -273,7 +294,6 @@ private fun ExerciseCatalogList(
                             onValueChange = { filterState.searchQuery = it },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 14.sp,
                                 color = colors.textPrimary
                             ),
                             cursorBrush = SolidColor(colors.accentText),
@@ -281,146 +301,168 @@ private fun ExerciseCatalogList(
                         )
                     }
                     if (filterState.searchQuery.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = s.close,
-                            tint = colors.textSecondary,
+                        Box(
                             modifier = Modifier
-                                .size(18.dp)
-                                .clickable { filterState.searchQuery = "" }
+                                .size(48.dp)
+                                .clickable { filterState.searchQuery = "" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = s.close,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Horizontal Scrollable Muscle Filter Tabs (underlined)
+                KumaUnderlineTabRow(
+                    labels = muscleFilters.map { it?.label(s) ?: s.allMusclesFilter },
+                    selectedIndex = selectedMuscleIdx,
+                    onSelect = { idx ->
+                        val picked = muscleFilters[idx]
+                        filterState.selectedMuscle = if (picked != null && filterState.selectedMuscle == picked) null else picked
+                    },
+                    scrollable = true
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Equipment & Type Compact Side-by-Side Dropdowns (44dp visual, >=48dp touch target)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        CompactFilterDropdownButton(
+                            label = filterState.selectedEquipment?.label ?: s.allEquipmentFilter,
+                            isActive = filterState.selectedEquipment != null,
+                            onClick = { showEquipmentMenu = true }
                         )
+                        DropdownMenu(
+                            expanded = showEquipmentMenu,
+                            onDismissRequest = { showEquipmentMenu = false },
+                            containerColor = colors.surface
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = s.allEquipmentFilter,
+                                        color = if (filterState.selectedEquipment == null) colors.accentText else colors.textPrimary
+                                    )
+                                },
+                                onClick = {
+                                    filterState.selectedEquipment = null
+                                    showEquipmentMenu = false
+                                }
+                            )
+                            Equipment.entries.forEach { eq ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = eq.label(s),
+                                            color = if (filterState.selectedEquipment == eq) colors.accentText else colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        filterState.selectedEquipment = eq
+                                        showEquipmentMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        CompactFilterDropdownButton(
+                            label = filterState.selectedMovementType?.label ?: s.allTypesFilter,
+                            isActive = filterState.selectedMovementType != null,
+                            onClick = { showTypeMenu = true }
+                        )
+                        DropdownMenu(
+                            expanded = showTypeMenu,
+                            onDismissRequest = { showTypeMenu = false },
+                            containerColor = colors.surface
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = s.allTypesFilter,
+                                        color = if (filterState.selectedMovementType == null) colors.accentText else colors.textPrimary
+                                    )
+                                },
+                                onClick = {
+                                    filterState.selectedMovementType = null
+                                    showTypeMenu = false
+                                }
+                            )
+                            MovementType.entries.forEach { mt ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = mt.label(s),
+                                            color = if (filterState.selectedMovementType == mt) colors.accentText else colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        filterState.selectedMovementType = mt
+                                        showTypeMenu = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Filter Row 1: Target Otot
-                LazyRow(
-                    modifier = Modifier.isolateHorizontalScroll(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
-                ) {
-                    item {
-                        FilterPill(
-                            label = s.allMusclesFilter,
-                            isSelected = filterState.selectedMuscle == null,
-                            onClick = { filterState.selectedMuscle = null }
-                        )
-                    }
-
-                    items(MuscleGroup.entries.filter { it != MuscleGroup.FULL_BODY }) { muscle ->
-                        FilterPill(
-                            label = muscle.label,
-                            isSelected = filterState.selectedMuscle == muscle,
-                            onClick = {
-                                filterState.selectedMuscle = if (filterState.selectedMuscle == muscle) null else muscle
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Filter Row 2: Alat / Equipment
-                LazyRow(
-                    modifier = Modifier.isolateHorizontalScroll(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
-                ) {
-                    item {
-                        FilterPill(
-                            label = s.allEquipmentFilter,
-                            isSelected = filterState.selectedEquipment == null,
-                            onClick = { filterState.selectedEquipment = null }
-                        )
-                    }
-
-                    items(Equipment.entries) { eq ->
-                        FilterPill(
-                            label = eq.label,
-                            isSelected = filterState.selectedEquipment == eq,
-                            onClick = {
-                                filterState.selectedEquipment = if (filterState.selectedEquipment == eq) null else eq
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Filter Row 3: Tipe Gerakan
-                LazyRow(
-                    modifier = Modifier.isolateHorizontalScroll(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
-                ) {
-                    item {
-                        FilterPill(
-                            label = s.allTypesFilter,
-                            isSelected = filterState.selectedMovementType == null,
-                            onClick = { filterState.selectedMovementType = null }
-                        )
-                    }
-
-                    items(MovementType.entries) { mt ->
-                        FilterPill(
-                            label = mt.label,
-                            isSelected = filterState.selectedMovementType == mt,
-                            onClick = {
-                                filterState.selectedMovementType = if (filterState.selectedMovementType == mt) null else mt
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Section Header: "Exercises (count)" + Reset Filter
+                // Formatted exercise count as SectionLabel + optional Reset action
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = s.exercisesCountHeader(filteredExercises.size),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary,
-                            fontSize = 16.sp
-                        )
+                    val countFormatted = NumberFormatUtils.formatIntegerWithSeparators(
+                        filteredExercises.size.toLong(),
+                        language
+                    )
+                    SectionLabel(
+                        text = "$countFormatted ${s.tabExercises}",
+                        maxLines = 2,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
 
                     if (filterState.isActive) {
-                        Text(
-                            text = s.resetFilters,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentText,
-                                fontSize = 12.sp
-                            ),
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .heightIn(min = 48.dp)
                                 .clickable { filterState.reset() }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SectionLabel(
+                                text = s.resetFilters,
+                                color = colors.accentText
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                HairlineDivider()
 
-                // Exercise Rows List
+                // Hairline Exercise List
                 LazyColumn(
                     state = listState,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .kumaKeyboardAvoidance(),
-                    contentPadding = PaddingValues(bottom = 90.dp)
+                    contentPadding = PaddingValues(bottom = 124.dp)
                 ) {
                     items(
                         items = filteredExercises,
@@ -434,8 +476,59 @@ private fun ExerciseCatalogList(
                             onAddClick = { onAddExercise(exercise) }
                         )
                     }
+                    item {
+                        Spacer(modifier = Modifier.navigationBarsPadding())
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactFilterDropdownButton(
+    label: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalKumaColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = LocalIndication.current,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clip(DropdownChipShape)
+                .background(colors.surface)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isActive) colors.accentText else colors.textPrimary
+                )
+            )
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = if (isActive) colors.accentText else colors.textSecondary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -449,107 +542,68 @@ private fun ExerciseRowItem(
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(KumaColors.SurfaceDim)
-            .clickable(onClick = onItemClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    HairlineRow(
+        minHeight = 76.dp,
+        contentPadding = PaddingValues(vertical = 12.dp),
+        onClick = onItemClick
     ) {
-        // Circular thumbnail with anatomical illustration (180x180 dataset style)
+        // 56dp square-rounded thumbnail (#F4F1EA backing so white dataset artwork stays crisp)
         ExerciseThumbnail(
             exercise = exercise,
-            size = 48.dp
+            size = 56.dp,
+            shape = ThumbnailSquareShape
         )
 
         Spacer(modifier = Modifier.width(14.dp))
 
-        // Title & Muscle Subtitle with end padding to prevent overlap with buttons
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp)
+                .padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 text = exercise.name,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                    fontSize = 16.sp
+                style = KumaTheme.typography.exerciseName.copy(
+                    color = colors.textPrimary
                 ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
             Text(
                 text = exercise.localizedMuscleSubtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = colors.textSecondary,
-                    fontSize = 13.sp
+                    color = colors.textSecondary
                 ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Action: "Tambah" / "Add" if active workout is running, else chevron right
         if (hasActiveWorkout) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.accentFill)
+                    .heightIn(min = 48.dp)
                     .clickable(onClick = onAddClick)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = s.addExerciseToWorkout,
                     maxLines = 1,
                     softWrap = false,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onAccentFill
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        color = colors.accentText
                     )
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
         }
 
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = colors.textSecondary.copy(alpha = 0.5f),
+            tint = colors.textSecondary,
             modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-@Composable
-private fun FilterPill(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = LocalKumaColors.current
-    Box(
-        modifier = Modifier
-            .clip(PillShape)
-            .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) colors.onAccentFill else colors.textPrimary
-            )
         )
     }
 }

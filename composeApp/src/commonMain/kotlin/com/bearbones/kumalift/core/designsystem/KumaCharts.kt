@@ -1,8 +1,10 @@
 package com.bearbones.kumalift.core.designsystem
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,12 +15,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,9 +74,9 @@ fun KumaSessionBarChart(
         else -> 4.dp
     }
 
-    val accentColor = if (colors.isDark) colors.accentFill else colors.accentChart
-    val gridColor = colors.border.copy(alpha = 0.4f)
-    val avgLineColor = colors.accentText.copy(alpha = 0.6f)
+    val accentColor = colors.accentFill
+    val gridColor = colors.border
+    val avgLineColor = colors.accentText.copy(alpha = 0.72f)
     val zeroLabel = NumberFormatUtils.formatIntegerWithSeparators(0L, language)
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -99,8 +103,6 @@ fun KumaSessionBarChart(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(KumaColors.SurfaceContainer)
                     .padding(bottom = bottomBaselinePad)
             ) {
                 val barPlotHeight = (this.maxHeight - topLabelArea - bottomBaselinePad).coerceAtLeast(1.dp)
@@ -143,10 +145,7 @@ fun KumaSessionBarChart(
                         val targetFraction = (item.valueDisplay / yMax).toFloat().coerceIn(0.06f, 1f)
                         val heightFraction = androidx.compose.animation.core.animateFloatAsState(
                             targetValue = targetFraction,
-                            animationSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioLowBouncy,
-                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-                            )
+                            animationSpec = KumaMotion.expressiveSpatialSpring()
                         ).value
                         val barColor = androidx.compose.animation.animateColorAsState(
                             targetValue = if (active) accentColor else colors.surfaceBright,
@@ -158,7 +157,10 @@ fun KumaSessionBarChart(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clickable {
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = LocalIndication.current
+                                ) {
                                     chartHaptic.performHapticFeedback(
                                         androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
                                     )
@@ -174,7 +176,8 @@ fun KumaSessionBarChart(
                                 overflow = TextOverflow.Clip,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = if (active) colors.accentText else colors.textSecondary
                                 )
                             )
@@ -183,7 +186,7 @@ fun KumaSessionBarChart(
                                 modifier = Modifier
                                     .width(26.dp)
                                     .height(barDp)
-                                    .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
+                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                                     .background(barColor)
                             )
                         }
@@ -201,21 +204,27 @@ fun KumaSessionBarChart(
         ) {
             bars.forEachIndexed { idx, item ->
                 val active = idx == selectedIndex
-                Text(
-                    text = item.xLabel,
+                Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clickable { onSelectBar(idx) },
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        color = if (active) colors.accentText else colors.textSubtle,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Text(
+                        text = item.xLabel,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontFeatureSettings = "tnum",
+                            color = if (active) colors.accentText else colors.textSecondary,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -228,8 +237,9 @@ fun ChartAxisTickText(label: String) {
         maxLines = 1,
         softWrap = false,
         style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 9.sp,
-            color = KumaColors.TextMuted
+            fontSize = 10.sp,
+            fontFeatureSettings = "tnum",
+            color = LocalKumaColors.current.textSecondary
         )
     )
 }

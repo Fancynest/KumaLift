@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Shape
+import com.bearbones.kumalift.core.designsystem.ThumbnailSquareShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -53,21 +55,21 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 fun ExerciseThumbnail(
     exercise: Exercise,
     modifier: Modifier = Modifier,
-    size: Dp = 50.dp
+    size: Dp = 56.dp,
+    shape: Shape = ThumbnailSquareShape
 ) {
-    val muscleColor = muscleAccentColor(exercise.primaryMuscle)
+    val colors = LocalKumaColors.current
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(Color.White)
-            .border(1.5.dp, muscleColor.copy(alpha = 0.5f), CircleShape),
+            .clip(shape)
+            .background(colors.textPrimary),
         contentAlignment = Alignment.Center
     ) {
         ExerciseThumbnailMedia(
             assetPath = exercise.thumbnailUrl,
             contentDescription = exercise.name,
-            modifier = Modifier.fillMaxSize().clip(CircleShape)
+            modifier = Modifier.fillMaxSize().clip(shape)
         )
     }
 }

@@ -7,22 +7,22 @@ import androidx.compose.ui.text.font.FontWeight
 import com.bearbones.kumalift.R
 
 @Composable
-actual fun rememberBarlowCondensedFontFamily(): FontFamily {
+actual fun rememberSpaceGroteskFontFamily(): FontFamily {
     return FontFamily(
-        Font(R.font.barlow_condensed_regular, FontWeight.Normal),
-        Font(R.font.barlow_condensed_medium, FontWeight.Medium),
-        Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
-        Font(R.font.barlow_condensed_bold, FontWeight.Bold),
-        Font(R.font.barlow_condensed_extrabold, FontWeight.ExtraBold)
+        Font(R.font.space_grotesk_medium, FontWeight.Normal),
+        Font(R.font.space_grotesk_medium, FontWeight.Medium),
+        Font(R.font.space_grotesk_bold, FontWeight.SemiBold),
+        Font(R.font.space_grotesk_bold, FontWeight.Bold),
+        Font(R.font.space_grotesk_bold, FontWeight.ExtraBold)
     )
 }
 
 @Composable
-actual fun rememberBarlowFontFamily(): FontFamily {
+actual fun rememberInterFontFamily(): FontFamily {
     return FontFamily(
-        Font(R.font.barlow_regular, FontWeight.Normal),
-        Font(R.font.barlow_medium, FontWeight.Medium),
-        Font(R.font.barlow_semibold, FontWeight.SemiBold),
-        Font(R.font.barlow_bold, FontWeight.Bold)
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.inter_bold, FontWeight.Bold)
     )
 }

@@ -8,6 +8,10 @@ expect class WorkoutReminderManager {
     fun syncSettings(settings: NotificationSettings, language: AppLanguage = AppLanguage.SYSTEM)
     fun hasNotificationPermission(): Boolean
     fun openNotificationSettings()
+    fun hasFullScreenIntentPermission(): Boolean
+    fun openFullScreenIntentSettings()
+    fun hasExactAlarmPermission(): Boolean
+    fun openExactAlarmSettings()
 }
 
 @Composable

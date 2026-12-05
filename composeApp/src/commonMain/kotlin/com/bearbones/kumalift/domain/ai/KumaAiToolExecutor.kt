@@ -71,8 +71,9 @@ private data class StageRoutineExerciseDto(
     val targetSets: Int = 3,
     val targetReps: Int = 10,
     val targetWeightKg: Double? = null,
-    val restTimerSeconds: Int = 75,
-    val setConfigs: List<StageRoutineSetDto> = emptyList()
+    val restTimerSeconds: Int = 90,
+    val setConfigs: List<StageRoutineSetDto> = emptyList(),
+    val preserveEmptySetConfigs: Boolean = false
 )
 
 @Serializable
@@ -348,7 +349,7 @@ class KumaAiToolExecutor(
 
         add(fnDecl(
             name = "stage_update_routine",
-            toolDoc = "Stage updating an EXISTING routine IN PLACE (keeping its routineId) for user approval. Always prefer this over stage_create_routine whenever the user wants to edit, sync, or modify an existing routine. Preserve targetWeightKg and per-set setConfigs when specified or shown in screenshots.",
+            toolDoc = "Stage updating an EXISTING routine IN PLACE (keeping its routineId) for user approval. STRICT PRESERVATION POLICY: Always call get_routines first if needed and ONLY modify the specific fields or exercises the user explicitly asked to change. Preserve every untouched exercise, targetSets, targetReps, targetWeightKg, restTimerSeconds, setConfigs, title, splitCategory, estimatedDurationMinutes, and scheduledDays verbatim; omit unchanged top-level fields.",
             props = {
                 putJsonObject("routineId") { put("type", "STRING") }
                 putJsonObject("title") { put("type", "STRING") }
@@ -459,7 +460,7 @@ class KumaAiToolExecutor(
 
         add(fnDecl(
             name = "stage_update_ai_preferences",
-            toolDoc = "Stage updating long-term AI coaching constraints/preferences (injuries, available equipment) remembered across chats.",
+            toolDoc = "Stage updating long-term AI coaching constraints/preferences (injuries, available equipment) remembered across chats. Only call when the user explicitly asks to save or change preferences.",
             props = {
                 putJsonObject("preferencesNote") { put("type", "STRING") }
             },
@@ -606,7 +607,7 @@ class KumaAiToolExecutor(
 
         add(fnDecl(
             name = "stage_update_program",
-            toolDoc = "Update an existing training program's name, goal category, description, active days, or make it the active program.",
+            toolDoc = "Update an existing training program's name, goal category, description, active days, or make it the active program. Only pass fields the user explicitly asked to change; preserve all other settings.",
             props = {
                 putJsonObject("programId") { put("type", "STRING") }
                 putJsonObject("name") { put("type", "STRING") }
@@ -991,7 +992,7 @@ class KumaAiToolExecutor(
                                 "exercises",
                                 r.effectiveConfigs.joinToString(", ") { cfg ->
                                     val wt = cfg.targetWeightKg?.let { " @ ${it}kg" } ?: ""
-                                    "${cfg.exercise.name} (${cfg.targetSets}x${cfg.targetReps}$wt)"
+                                    "${cfg.exercise.name} [id=${cfg.exercise.id}] (${cfg.targetSets}x${cfg.targetReps}$wt, rest ${cfg.restTimerSeconds}s)"
                                 }
                             )
                         })
@@ -1484,7 +1485,7 @@ class KumaAiToolExecutor(
         val routineId = args.str("routineId") ?: return errorJson("Missing routineId")
         val existing = routineRepository.getRoutineById(routineId) ?: return errorJson("Routine not found: $routineId")
         val exercises = args["exercises"]?.let { elem ->
-            val parsed = parseExercisesArg(elem) ?: return errorJson("Invalid exercises array")
+            val parsed = parseExercisesArg(elem, existing.effectiveConfigs) ?: return errorJson("Invalid exercises array")
             val missing = parsed.filter { item ->
                 val (ex, pending) = findExerciseByIdOrPending(item.exerciseId, session)
                 ex == null && pending == null
@@ -3389,7 +3390,7 @@ class KumaAiToolExecutor(
                     restTimerSeconds = (setDto.restTimerSeconds ?: defaultRest).coerceIn(15, 300)
                 )
             }
-        } else if (uniformWeight != null) {
+        } else if (uniformWeight != null && !preserveEmptySetConfigs) {
             val setsCount = targetSets.coerceIn(1, 12)
             val repsCount = targetReps.coerceIn(1, 50)
             (1..setsCount).map { idx ->
@@ -3416,30 +3417,81 @@ class KumaAiToolExecutor(
         )
     }
 
-    private fun parseExercisesArg(element: JsonElement?): List<StageRoutineExerciseDto>? {
+    private fun parseExercisesArg(
+        element: JsonElement?,
+        existingConfigs: List<RoutineExerciseConfig> = emptyList()
+    ): List<StageRoutineExerciseDto>? {
         val arr = element as? JsonArray ?: return null
         if (arr.isEmpty()) return null
+        val fallbackRest = settingsRepository.settings.value.logging.restTimerDefaultSec.coerceIn(15, 300)
+        val remainingExisting = existingConfigs.toMutableList()
         return arr.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
             val id = obj.str("exerciseId") ?: return@mapNotNull null
-            val defaultReps = (obj.intVal("targetReps") ?: 10).coerceIn(1, 50)
-            val uniformWeight = obj.doubleVal("targetWeightKg")?.takeIf { it > 0.0 }
-            val defaultRest = (obj.intVal("restTimerSeconds") ?: 75).coerceIn(15, 300)
-            val parsedSets = (obj["setConfigs"] as? JsonArray)?.mapNotNull { setElem ->
-                val setObj = setElem as? JsonObject ?: return@mapNotNull null
-                StageRoutineSetDto(
-                    reps = (setObj.intVal("reps") ?: defaultReps).coerceIn(1, 50),
-                    weightKg = setObj.doubleVal("weightKg")?.takeIf { it > 0.0 } ?: uniformWeight,
-                    restTimerSeconds = setObj.intVal("restTimerSeconds")?.coerceIn(15, 300)
-                )
-            }.orEmpty().take(12)
+            val prevIdx = remainingExisting.indexOfFirst { it.exercise.id == id }
+            val prev = if (prevIdx >= 0) remainingExisting.removeAt(prevIdx) else null
+
+            val explicitSets = obj.intVal("targetSets")?.coerceIn(1, 12)
+            val explicitReps = obj.intVal("targetReps")?.coerceIn(1, 50)
+            val explicitWeight = obj.doubleVal("targetWeightKg")?.takeIf { it > 0.0 }
+            val explicitRest = obj.intVal("restTimerSeconds")?.coerceIn(15, 300)
+
+            val resolvedReps = explicitReps ?: prev?.targetReps ?: 10
+            val resolvedWeight = explicitWeight ?: prev?.targetWeightKg
+            val resolvedRest = explicitRest ?: prev?.restTimerSeconds ?: fallbackRest
+
+            val rawSetsArray = obj["setConfigs"] as? JsonArray
+            val parsedSets = if (rawSetsArray != null && rawSetsArray.isNotEmpty()) {
+                rawSetsArray.mapIndexedNotNull { idx, setElem ->
+                    val setObj = setElem as? JsonObject ?: return@mapIndexedNotNull null
+                    val prevSet = prev?.setConfigs?.getOrNull(idx)
+                    StageRoutineSetDto(
+                        reps = (setObj.intVal("reps") ?: explicitReps ?: prevSet?.targetReps ?: resolvedReps).coerceIn(1, 50),
+                        weightKg = setObj.doubleVal("weightKg")?.takeIf { it > 0.0 }
+                            ?: explicitWeight
+                            ?: prevSet?.targetWeightKg
+                            ?: resolvedWeight,
+                        restTimerSeconds = setObj.intVal("restTimerSeconds")?.coerceIn(15, 300)
+                            ?: explicitRest
+                            ?: prevSet?.restTimerSeconds
+                    )
+                }.take(12)
+            } else if (prev != null && prev.setConfigs.isNotEmpty()) {
+                val targetCount = (explicitSets ?: prev.setConfigs.size).coerceIn(1, 12)
+                val kept = prev.setConfigs.take(targetCount).map { prevSet ->
+                    StageRoutineSetDto(
+                        reps = explicitReps ?: prevSet.targetReps,
+                        weightKg = explicitWeight ?: prevSet.targetWeightKg,
+                        restTimerSeconds = explicitRest ?: prevSet.restTimerSeconds
+                    )
+                }
+                if (targetCount > kept.size) {
+                    val template = kept.lastOrNull() ?: StageRoutineSetDto(resolvedReps, resolvedWeight, resolvedRest)
+                    kept + List(targetCount - kept.size) { template }
+                } else {
+                    kept
+                }
+            } else {
+                emptyList()
+            }
+
+            val resolvedSets = explicitSets
+                ?: parsedSets.size.takeIf { it > 0 }?.coerceIn(1, 12)
+                ?: prev?.targetSets
+                ?: 3
+
+            val preserveEmpty = prev != null &&
+                prev.setConfigs.isEmpty() &&
+                (rawSetsArray == null || rawSetsArray.isEmpty())
+
             StageRoutineExerciseDto(
                 exerciseId = id,
-                targetSets = (obj.intVal("targetSets") ?: parsedSets.size.takeIf { it > 0 } ?: 3).coerceIn(1, 12),
-                targetReps = defaultReps,
-                targetWeightKg = uniformWeight,
-                restTimerSeconds = defaultRest,
-                setConfigs = parsedSets
+                targetSets = resolvedSets,
+                targetReps = resolvedReps,
+                targetWeightKg = resolvedWeight,
+                restTimerSeconds = resolvedRest,
+                setConfigs = parsedSets,
+                preserveEmptySetConfigs = preserveEmpty
             )
         }.takeIf { it.isNotEmpty() }
     }

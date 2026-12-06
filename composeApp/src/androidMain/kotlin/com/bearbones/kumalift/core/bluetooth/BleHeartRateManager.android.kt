@@ -53,6 +53,7 @@ actual object BleHeartRateManager {
     private var activeGatt: BluetoothGatt? = null
     private var pendingDevice: BleHeartRateDevice? = null
     private var scanTimeoutJob: Job? = null
+    private val hrAdvertisingIds = linkedSetOf<String>()
     private val bleScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     var isTestMode: Boolean = false
 
@@ -78,14 +79,23 @@ actual object BleHeartRateManager {
             } catch (_: SecurityException) {
                 null
             } ?: return
+            val hasHrService = result.scanRecord?.serviceUuids?.any { it.uuid == HEART_RATE_SERVICE_UUID } == true
+            if (hasHrService) {
+                hrAdvertisingIds.add(device.address)
+            }
             val bleDevice = BleHeartRateDevice(
                 id = device.address,
                 name = name,
                 rssi = result.rssi
             )
             val current = _discoveredDevices.value
-            if (current.none { it.id == bleDevice.id }) {
-                _discoveredDevices.value = current + bleDevice
+            if (current.none { it.id == bleDevice.id } || hasHrService) {
+                val merged = (current.filterNot { it.id == bleDevice.id } + bleDevice)
+                    .sortedWith(
+                        compareByDescending<BleHeartRateDevice> { it.id in hrAdvertisingIds }
+                            .thenByDescending { it.rssi }
+                    )
+                _discoveredDevices.value = merged
             }
         }
 
@@ -196,6 +206,7 @@ actual object BleHeartRateManager {
         }
 
         try {
+            hrAdvertisingIds.clear()
             _discoveredDevices.value = emptyList()
             _isScanning.value = true
             scanner.startScan(scanCallback)

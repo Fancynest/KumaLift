@@ -35,6 +35,7 @@ object AndroidAppProvider {
 
 internal const val NOTIF_ID_REST_TIMER_ONGOING = 2002
 private const val NOTIF_ID_ALERT = 2003
+private const val NOTIF_ID_SMARTBAND_MIRROR = 2004
 private const val PREF_REST_TIMER_END_MS = "pending_rest_timer_end_ms"
 private const val PREF_REST_TIMER_ELAPSED_MS = "pending_rest_timer_elapsed_ms"
 private const val PREF_REST_TIMER_TOTAL_SEC = "pending_rest_timer_total_sec"
@@ -169,6 +170,64 @@ internal fun scheduleStandAloneMinuteTimer(context: Context, exerciseName: Strin
     notifyRestTimerStarted(nowEpoch + 60_000L, 60, exerciseName)
 }
 
+private fun postSmartbandRestMirrorIfEnabled(
+    context: Context,
+    settings: UserSettings,
+    remainingSeconds: Int,
+    exerciseName: String?
+) {
+    if (!settings.smartwatch.companionEnabled || !settings.smartwatch.liveTimerSync || remainingSeconds <= 0) {
+        cancelSmartbandRestMirror(context)
+        return
+    }
+    try {
+        val prefs = context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
+        val langStr = prefs.getString("language_code", null)
+        val appLanguage = runCatching {
+            if (langStr != null) AppLanguage.valueOf(langStr) else AppLanguage.SYSTEM
+        }.getOrDefault(AppLanguage.SYSTEM)
+        PlatformNotificationChannels.ensureChannels(context, appLanguage)
+        val strings = getStrings(context)
+        val mins = remainingSeconds / 60
+        val secs = remainingSeconds % 60
+        val timeStr = "${if (mins < 10) "0$mins" else "$mins"}:${if (secs < 10) "0$secs" else "$secs"}"
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val appIconRes = context.applicationInfo.icon.let { if (it != 0) it else android.R.drawable.ic_dialog_info }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            109,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, PlatformNotificationChannels.CHANNEL_SMARTBAND_MIRROR)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+        }
+        builder.setSmallIcon(appIconRes)
+            .setContentTitle(strings.smartbandRestMirrorTitle(exerciseName, timeStr))
+            .setContentText(strings.smartbandRestMirrorBody)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setLocalOnly(false)
+            .setShowWhen(true)
+            .setWhen(System.currentTimeMillis() + remainingSeconds * 1000L)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+        manager.notify(NOTIF_ID_SMARTBAND_MIRROR, builder.build())
+    } catch (_: Throwable) {}
+}
+
+private fun cancelSmartbandRestMirror(context: Context) {
+    try {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(NOTIF_ID_SMARTBAND_MIRROR)
+    } catch (_: Throwable) {}
+}
+
 actual fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exerciseName: String?) {
     val context = AndroidAppProvider.appContext ?: return
     lastOngoingExerciseName = exerciseName
@@ -192,6 +251,8 @@ actual fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exe
     } else {
         notifyRestTimerStopped()
     }
+    val initialSeconds = ((deltaMs + 999L) / 1000L).toInt()
+    postSmartbandRestMirrorIfEnabled(context, settings, initialSeconds, exerciseName)
 }
 
 actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int) {
@@ -211,6 +272,7 @@ actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int)
     } else {
         notifyRestTimerStopped()
     }
+    postSmartbandRestMirrorIfEnabled(context, settings, remainingSeconds, lastOngoingExerciseName)
 }
 
 actual fun notifyRestTimerStopped() {
@@ -219,6 +281,7 @@ actual fun notifyRestTimerStopped() {
     clearPendingRestTimer(context)
     cancelRestTimerAlarm(context)
     RestTimerForegroundService.stop(context)
+    cancelSmartbandRestMirror(context)
     try {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.cancel(NOTIF_ID_REST_TIMER_ONGOING)
@@ -233,6 +296,7 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
     clearPendingRestTimer(context)
     cancelRestTimerAlarm(context)
     RestTimerForegroundService.stop(context)
+    cancelSmartbandRestMirror(context)
     val settings = getUserSettings()
     if (!settings.notifications.ongoingWorkout && !settings.notifications.restTimerAlert) {
         try {
@@ -335,6 +399,7 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
     val context = AndroidAppProvider.appContext ?: return
     clearPendingRestTimer(context)
     cancelRestTimerAlarm(context)
+    cancelSmartbandRestMirror(context)
 
     val alreadyAlerted = synchronized(alertDedupLock) {
         if (targetEndEpochMs > 0L && lastAlertTargetEndMs == targetEndEpochMs) {
@@ -451,8 +516,11 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
             strings.restTimerNotificationText
         }
 
+        val mirrorWristFinish = settings.smartwatch.companionEnabled && settings.smartwatch.hapticAlertsOnWatch
         val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (isForegroundAndInteractive || !settings.notifications.restTimerAlert) {
+            if (isForegroundAndInteractive && mirrorWristFinish && settings.notifications.restTimerAlert) {
+                PlatformNotificationChannels.CHANNEL_SMARTBAND_ALERT
+            } else if (isForegroundAndInteractive || !settings.notifications.restTimerAlert) {
                 PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_SILENT
             } else if (playedDirectBackgroundAlarm || isLockedOrScreenOff) {
                 // Sound already handled cleanly by KumaSoundPlayer USAGE_ALARM (avoid double audio)
@@ -492,7 +560,8 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
             .setContentIntent(if (isLockedOrScreenOff && settings.notifications.restTimerAlert) fullScreenPendingIntent else contentIntent)
             .setOngoing(isLockedOrScreenOff && settings.notifications.restTimerAlert)
             .setAutoCancel(!(isLockedOrScreenOff && settings.notifications.restTimerAlert))
-            .setOnlyAlertOnce(isForegroundAndInteractive)
+            .setOnlyAlertOnce(isForegroundAndInteractive && !mirrorWristFinish)
+            .setLocalOnly(false)
             .setShowWhen(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setUsesChronometer(false)

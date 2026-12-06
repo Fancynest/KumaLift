@@ -95,6 +95,7 @@ fun SmartwatchSettingsPage(
     val statusText = if (isConnected) s.smartwatchConnectedStatus else s.smartwatchDisconnectedStatus
 
     var bluetoothErrorMessage by remember { mutableStateOf<String?>(null) }
+    var testAlertFeedback by remember { mutableStateOf<String?>(null) }
 
     val requestBluetoothPermission = rememberBluetoothPermissionLauncher { granted ->
         if (granted) {
@@ -129,7 +130,233 @@ fun SmartwatchSettingsPage(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Connection Status Card
+                // 1. Smartband & Watch Sync Preferences + Notification Bridge Card (Works with Huawei Band 6, Mi Band, Amazfit & Wear OS)
+                val isCompanionOn = settings.smartwatch.companionEnabled
+                val bridgeBadgeColor = if (isCompanionOn) colors.recoveryFresh else colors.textSecondary
+                KumaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    backgroundColor = KumaColors.SurfaceContainerLow,
+                    cornerRadius = 16.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Watch,
+                                    contentDescription = null,
+                                    tint = colors.accentText,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = s.smartbandBridgeTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.textPrimary
+                                    )
+                                )
+                            }
+
+                            if (isCompanionOn) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(bridgeBadgeColor.copy(alpha = 0.15f))
+                                        .border(1.dp, bridgeBadgeColor, PillShape)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = s.smartbandBridgeActiveStatus,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = bridgeBadgeColor,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        // Master Toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = s.smartwatchCompanionEnabled,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
+                            Switch(
+                                checked = settings.smartwatch.companionEnabled,
+                                onCheckedChange = { checked ->
+                                    testAlertFeedback = null
+                                    settingsRepository.update {
+                                        it.copy(smartwatch = it.smartwatch.copy(companionEnabled = checked))
+                                    }
+                                    if (checked) {
+                                        SmartwatchCompanionManager.connect()
+                                    } else {
+                                        SmartwatchCompanionManager.disconnect()
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.accentText,
+                                    checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
+                                )
+                            )
+                        }
+
+                        // Live Timer Sync
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = s.smartwatchLiveTimerSync,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                )
+                                Text(
+                                    text = s.smartwatchLiveTimerSyncDesc,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.textSecondary
+                                    )
+                                )
+                            }
+                            Switch(
+                                checked = settings.smartwatch.liveTimerSync,
+                                onCheckedChange = { checked ->
+                                    settingsRepository.update {
+                                        it.copy(smartwatch = it.smartwatch.copy(liveTimerSync = checked))
+                                    }
+                                },
+                                enabled = settings.smartwatch.companionEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.accentText,
+                                    checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
+                                )
+                            )
+                        }
+
+                        // Haptics on Watch / Band
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = s.smartwatchHaptics,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                )
+                                Text(
+                                    text = s.smartwatchHapticsDesc,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.textSecondary
+                                    )
+                                )
+                            }
+                            Switch(
+                                checked = settings.smartwatch.hapticAlertsOnWatch,
+                                onCheckedChange = { checked ->
+                                    settingsRepository.update {
+                                        it.copy(smartwatch = it.smartwatch.copy(hapticAlertsOnWatch = checked))
+                                    }
+                                },
+                                enabled = settings.smartwatch.companionEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.accentText,
+                                    checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
+                                )
+                            )
+                        }
+
+                        // Clear setup instructions for Huawei Band 6 / Mi Band / Amazfit
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceVariant.copy(alpha = 0.6f))
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = colors.accentText,
+                                modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                            )
+                            Text(
+                                text = s.smartbandBridgeGuide,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = colors.textSecondary,
+                                    lineHeight = 16.sp
+                                )
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isCompanionOn) colors.accentFill else colors.surfaceVariant)
+                                .clickable(enabled = isCompanionOn) {
+                                    val sent = SmartwatchCompanionManager.sendTestWristAlert(
+                                        title = s.smartwatchTestAlertTitle,
+                                        message = s.smartwatchTestAlertBody
+                                    )
+                                    testAlertFeedback = if (sent) s.smartwatchTestAlertSent else s.notificationPermissionRequiredTitle
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.smartwatchTestAlertAction,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCompanionOn) colors.onAccentFill else colors.textSecondary
+                                )
+                            )
+                        }
+
+                        testAlertFeedback?.let { feedback ->
+                            Text(
+                                text = feedback,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 2. Direct Watch Connection (Wear OS / Apple Watch) Card
                 KumaCard(
                     modifier = Modifier.fillMaxWidth(),
                     backgroundColor = KumaColors.SurfaceContainerLow,
@@ -190,7 +417,6 @@ fun SmartwatchSettingsPage(
                             )
                         )
 
-                        // Non-Wear OS notice (Huawei Band, Mi Band, Garmin)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -249,124 +475,6 @@ fun SmartwatchSettingsPage(
                                     )
                                 )
                             }
-                        }
-                    }
-                }
-
-                // Companion Preferences Card
-                KumaCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    backgroundColor = KumaColors.SurfaceContainerLow,
-                    cornerRadius = 16.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        // Master Toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = s.smartwatchCompanionEnabled,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        color = colors.textPrimary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                )
-                            }
-                            Switch(
-                                checked = settings.smartwatch.companionEnabled,
-                                onCheckedChange = { checked ->
-                                    settingsRepository.update {
-                                        it.copy(smartwatch = it.smartwatch.copy(companionEnabled = checked))
-                                    }
-                                    if (checked) {
-                                        SmartwatchCompanionManager.connect()
-                                    } else {
-                                        SmartwatchCompanionManager.disconnect()
-                                    }
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.accentText,
-                                    checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
-                                )
-                            )
-                        }
-
-                        // Live Timer Sync
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = s.smartwatchLiveTimerSync,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        color = colors.textPrimary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                )
-                                Text(
-                                    text = s.smartwatchLiveTimerSyncDesc,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = colors.textSecondary
-                                    )
-                                )
-                            }
-                            Switch(
-                                checked = settings.smartwatch.liveTimerSync,
-                                onCheckedChange = { checked ->
-                                    settingsRepository.update {
-                                        it.copy(smartwatch = it.smartwatch.copy(liveTimerSync = checked))
-                                    }
-                                },
-                                enabled = settings.smartwatch.companionEnabled,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.accentText,
-                                    checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
-                                )
-                            )
-                        }
-
-                        // Haptics on Watch
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = s.smartwatchHaptics,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        color = colors.textPrimary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                )
-                                Text(
-                                    text = s.smartwatchHapticsDesc,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = colors.textSecondary
-                                    )
-                                )
-                            }
-                            Switch(
-                                checked = settings.smartwatch.hapticAlertsOnWatch,
-                                onCheckedChange = { checked ->
-                                    settingsRepository.update {
-                                        it.copy(smartwatch = it.smartwatch.copy(hapticAlertsOnWatch = checked))
-                                    }
-                                },
-                                enabled = settings.smartwatch.companionEnabled,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.accentText,
-                                    checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
-                                )
-                            )
                         }
                     }
                 }

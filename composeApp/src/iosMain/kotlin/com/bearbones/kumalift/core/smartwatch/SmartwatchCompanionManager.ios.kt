@@ -126,6 +126,11 @@ actual object SmartwatchCompanionManager {
         session.sendMessage(msg, replyHandler = null, errorHandler = null)
     }
 
+    actual fun sendTestWristAlert(title: String, message: String): Boolean {
+        sendHapticPulse()
+        return _connectionStatus.value == SmartwatchConnectionStatus.CONNECTED
+    }
+
     actual fun registerEventListener(listener: (SmartwatchSyncEvent) -> Unit) {
         eventListener = listener
     }

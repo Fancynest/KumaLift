@@ -14,6 +14,7 @@ expect object SmartwatchCompanionManager {
     fun sendActiveWorkoutUpdate(payload: SmartwatchWorkoutPayload)
     fun sendRestTimerTick(remainingSeconds: Int)
     fun sendHapticPulse()
+    fun sendTestWristAlert(title: String, message: String): Boolean
     fun registerEventListener(listener: (SmartwatchSyncEvent) -> Unit)
     fun unregisterEventListener()
 }

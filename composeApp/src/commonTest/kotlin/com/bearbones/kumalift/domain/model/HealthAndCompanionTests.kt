@@ -137,4 +137,50 @@ class HealthAndCompanionTests {
         assertEquals(0.0, WorkoutHealthRecord.estimateCalories(durationMinutes = 30.0, bodyWeightKg = Double.POSITIVE_INFINITY))
         assertEquals(0.0, WorkoutHealthRecord.estimateCalories(durationMinutes = 30.0, intensityMet = -2.0))
     }
+
+    @Test
+    fun testStrengthLevelEvaluatorAndBirthYearParsing() {
+        val bench = Exercise(
+            id = "ex_bench",
+            name = "Barbell Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND,
+            currentPrWeightKg = 90.0,
+            currentPrReps = 5
+        )
+        // Incomplete profile: 1/3 (only sex set)
+        val partial = StrengthLevelEvaluator.evaluate(
+            exercise = bench,
+            profile = ProfileSettings(sex = AthleteSex.MALE)
+        )
+        assertEquals(1, partial.completedFieldsCount)
+        assertNull(partial.tier)
+
+        // Complete male 75kg profile with birthday string containing year -> 3/3 + Intermediate/Advanced tier
+        val complete = StrengthLevelEvaluator.evaluate(
+            exercise = bench,
+            profile = ProfileSettings(
+                sex = AthleteSex.MALE,
+                birthday = "15 January 1999",
+                bodyweightKg = 75.0
+            )
+        )
+        assertEquals(3, complete.completedFieldsCount)
+        assertEquals(1999, StrengthLevelEvaluator.extractBirthYear("15 January 1999"))
+        assertNotNull(complete.tier)
+        assertTrue(complete.bodyweightRatio!! > 1.0)
+
+        // Complete profile with 0 PR -> 3/3 complete, tier remains null cleanly
+        val noPr = StrengthLevelEvaluator.evaluate(
+            exercise = bench.copy(currentPrWeightKg = null, currentPrReps = null),
+            profile = ProfileSettings(
+                sex = AthleteSex.FEMALE,
+                birthYear = 2001,
+                bodyweightKg = 55.0
+            )
+        )
+        assertEquals(3, noPr.completedFieldsCount)
+        assertNull(noPr.tier)
+    }
 }

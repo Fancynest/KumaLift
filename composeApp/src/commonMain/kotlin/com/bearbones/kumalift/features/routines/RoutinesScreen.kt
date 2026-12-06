@@ -118,6 +118,8 @@ fun RoutinesScreen(
     listState: LazyListState = rememberLazyListState(),
     initialSharedPlanInput: String? = null,
     onConsumeSharedPlanInput: () -> Unit = {},
+    isTabActive: Boolean = true,
+    onSubViewActiveChanged: ((Boolean) -> Unit)? = null,
     onStartRoutine: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -223,19 +225,25 @@ fun RoutinesScreen(
     var programToDelete by remember { mutableStateOf<TrainingProgram?>(null) }
     var routineToDelete by remember { mutableStateOf<RoutineBlueprint?>(null) }
 
+    val hasNestedFlow = showCreateRoutineScreen ||
+        selectedRoutineForDetail != null ||
+        showProgramSelectorModal ||
+        showCreateProgramModal ||
+        programBeingEdited != null ||
+        programToDelete != null ||
+        routineToDelete != null ||
+        planToShare != null ||
+        programImageToShare != null ||
+        showQrScannerModal ||
+        showImportPlanModal
+
+    LaunchedEffect(hasNestedFlow) {
+        onSubViewActiveChanged?.invoke(hasNestedFlow)
+    }
+
     // Back handling
     KumaBackHandler(
-        enabled = showCreateRoutineScreen ||
-            selectedRoutineForDetail != null ||
-            showProgramSelectorModal ||
-            showCreateProgramModal ||
-            programBeingEdited != null ||
-            programToDelete != null ||
-            routineToDelete != null ||
-            planToShare != null ||
-            programImageToShare != null ||
-            showQrScannerModal ||
-            showImportPlanModal
+        enabled = isTabActive && hasNestedFlow
     ) {
         when {
             programImageToShare != null -> programImageToShare = null

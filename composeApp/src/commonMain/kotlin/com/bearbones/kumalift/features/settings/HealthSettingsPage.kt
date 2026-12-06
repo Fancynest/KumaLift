@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,10 +69,49 @@ fun HealthSettingsPage(
     val scope = rememberCoroutineScope()
 
     var syncStatus by remember { mutableStateOf(HealthSyncManager.getStatus()) }
+    var lastObservedBodyReadPermission by remember {
+        mutableStateOf(
+            HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()
+        )
+    }
+
+    val bodySyncController = rememberHealthBodyMetricsSyncController(
+        settingsRepository = settingsRepository,
+        onStatusUpdated = { updatedStatus -> syncStatus = updatedStatus }
+    )
+
+    LaunchedEffect(Unit) {
+        syncStatus = HealthSyncManager.refreshStatus()
+        val hasBodyPerm = HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()
+        if (hasBodyPerm && (
+                (settings.health.healthEnabled && settings.health.syncBodyMetrics) ||
+                    (settings.profile.bodyweightKg == null || settings.profile.heightCm == null)
+                )
+        ) {
+            bodySyncController.syncNow()
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         scope.launch {
             syncStatus = HealthSyncManager.refreshStatus()
+            val hasBodyPermNow = HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()
+            val newlyGrantedExternally = !lastObservedBodyReadPermission && hasBodyPermNow
+            lastObservedBodyReadPermission = hasBodyPermNow
+            if (newlyGrantedExternally) {
+                settingsRepository.update {
+                    it.copy(
+                        health = it.health.copy(
+                            healthEnabled = true,
+                            syncBodyMetrics = true,
+                            readBodyWeight = true
+                        )
+                    )
+                }
+            }
+            if (hasBodyPermNow && (newlyGrantedExternally || (settingsRepository.settings.value.health.healthEnabled && settingsRepository.settings.value.health.syncBodyMetrics))) {
+                bodySyncController.syncNow()
+            }
         }
         onPauseOrDispose {}
     }
@@ -186,9 +226,13 @@ fun HealthSettingsPage(
                                     it.copy(
                                         health = it.health.copy(
                                             healthEnabled = true,
-                                            syncBodyMetrics = HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission() || it.health.syncBodyMetrics
+                                            syncBodyMetrics = HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission() || it.health.syncBodyMetrics,
+                                            readBodyWeight = HealthSyncManager.hasWeightReadPermission() || it.health.readBodyWeight
                                         )
                                     )
+                                }
+                                if (HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()) {
+                                    bodySyncController.syncNow()
                                 }
                             }
                         }
@@ -257,6 +301,9 @@ fun HealthSettingsPage(
                                     settingsRepository.update {
                                         it.copy(health = it.health.copy(healthEnabled = checked))
                                     }
+                                    if (checked && settings.health.syncBodyMetrics) {
+                                        bodySyncController.syncNow()
+                                    }
                                 },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = colors.accentText,
@@ -312,10 +359,6 @@ fun HealthSettingsPage(
                 }
 
                 // Weight & Height Sync Card + Partial Permission Breakdown
-                val bodySyncController = rememberHealthBodyMetricsSyncController(
-                    settingsRepository = settingsRepository,
-                    onStatusUpdated = { updatedStatus -> syncStatus = updatedStatus }
-                )
                 KumaCard(
                     modifier = Modifier.fillMaxWidth(),
                     backgroundColor = KumaColors.SurfaceContainerLow,
@@ -356,6 +399,9 @@ fun HealthSettingsPage(
                                                 writeBodyWeight = checked
                                             )
                                         )
+                                    }
+                                    if (checked && settings.health.healthEnabled) {
+                                        bodySyncController.syncNow()
                                     }
                                 },
                                 enabled = settings.health.healthEnabled,

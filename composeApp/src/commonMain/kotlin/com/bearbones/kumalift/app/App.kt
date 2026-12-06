@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ShowChart
@@ -31,10 +33,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -45,10 +49,13 @@ import com.bearbones.kumalift.core.designsystem.GlassNavDestination
 import com.bearbones.kumalift.core.designsystem.LocalKumaBottomNavClearance
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.bearbones.kumalift.core.ai.rememberAiSecretStore
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.resolveAppStrings
@@ -89,6 +96,8 @@ import com.bearbones.kumalift.features.progress.ProgressAnalyticsScreen
 import com.bearbones.kumalift.features.routines.RoutinesScreen
 import com.bearbones.kumalift.features.settings.SettingsDestination
 import com.bearbones.kumalift.features.settings.SettingsScreen
+import com.bearbones.kumalift.features.settings.syncHealthBodyMetricsSilently
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bearbones.kumalift.features.summary.WorkoutSummaryScreen
 
 @Composable
@@ -230,6 +239,19 @@ fun App() {
         com.bearbones.kumalift.core.notification.syncPlatformNotificationChannels(settings.appearance.language)
     }
 
+    LaunchedEffect(settings.health.healthEnabled, settings.health.syncBodyMetrics) {
+        if (settings.health.healthEnabled && settings.health.syncBodyMetrics) {
+            syncHealthBodyMetricsSilently(settingsRepository)
+        }
+    }
+
+    LifecycleResumeEffect(Unit) {
+        coroutineScope.launch {
+            syncHealthBodyMetricsSilently(settingsRepository)
+        }
+        onPauseOrDispose {}
+    }
+
     // Root back handler: Screen-specific sub-navigation handlers (e.g. ExerciseDetail,
     // CreateExercise, Settings sub-menus) register their own KumaBackHandler inside their
     // respective composables, which takes priority because they are deeper in the composition tree.
@@ -289,139 +311,237 @@ fun App() {
                         0.dp
                     }
 
-                    // Tab content scrolls cleanly behind the floating liquid-glass navbar
+                    // Tab content slides seamlessly side-by-side behind the floating liquid-glass navbar
+                    val pagerState = rememberPagerState(
+                        initialPage = navigator.selectedTab.ordinal,
+                        pageCount = { Tab.entries.size }
+                    )
+                    var navbarDragSlot by remember { mutableStateOf<Float?>(null) }
+                    var warmBeyondPageCount by remember { mutableIntStateOf(1) }
+                    var isRoutinesSubViewOpen by remember { mutableStateOf(false) }
+                    var isLibrarySubViewOpen by remember { mutableStateOf(false) }
+                    var isProgrammaticScroll by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(Unit) {
+                        delay(1500)
+                        warmBeyondPageCount = Tab.entries.lastIndex
+                    }
+
+                    LaunchedEffect(navbarDragSlot) {
+                        val slot = navbarDragSlot ?: return@LaunchedEffect
+                        val clamped = slot.coerceIn(0f, Tab.entries.lastIndex.toFloat())
+                        val page = clamped.roundToInt().coerceIn(0, Tab.entries.lastIndex)
+                        val fraction = (clamped - page).coerceIn(-0.5f, 0.5f)
+                        pagerState.scrollToPage(page, fraction)
+                    }
+
+                    LaunchedEffect(navigator.selectedTab, navbarDragSlot == null) {
+                        if (navbarDragSlot != null) return@LaunchedEffect
+                        val targetPage = navigator.selectedTab.ordinal
+                        if (pagerState.currentPage != targetPage ||
+                            abs(pagerState.currentPageOffsetFraction) > 0.005f
+                        ) {
+                            isProgrammaticScroll = true
+                            try {
+                                pagerState.animateScrollToPage(
+                                    page = targetPage,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.88f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            } finally {
+                                isProgrammaticScroll = false
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(pagerState) {
+                        var wasUserSwiping = false
+                        snapshotFlow {
+                            Triple(
+                                pagerState.isScrollInProgress,
+                                pagerState.currentPage,
+                                navbarDragSlot != null
+                            )
+                        }.collect { (scrolling, page, isNavDragging) ->
+                            if (isNavDragging || isProgrammaticScroll) {
+                                wasUserSwiping = false
+                            } else if (scrolling) {
+                                wasUserSwiping = true
+                            } else if (wasUserSwiping) {
+                                wasUserSwiping = false
+                                val settledTab = Tab.entries.getOrNull(page)
+                                if (settledTab != null && settledTab != navigator.selectedTab) {
+                                    navigator.selectTab(settledTab)
+                                }
+                            }
+                        }
+                    }
+
+                    val isTabSubViewOpen = (navigator.selectedTab == Tab.ROUTINES && isRoutinesSubViewOpen) ||
+                        (navigator.selectedTab == Tab.LIBRARY && isLibrarySubViewOpen)
+
                     CompositionLocalProvider(LocalKumaBottomNavClearance provides activeBottomNavClearance) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .hazeSource(state = hazeState)
                         ) {
-                            saveableStateHolder.SaveableStateProvider(navigator.selectedTab) {
-                            when (navigator.selectedTab) {
-                                Tab.HOME -> HomeScreen(
-                                    workoutRepository = workoutRepository,
-                                    settingsRepository = settingsRepository,
-                                    routineRepository = routineRepository,
-                                    trainingProgramRepository = trainingProgramRepository,
-                                    personalRecordRepository = personalRecordRepository,
-                                    workoutScheduleRepository = workoutScheduleRepository,
-                                    mesocycleRepository = mesocycleRepository,
-                                    dailyReadinessRepository = dailyReadinessRepository,
-                                    onStartWorkout = startTodayOrFreestyle,
-                                    onStartFreestyle = {
-                                        if (workoutRepository.activeWorkout.value == null) {
-                                            workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
-                                        }
-                                        navigator.push(Overlay.ActiveLogger)
-                                    },
-                                    onOpenSettings = {
-                                        navigator.pendingSettingsDestinationName = null
-                                        navigator.push(Overlay.Settings)
-                                    },
-                                    onOpenAiChat = { navigator.push(Overlay.AiChat) }
-                                )
-                                Tab.ROUTINES -> RoutinesScreen(
-                                    routineRepository = routineRepository,
-                                    workoutRepository = workoutRepository,
-                                    trainingProgramRepository = trainingProgramRepository,
-                                    exerciseRepository = exerciseRepository,
-                                    settingsRepository = settingsRepository,
-                                    listState = routinesListState,
-                                    initialSharedPlanInput = pendingDeepLinkPlan,
-                                    onConsumeSharedPlanInput = { WorkoutPlanDeepLinkBus.consume() },
-                                    onStartRoutine = { navigator.push(Overlay.ActiveLogger) }
-                                )
-                                Tab.LIBRARY -> ExerciseLibraryScreen(
-                                    exerciseRepository = exerciseRepository,
-                                    workoutRepository = workoutRepository,
-                                    settingsRepository = settingsRepository,
-                                    filterState = libraryFilterState,
-                                    listState = libraryListState,
-                                    onExerciseSelected = {
-                                        if (activeWorkout != null) {
-                                            navigator.push(Overlay.ActiveLogger)
-                                        }
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = warmBeyondPageCount,
+                                userScrollEnabled = navigator.currentOverlay == null &&
+                                    !isTabSubViewOpen &&
+                                    navbarDragSlot == null,
+                                key = { Tab.entries[it] },
+                                modifier = Modifier.fillMaxSize()
+                            ) { pageIndex ->
+                                val tab = Tab.entries[pageIndex]
+                                saveableStateHolder.SaveableStateProvider(tab) {
+                                    when (tab) {
+                                        Tab.HOME -> HomeScreen(
+                                            workoutRepository = workoutRepository,
+                                            settingsRepository = settingsRepository,
+                                            routineRepository = routineRepository,
+                                            trainingProgramRepository = trainingProgramRepository,
+                                            personalRecordRepository = personalRecordRepository,
+                                            workoutScheduleRepository = workoutScheduleRepository,
+                                            mesocycleRepository = mesocycleRepository,
+                                            dailyReadinessRepository = dailyReadinessRepository,
+                                            onStartWorkout = startTodayOrFreestyle,
+                                            onStartFreestyle = {
+                                                if (workoutRepository.activeWorkout.value == null) {
+                                                    workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
+                                                }
+                                                navigator.push(Overlay.ActiveLogger)
+                                            },
+                                            onOpenSettings = {
+                                                navigator.pendingSettingsDestinationName = null
+                                                navigator.push(Overlay.Settings)
+                                            },
+                                            onOpenAiChat = { navigator.push(Overlay.AiChat) }
+                                        )
+                                        Tab.ROUTINES -> RoutinesScreen(
+                                            routineRepository = routineRepository,
+                                            workoutRepository = workoutRepository,
+                                            trainingProgramRepository = trainingProgramRepository,
+                                            exerciseRepository = exerciseRepository,
+                                            settingsRepository = settingsRepository,
+                                            listState = routinesListState,
+                                            initialSharedPlanInput = pendingDeepLinkPlan,
+                                            onConsumeSharedPlanInput = { WorkoutPlanDeepLinkBus.consume() },
+                                            isTabActive = navigator.selectedTab == Tab.ROUTINES,
+                                            onSubViewActiveChanged = { isRoutinesSubViewOpen = it },
+                                            onStartRoutine = { navigator.push(Overlay.ActiveLogger) }
+                                        )
+                                        Tab.LIBRARY -> ExerciseLibraryScreen(
+                                            exerciseRepository = exerciseRepository,
+                                            workoutRepository = workoutRepository,
+                                            settingsRepository = settingsRepository,
+                                            filterState = libraryFilterState,
+                                            listState = libraryListState,
+                                            isTabActive = navigator.selectedTab == Tab.LIBRARY,
+                                            onSubViewActiveChanged = { isLibrarySubViewOpen = it },
+                                            onExerciseSelected = {
+                                                if (activeWorkout != null) {
+                                                    navigator.push(Overlay.ActiveLogger)
+                                                }
+                                            }
+                                        )
+                                        Tab.PROGRESS -> ProgressAnalyticsScreen(
+                                            personalRecordRepository = personalRecordRepository,
+                                            settingsRepository = settingsRepository,
+                                            workoutRepository = workoutRepository,
+                                            listState = progressListState
+                                        )
+                                        Tab.ME -> MeScreen(
+                                            workoutRepository = workoutRepository,
+                                            settingsRepository = settingsRepository,
+                                            personalRecordRepository = personalRecordRepository,
+                                            progressPhotoRepository = progressPhotoRepository,
+                                            onNavigateToSettings = { navigator.push(Overlay.Settings) },
+                                            onNavigateToProgress = { navigator.selectTab(Tab.PROGRESS) },
+                                            onNavigateToLibrary = { navigator.selectTab(Tab.LIBRARY) },
+                                            onNavigateToRoutines = { navigator.selectTab(Tab.ROUTINES) },
+                                            onOpenProgressPhotos = { navigator.push(Overlay.ProgressPhotos) },
+                                            onStartWorkout = startTodayOrFreestyle
+                                        )
                                     }
-                                )
-                                Tab.PROGRESS -> ProgressAnalyticsScreen(
-                                    personalRecordRepository = personalRecordRepository,
-                                    settingsRepository = settingsRepository,
-                                    workoutRepository = workoutRepository,
-                                    listState = progressListState
-                                )
-                                Tab.ME -> MeScreen(
-                                    workoutRepository = workoutRepository,
-                                    settingsRepository = settingsRepository,
-                                    personalRecordRepository = personalRecordRepository,
-                                    progressPhotoRepository = progressPhotoRepository,
-                                    onNavigateToSettings = { navigator.push(Overlay.Settings) },
-                                    onNavigateToProgress = { navigator.selectTab(Tab.PROGRESS) },
-                                    onNavigateToLibrary = { navigator.selectTab(Tab.LIBRARY) },
-                                    onNavigateToRoutines = { navigator.selectTab(Tab.ROUTINES) },
-                                    onOpenProgressPhotos = { navigator.push(Overlay.ProgressPhotos) },
-                                    onStartWorkout = startTodayOrFreestyle
-                                )
-                            }
-                        }
-                    }
-
-                    // Floating Liquid-Glass Bottom Navigation overlay
-                    if (navigator.currentOverlay == null) {
-                        val onSelectNavTab: (Tab) -> Unit = { targetTab ->
-                            if (navigator.selectedTab == targetTab) {
-                                when (targetTab) {
-                                    Tab.ROUTINES -> coroutineScope.launch { routinesListState.animateScrollToItem(0) }
-                                    Tab.LIBRARY -> coroutineScope.launch { libraryListState.animateScrollToItem(0) }
-                                    Tab.PROGRESS -> coroutineScope.launch { progressListState.animateScrollToItem(0) }
-                                    else -> Unit
                                 }
-                            } else {
-                                navigator.selectTab(targetTab)
                             }
                         }
-                        GlassNavBar(
-                            items = listOf(
-                                GlassNavDestination(
-                                    icon = Icons.Default.Home,
-                                    label = appStrings.tabHome,
-                                    isSelected = navigator.selectedTab == Tab.HOME,
-                                    onClick = { onSelectNavTab(Tab.HOME) }
+
+                        // Floating Liquid-Glass Bottom Navigation overlay
+                        if (navigator.currentOverlay == null) {
+                            val onSelectNavTab: (Tab) -> Unit = { targetTab ->
+                                if (navigator.selectedTab == targetTab) {
+                                    when (targetTab) {
+                                        Tab.ROUTINES -> coroutineScope.launch { routinesListState.animateScrollToItem(0) }
+                                        Tab.LIBRARY -> coroutineScope.launch { libraryListState.animateScrollToItem(0) }
+                                        Tab.PROGRESS -> coroutineScope.launch { progressListState.animateScrollToItem(0) }
+                                        else -> Unit
+                                    }
+                                } else {
+                                    navigator.selectTab(targetTab)
+                                }
+                            }
+                            val pagerFloat = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                .coerceIn(0f, Tab.entries.lastIndex.toFloat())
+                            val externalProgress = if (
+                                navbarDragSlot == null &&
+                                !isProgrammaticScroll &&
+                                (pagerState.isScrollInProgress || abs(pagerFloat - navigator.selectedTab.ordinal) > 0.01f)
+                            ) {
+                                pagerFloat
+                            } else {
+                                null
+                            }
+                            GlassNavBar(
+                                items = listOf(
+                                    GlassNavDestination(
+                                        icon = Icons.Default.Home,
+                                        label = appStrings.tabHome,
+                                        isSelected = navigator.selectedTab == Tab.HOME,
+                                        onClick = { onSelectNavTab(Tab.HOME) }
+                                    ),
+                                    GlassNavDestination(
+                                        icon = Icons.Default.FitnessCenter,
+                                        label = appStrings.tabWorkouts,
+                                        isSelected = navigator.selectedTab == Tab.ROUTINES,
+                                        onClick = { onSelectNavTab(Tab.ROUTINES) }
+                                    ),
+                                    GlassNavDestination(
+                                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                                        label = appStrings.tabExercises,
+                                        isSelected = navigator.selectedTab == Tab.LIBRARY,
+                                        onClick = { onSelectNavTab(Tab.LIBRARY) }
+                                    ),
+                                    GlassNavDestination(
+                                        icon = Icons.AutoMirrored.Filled.ShowChart,
+                                        label = appStrings.tabProgress,
+                                        isSelected = navigator.selectedTab == Tab.PROGRESS,
+                                        onClick = { onSelectNavTab(Tab.PROGRESS) }
+                                    ),
+                                    GlassNavDestination(
+                                        icon = Icons.Default.Person,
+                                        label = appStrings.tabProfile,
+                                        isSelected = navigator.selectedTab == Tab.ME,
+                                        onClick = { onSelectNavTab(Tab.ME) }
+                                    )
                                 ),
-                                GlassNavDestination(
-                                    icon = Icons.Default.FitnessCenter,
-                                    label = appStrings.tabWorkouts,
-                                    isSelected = navigator.selectedTab == Tab.ROUTINES,
-                                    onClick = { onSelectNavTab(Tab.ROUTINES) }
-                                ),
-                                GlassNavDestination(
-                                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                                    label = appStrings.tabExercises,
-                                    isSelected = navigator.selectedTab == Tab.LIBRARY,
-                                    onClick = { onSelectNavTab(Tab.LIBRARY) }
-                                ),
-                                GlassNavDestination(
-                                    icon = Icons.AutoMirrored.Filled.ShowChart,
-                                    label = appStrings.tabProgress,
-                                    isSelected = navigator.selectedTab == Tab.PROGRESS,
-                                    onClick = { onSelectNavTab(Tab.PROGRESS) }
-                                ),
-                                GlassNavDestination(
-                                    icon = Icons.Default.Person,
-                                    label = appStrings.tabProfile,
-                                    isSelected = navigator.selectedTab == Tab.ME,
-                                    onClick = { onSelectNavTab(Tab.ME) }
-                                )
-                            ),
-                            hazeState = hazeState,
-                            hasActiveWorkout = activeWorkout != null,
-                            activeWorkoutText = appStrings.workoutInProgress,
-                            resumeText = appStrings.resume,
-                            onActiveLoggerClick = { navigator.push(Overlay.ActiveLogger) },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .onSizeChanged { navBarHeightPx = it.height }
-                        )
-                    }
+                                hazeState = hazeState,
+                                hasActiveWorkout = activeWorkout != null,
+                                activeWorkoutText = appStrings.workoutInProgress,
+                                resumeText = appStrings.resume,
+                                onActiveLoggerClick = { navigator.push(Overlay.ActiveLogger) },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { navBarHeightPx = it.height },
+                                externalScrollProgress = externalProgress,
+                                onDragSlotChanged = { slot -> navbarDragSlot = slot }
+                            )
+                        }
                     }
 
                     // Fullscreen overlays rendered above tab content & floating navbar

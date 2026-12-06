@@ -80,6 +80,16 @@ import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import com.bearbones.kumalift.core.health.HealthSyncManager
+import com.bearbones.kumalift.domain.model.AthleteSex
+import com.bearbones.kumalift.domain.model.HealthBodySyncCoordinator
+import com.bearbones.kumalift.domain.model.StrengthLevelEvaluator
+import com.bearbones.kumalift.domain.model.StrengthTier
+import kotlinx.coroutines.launch
 import com.bearbones.kumalift.core.localization.localizedEquipmentDetail
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
 import com.bearbones.kumalift.core.localization.localizedSecondaryMuscles
@@ -124,6 +134,7 @@ fun ExerciseDetailScreen(
     var currentNote by remember(exercise.pinnedNote) { mutableStateOf(exercise.pinnedNote) }
     var showHelpDialog by remember { mutableStateOf<String?>(null) }
     var showTipDialog by rememberSaveable { mutableStateOf(false) }
+    var showStrengthProfileDialog by rememberSaveable { mutableStateOf(false) }
 
     val steps = remember(exercise, s) {
         exercise.getEffectiveSteps(s)
@@ -718,7 +729,65 @@ fun ExerciseDetailScreen(
 
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                KumaCard(modifier = Modifier.fillMaxWidth()) {
+                                val weightUnit = userSettings?.units?.weightUnit ?: WeightUnit.KG
+                                val language = userSettings?.appearance?.language ?: AppLanguage.SYSTEM
+                                val oneRmFormula = userSettings?.calculations?.oneRepMaxFormula ?: OneRepMaxFormula.EPLEY
+                                val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+                                val est1rmKg = exercise.currentPrWeightKg?.let { kg ->
+                                    OneRepMaxCalculator.calculate(
+                                        weightKg = kg,
+                                        reps = (exercise.currentPrReps ?: 1).coerceAtLeast(1),
+                                        formula = oneRmFormula,
+                                        maxReps = userSettings?.calculations?.maxRepsForEstimate ?: 10
+                                    )
+                                }
+                                val strengthAssessment = remember(
+                                    exercise,
+                                    userSettings?.profile,
+                                    est1rmKg
+                                ) {
+                                    StrengthLevelEvaluator.evaluate(
+                                        exercise = exercise,
+                                        profile = userSettings?.profile,
+                                        bestOneRepMaxKgOverride = est1rmKg
+                                    )
+                                }
+
+                                val tierLabel = when (strengthAssessment.tier) {
+                                    StrengthTier.BEGINNER -> s.strengthTierBeginner
+                                    StrengthTier.NOVICE -> s.strengthTierNovice
+                                    StrengthTier.INTERMEDIATE -> s.strengthTierIntermediate
+                                    StrengthTier.ADVANCED -> s.strengthTierAdvanced
+                                    StrengthTier.ELITE -> s.strengthTierElite
+                                    null -> null
+                                }
+                                val badgeText = when (strengthAssessment.tier) {
+                                    StrengthTier.BEGINNER -> "I"
+                                    StrengthTier.NOVICE -> "II"
+                                    StrengthTier.INTERMEDIATE -> "III"
+                                    StrengthTier.ADVANCED -> "IV"
+                                    StrengthTier.ELITE -> "V"
+                                    null -> "${strengthAssessment.completedFieldsCount}/3"
+                                }
+                                val strengthSubtitle = when {
+                                    tierLabel != null && strengthAssessment.estimatedOneRepMaxKg != null && strengthAssessment.bodyweightRatio != null -> {
+                                        val disp1rm = UnitConverters.toDisplayWeight(strengthAssessment.estimatedOneRepMaxKg, weightUnit)
+                                        val oneRmStr = "${NumberFormatUtils.formatDecimal(disp1rm, language, 1, trimTrailingZeros = true)} $unitLabel"
+                                        val ratioStr = NumberFormatUtils.formatDecimal(strengthAssessment.bodyweightRatio, language, 2, trimTrailingZeros = true)
+                                        s.strengthLevelSummary(tierLabel, oneRmStr, ratioStr)
+                                    }
+                                    strengthAssessment.isProfileComplete -> s.strengthLevelReadyNoRecords(exercise.name)
+                                    else -> s.strengthLevelHint
+                                }
+
+                                KumaCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(enabled = settingsRepository != null) {
+                                            showStrengthProfileDialog = true
+                                        }
+                                ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -729,15 +798,22 @@ fun ExerciseDetailScreen(
                                             modifier = Modifier
                                                 .size(46.dp)
                                                 .clip(CircleShape)
-                                                .background(KumaColors.SurfaceContainer)
-                                                .border(2.dp, colors.accentText, CircleShape),
+                                                .background(
+                                                    if (tierLabel != null) colors.accentFill.copy(alpha = 0.14f)
+                                                    else KumaColors.SurfaceContainer
+                                                )
+                                                .border(
+                                                    2.dp,
+                                                    if (tierLabel != null) colors.recoveryFresh else colors.accentText,
+                                                    CircleShape
+                                                ),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                text = "1/3",
+                                                text = badgeText,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.Bold,
-                                                    color = colors.accentText
+                                                    color = if (tierLabel != null) colors.recoveryFresh else colors.accentText
                                                 )
                                             )
                                         }
@@ -746,7 +822,7 @@ fun ExerciseDetailScreen(
 
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = s.strengthLevelHint,
+                                                text = strengthSubtitle,
                                                 style = MaterialTheme.typography.bodyMedium.copy(
                                                     color = colors.textPrimary,
                                                     fontWeight = FontWeight.Medium
@@ -1010,6 +1086,280 @@ fun ExerciseDetailScreen(
                     )
                 ) {
                     Text(s.understandButton, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+        )
+    }
+
+    // Inline Strength Profile Metrics Editor Dialog (Sex, Birth Year/Birthday, Weight)
+    if (showStrengthProfileDialog && settingsRepository != null) {
+        val currentSettings = userSettings ?: settingsRepository.settings.value
+        val profile = currentSettings.profile
+        val weightUnit = currentSettings.units.weightUnit
+        val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+        val scope = rememberCoroutineScope()
+
+        var editSex by remember(showStrengthProfileDialog) { mutableStateOf(profile.sex) }
+        var editBirthday by remember(showStrengthProfileDialog) {
+            mutableStateOf(
+                profile.birthday.ifBlank { profile.birthYear?.toString().orEmpty() }
+            )
+        }
+        var editWeight by remember(showStrengthProfileDialog) {
+            mutableStateOf(
+                profile.bodyweightKg?.let { kg ->
+                    val disp = UnitConverters.toDisplayWeight(kg, weightUnit)
+                    if (disp == disp.toLong().toDouble()) disp.toLong().toString() else disp.toString()
+                }.orEmpty()
+            )
+        }
+        var hasWeightError by remember { mutableStateOf(false) }
+        var healthPullNote by remember { mutableStateOf<String?>(null) }
+        var isPullingHealth by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showStrengthProfileDialog = false },
+            containerColor = colors.surface,
+            modifier = Modifier.imePadding(),
+            title = {
+                Text(
+                    text = s.strengthLevelDialogTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = s.strengthLevelDialogDesc,
+                        style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+                    )
+
+                    Text(
+                        text = s.sexFieldLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            AthleteSex.MALE to s.sexMale,
+                            AthleteSex.FEMALE to s.sexFemale
+                        ).forEach { (sexOpt, optLabel) ->
+                            val isSel = editSex == sexOpt
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSel) colors.accentFill else colors.surfaceVariant)
+                                    .border(
+                                        1.dp,
+                                        if (isSel) colors.accentFill else colors.border,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { editSex = sexOpt }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = optLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSel) colors.onAccentFill else colors.textSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = s.birthdayFieldLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceVariant)
+                            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        BasicTextField(
+                            value = editBirthday,
+                            onValueChange = { editBirthday = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.accentText),
+                            modifier = Modifier.fillMaxWidth(),
+                            decorationBox = { inner ->
+                                if (editBirthday.isBlank()) {
+                                    Text(
+                                        text = s.birthYearInputHint,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = colors.textSecondary.copy(alpha = 0.6f)
+                                        )
+                                    )
+                                }
+                                inner()
+                            }
+                        )
+                    }
+
+                    Text(
+                        text = "${s.bodyWeightMeasureLabel} ($unitLabel)",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceVariant)
+                            .border(
+                                1.dp,
+                                if (hasWeightError) colors.error else colors.border,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        BasicTextField(
+                            value = editWeight,
+                            onValueChange = {
+                                editWeight = it
+                                hasWeightError = false
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.accentText),
+                            modifier = Modifier.fillMaxWidth(),
+                            decorationBox = { inner ->
+                                if (editWeight.isBlank()) {
+                                    Text(
+                                        text = if (weightUnit == WeightUnit.LB) "155" else "70",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = colors.textSecondary.copy(alpha = 0.6f)
+                                        )
+                                    )
+                                }
+                                inner()
+                            }
+                        )
+                    }
+
+                    if (HealthSyncManager.hasWeightReadPermission()) {
+                        OutlinedButton(
+                            enabled = !isPullingHealth,
+                            onClick = {
+                                scope.launch {
+                                    isPullingHealth = true
+                                    healthPullNote = null
+                                    val payload = HealthSyncManager.readLatestBodyMetrics()
+                                    val wSample = payload.weightSample
+                                    if (wSample != null) {
+                                        val disp = UnitConverters.toDisplayWeight(wSample.value, weightUnit)
+                                        editWeight = NumberFormatUtils.formatDecimal(disp, currentSettings.appearance.language, 1, trimTrailingZeros = true)
+                                        hasWeightError = false
+                                        val decision = HealthBodySyncCoordinator.evaluateSync(
+                                            profile = profile,
+                                            healthSettings = currentSettings.health,
+                                            payload = payload
+                                        )
+                                        if (decision.autoFillWeightKg != null || decision.autoFillHeightCm != null) {
+                                            settingsRepository.update { prev ->
+                                                prev.copy(
+                                                    profile = prev.profile.copy(
+                                                        bodyweightKg = decision.autoFillWeightKg ?: prev.profile.bodyweightKg,
+                                                        heightCm = decision.autoFillHeightCm ?: prev.profile.heightCm
+                                                    ),
+                                                    health = prev.health.copy(
+                                                        lastWeightSyncRecordId = decision.syncedWeightRecordId ?: prev.health.lastWeightSyncRecordId,
+                                                        lastWeightSyncEpochMs = decision.syncedWeightEpochMs ?: prev.health.lastWeightSyncEpochMs,
+                                                        lastHeightSyncRecordId = decision.syncedHeightRecordId ?: prev.health.lastHeightSyncRecordId,
+                                                        lastHeightSyncEpochMs = decision.syncedHeightEpochMs ?: prev.health.lastHeightSyncEpochMs
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        healthPullNote = s.healthSyncNoNewBodyRecords
+                                    }
+                                    isPullingHealth = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = s.syncWeightFromHealthAction,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                    }
+
+                    healthPullNote?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmedW = editWeight.trim()
+                        val parsedWeightKg = if (trimmedW.isEmpty()) {
+                            null
+                        } else {
+                            NumberFormatUtils.parseDecimalInput(trimmedW)
+                                ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
+                                ?.let { UnitConverters.toStorageWeightKg(it, weightUnit) }
+                        }
+                        if (trimmedW.isNotEmpty() && parsedWeightKg == null) {
+                            hasWeightError = true
+                            return@Button
+                        }
+                        val trimmedBirthday = editBirthday.trim()
+                        val parsedBirthYear = StrengthLevelEvaluator.extractBirthYear(
+                            birthday = trimmedBirthday,
+                            explicitBirthYear = null
+                        )
+                        settingsRepository.update { prev ->
+                            prev.copy(
+                                profile = prev.profile.copy(
+                                    sex = editSex,
+                                    birthday = trimmedBirthday,
+                                    birthYear = parsedBirthYear ?: if (trimmedBirthday.isEmpty()) null else prev.profile.birthYear,
+                                    bodyweightKg = parsedWeightKg
+                                )
+                            )
+                        }
+                        showStrengthProfileDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accentFill,
+                        contentColor = colors.onAccentFill
+                    )
+                ) {
+                    Text(s.save, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStrengthProfileDialog = false }) {
+                    Text(s.cancel, style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary))
                 }
             }
         )

@@ -132,6 +132,17 @@ interface AppStrings {
     val strengthLevelHelpContentDesc: String
     val strengthLevelHelpDialog: String
     val strengthLevelHint: String
+    fun strengthLevelReadyNoRecords(exerciseName: String): String
+    fun strengthLevelSummary(tierLabel: String, oneRmFormatted: String, bwRatioFormatted: String): String
+    val strengthLevelDialogTitle: String
+    val strengthLevelDialogDesc: String
+    val strengthTierBeginner: String
+    val strengthTierNovice: String
+    val strengthTierIntermediate: String
+    val strengthTierAdvanced: String
+    val strengthTierElite: String
+    val birthYearInputHint: String
+    val syncWeightFromHealthAction: String
     val stepByStepHeader: String
     fun pinnedNoteAutoHint(exerciseName: String): String
     val pinnedNoteInputPlaceholder: String
@@ -996,6 +1007,15 @@ interface AppStrings {
     val bluetoothTurnOnPrompt: String
     val bluetoothPermissionRequired: String
     val wearOsNoticeText: String
+    val smartbandBridgeTitle: String
+    val smartbandBridgeActiveStatus: String
+    val smartbandBridgeGuide: String
+    val smartwatchTestAlertAction: String
+    val smartwatchTestAlertSent: String
+    val smartwatchTestAlertTitle: String
+    val smartwatchTestAlertBody: String
+    fun smartbandRestMirrorTitle(exerciseName: String?, timeStr: String): String
+    val smartbandRestMirrorBody: String
 
     // Compact Timeframe, Mesocycle & Media Accessibility Labels
     val hourAbbrev: String

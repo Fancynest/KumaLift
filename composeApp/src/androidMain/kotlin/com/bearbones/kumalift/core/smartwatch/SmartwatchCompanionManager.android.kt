@@ -1,6 +1,15 @@
 package com.bearbones.kumalift.core.smartwatch
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.bearbones.kumalift.MainActivity
 import com.bearbones.kumalift.core.logging.KumaLogger
+import com.bearbones.kumalift.core.notification.PlatformNotificationChannels
+import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.core.timer.AndroidAppProvider
 import com.bearbones.kumalift.domain.model.SmartwatchConnectionStatus
 import com.bearbones.kumalift.domain.model.SmartwatchDeviceType
@@ -32,6 +41,7 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
     private const val PATH_TIMER_TICK = "/kumalift/timer_tick"
     private const val PATH_HAPTIC = "/kumalift/haptic"
     private const val PATH_EVENT = "/kumalift/event"
+    private const val NOTIF_ID_SMARTBAND_TEST = 2005
 
     var isTestMode: Boolean = false
 
@@ -118,6 +128,55 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
             } catch (e: Exception) {
                 KumaLogger.w("SmartwatchCompanionManager", "Error sending haptic: ${e.message}")
             }
+        }
+    }
+
+    actual fun sendTestWristAlert(title: String, message: String): Boolean {
+        if (isTestMode) return true
+        val context = AndroidAppProvider.appContext ?: return false
+        sendHapticPulse()
+        return try {
+            val prefs = context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
+            val langStr = prefs.getString("language_code", null)
+            val appLanguage = runCatching {
+                if (langStr != null) AppLanguage.valueOf(langStr) else AppLanguage.SYSTEM
+            }.getOrDefault(AppLanguage.SYSTEM)
+            PlatformNotificationChannels.ensureChannels(context, appLanguage)
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !manager.areNotificationsEnabled()) {
+                return false
+            }
+            val appIconRes = context.applicationInfo.icon.let { if (it != 0) it else android.R.drawable.ic_dialog_info }
+            val contentIntent = PendingIntent.getActivity(
+                context,
+                110,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, PlatformNotificationChannels.CHANNEL_SMARTBAND_ALERT)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            builder.setSmallIcon(appIconRes)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setContentIntent(contentIntent)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setLocalOnly(false)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                builder.setCategory(Notification.CATEGORY_REMINDER)
+            }
+            manager.notify(NOTIF_ID_SMARTBAND_TEST, builder.build())
+            true
+        } catch (e: Throwable) {
+            KumaLogger.w("SmartwatchCompanionManager", "Failed to post wrist test alert: ${e.message}")
+            false
         }
     }
 

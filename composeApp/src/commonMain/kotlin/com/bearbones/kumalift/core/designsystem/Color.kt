@@ -467,15 +467,15 @@ object RestTimerMintColors {
 
 object KumaGlassColors {
     val HazeBackground = Color(0xFF0F0F0E)
-    val DarkBaseVeil = Color(0x730F0F0E)
-    val GlassWhiteFill = Color(0x12FFFFFF) // ~7% white alpha
-    val FallbackScrim = Color(0xE01A1A18)
-    val BorderWhite = Color(0x24FFFFFF) // ~14% white alpha
-    val TopHighlight = Color(0x66FFFFFF) // ~40% white alpha
-    val BottomHighlight = Color(0x1AFFFFFF) // ~10% white alpha
-    val ActivePillBg = Color(0x8C000000) // ~55% black alpha
-    val ActivePillHighlight = Color(0x29FFFFFF)
-    val OuterShadow = Color(0x99000000) // ~60% black alpha
+    val DarkBaseVeil = Color(0x520F0F0E) // ~32% smoked obsidian veil preserving nav text contrast over white cards
+    val GlassWhiteFill = Color(0x10FFFFFF) // ~6% crisp glass glaze without milky fog
+    val FallbackScrim = Color(0xE61A1A18)
+    val BorderWhite = Color(0x3DFFFFFF) // ~24% crisp glass edge
+    val TopHighlight = Color(0x99FFFFFF) // ~60% top specular rim
+    val BottomHighlight = Color(0x2EFFFFFF) // ~18% lower caustic bounce
+    val ActivePillBg = Color(0x24FFFFFF) // ~14% luminous glass droplet
+    val ActivePillHighlight = Color(0x70FFFFFF) // ~44% upper droplet bevel
+    val OuterShadow = Color(0x99000000) // ~60% soft drop shadow
     val SwitchOutline = Color(0xFF6B675F)
 }
 
@@ -497,9 +497,9 @@ data class KumaGlassPalette(
 fun KumaColors.toGlassPalette(): KumaGlassPalette = if (isDark) {
     KumaGlassPalette(
         hazeBackground = canvas,
-        baseVeil = canvas.copy(alpha = 0.45f),
+        baseVeil = canvas.copy(alpha = 0.34f),
         tintFill = KumaGlassColors.GlassWhiteFill,
-        fallbackScrim = surface.copy(alpha = 0.88f),
+        fallbackScrim = surface.copy(alpha = 0.90f),
         border = KumaGlassColors.BorderWhite,
         topHighlight = KumaGlassColors.TopHighlight,
         bottomHighlight = KumaGlassColors.BottomHighlight,
@@ -511,14 +511,14 @@ fun KumaColors.toGlassPalette(): KumaGlassPalette = if (isDark) {
 } else {
     KumaGlassPalette(
         hazeBackground = canvas,
-        baseVeil = surface.copy(alpha = 0.72f),
-        tintFill = Color.White.copy(alpha = 0.30f),
+        baseVeil = surface.copy(alpha = 0.36f),
+        tintFill = Color.White.copy(alpha = 0.24f),
         fallbackScrim = surface.copy(alpha = 0.94f),
-        border = borderStrong.copy(alpha = 0.26f),
-        topHighlight = Color.White.copy(alpha = 0.90f),
-        bottomHighlight = Color.Black.copy(alpha = 0.08f),
-        activePillBg = surface.copy(alpha = 0.92f),
-        activePillHighlight = borderStrong.copy(alpha = 0.16f),
+        border = borderStrong.copy(alpha = 0.20f),
+        topHighlight = Color.White.copy(alpha = 0.95f),
+        bottomHighlight = Color.White.copy(alpha = 0.48f),
+        activePillBg = Color.White.copy(alpha = 0.68f),
+        activePillHighlight = Color.White.copy(alpha = 0.96f),
         activeIconTint = accentText,
         outerShadow = Color.Black.copy(alpha = 0.16f)
     )

@@ -22,6 +22,8 @@ class NotificationChannelTests {
         assertEquals("workout_reminder_silent_v2", PlatformNotificationChannels.CHANNEL_WORKOUT_REMINDER_SILENT)
 
         assertEquals("backup_error_v2", PlatformNotificationChannels.CHANNEL_BACKUP_ERROR)
+        assertEquals("smartband_mirror_v1", PlatformNotificationChannels.CHANNEL_SMARTBAND_MIRROR)
+        assertEquals("smartband_alert_v1", PlatformNotificationChannels.CHANNEL_SMARTBAND_ALERT)
 
         val policy = SoundPolicy()
 

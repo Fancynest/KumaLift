@@ -4,20 +4,21 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,7 +42,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -52,15 +57,26 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import dev.chrisbanes.haze.HazeDefaults
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -96,11 +112,14 @@ fun GlassNavBar(
     activeWorkoutText: String,
     resumeText: String,
     onActiveLoggerClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    externalScrollProgress: Float? = null,
+    onDragSlotChanged: ((Float?) -> Unit)? = null
 ) {
     val colors = LocalKumaColors.current
     val glass = remember(colors) { colors.toGlassPalette() }
     val haptic = LocalHapticFeedback.current
+    val lightDir by rememberLiquidGlassLightDirection()
     val selectedIdx = items.indexOfFirst { it.isSelected }.coerceAtLeast(0)
 
     Column(
@@ -190,7 +209,44 @@ fun GlassNavBar(
             }
         }
 
-        // Floating liquid-glass bottom navigation pill
+        // Floating liquid-glass bottom navigation pill + unclipped magnifying lens droplet
+        val density = LocalDensity.current
+        val backdropLayer = rememberGraphicsLayer()
+        val accentTabsLayer = rememberGraphicsLayer()
+        val currentItems by rememberUpdatedState(items)
+        val currentSelectedIdx by rememberUpdatedState(selectedIdx)
+        val currentOnDragSlotChanged by rememberUpdatedState(onDragSlotChanged)
+        var isPointerDown by remember { mutableStateOf(false) }
+        var isDragging by remember { mutableStateOf(false) }
+        var dragSlotFloat by remember { mutableStateOf<Float?>(null) }
+        var rowWidthPx by remember { mutableIntStateOf(0) }
+        var rowHeightPx by remember { mutableIntStateOf(0) }
+
+        val externalOrDragSlot = dragSlotFloat ?: externalScrollProgress
+        val targetSlot = externalOrDragSlot ?: selectedIdx.toFloat()
+        val isGestureDriven = dragSlotFloat != null || externalScrollProgress != null
+        val animatedSlot by animateFloatAsState(
+            targetValue = targetSlot,
+            animationSpec = if (isGestureDriven) snap() else KumaMotion.expressiveSpatialSpring()
+        )
+        val travelDelta = abs(animatedSlot - targetSlot)
+        val isExternalMoving = externalScrollProgress != null && abs(externalScrollProgress - selectedIdx.toFloat()) > 0.02f
+        val motionTarget = if (isPointerDown || isDragging || isExternalMoving || travelDelta > 0.04f) 1f else 0f
+        val motionProgress by animateFloatAsState(
+            targetValue = motionTarget,
+            animationSpec = spring(
+                dampingRatio = 0.65f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+        val travelStretch by animateFloatAsState(
+            targetValue = (travelDelta * 0.25f).coerceIn(0f, 0.20f),
+            animationSpec = spring(
+                dampingRatio = 0.58f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -201,6 +257,7 @@ fun GlassNavBar(
                     offsetY = 14.dp
                 )
         ) {
+            // Clipped outer glass pill bar (frosted backdrop + neutral tabs)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -218,7 +275,6 @@ fun GlassNavBar(
                             (cornerPx - borderStrokePx * 0.5f).coerceAtLeast(0f),
                             (cornerPx - borderStrokePx * 0.5f).coerceAtLeast(0f)
                         )
-                        // Outer perimeter border 1dp
                         drawRoundRect(
                             color = glass.border,
                             topLeft = Offset(borderStrokePx * 0.5f, borderStrokePx * 0.5f),
@@ -226,7 +282,6 @@ fun GlassNavBar(
                             cornerRadius = pillRadius,
                             style = Stroke(width = borderStrokePx)
                         )
-                        // Top specular highlight 1.5dp fading vertically along full pill rim so no line crosses center
                         val topBrush = Brush.verticalGradient(
                             0.0f to glass.topHighlight,
                             0.26f to Color.Transparent,
@@ -246,7 +301,6 @@ fun GlassNavBar(
                             ),
                             style = Stroke(width = topStrokePx)
                         )
-                        // Subtle bottom highlight fading vertically near bottom rim only
                         val bottomBrush = Brush.verticalGradient(
                             0.74f to Color.Transparent,
                             1.0f to glass.bottomHighlight,
@@ -262,122 +316,307 @@ fun GlassNavBar(
                         )
                     }
             ) {
-                // Layer 1: Backdrop blur (Haze 22dp) + AGSL edge refraction / saturation (isolated from foreground)
+                // Layer 1: Single-pass Haze backdrop clipped to capsule and captured into backdropLayer
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .liquidGlassBackdropEffect(cornerRadius = 38.dp, saturationBoost = 1.35f)
+                        .liquidGlassBackdropEffect(
+                            cornerRadius = 38.dp,
+                            saturationBoost = 1.44f,
+                            lightOffsetX = lightDir.x,
+                            lightOffsetY = lightDir.y,
+                            centerZoom = 0.02f
+                        )
+                        .drawWithContent {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(backdropLayer)
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(GlassNavShape)
+                            .hazeEffect(
+                                state = hazeState,
+                                style = HazeStyle(
+                                    backgroundColor = glass.hazeBackground,
+                                    tints = listOf(
+                                        HazeTint(glass.baseVeil),
+                                        HazeTint(glass.tintFill)
+                                    ),
+                                    blurRadius = 13.dp,
+                                    noiseFactor = 0.025f,
+                                    fallbackTint = HazeTint(glass.fallbackScrim)
+                                )
+                            ) {
+                                blurEnabled = HazeDefaults.blurEnabled()
+                            }
+                    )
+                }
+
+                // Layer 2: Base neutral tabs + offscreen active-tinted tabs layer for the refracting lens
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(6.dp)
+                        .onSizeChanged {
+                            rowWidthPx = it.width
+                            rowHeightPx = it.height
+                        }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    isPointerDown = event.changes.any { it.pressed }
+                                }
+                            }
+                        }
+                        .pointerInput(items.size) {
+                            if (items.size <= 1) return@pointerInput
+                            var dragOffsetX = 0f
+                            var lastHoveredIdx = currentSelectedIdx
+                            detectHorizontalDragGestures(
+                                onDragStart = { startOffset ->
+                                    val slotPx = size.width.toFloat() / currentItems.size.coerceAtLeast(1)
+                                    if (slotPx <= 0f) return@detectHorizontalDragGestures
+                                    isDragging = true
+                                    val currentSlotCenterPx = (currentSelectedIdx + 0.5f) * slotPx
+                                    dragOffsetX = if (abs(startOffset.x - currentSlotCenterPx) <= slotPx * 0.65f) {
+                                        currentSelectedIdx * slotPx
+                                    } else {
+                                        (startOffset.x - slotPx * 0.5f)
+                                            .coerceIn(0f, (currentItems.size - 1) * slotPx)
+                                    }
+                                    val startSlot = dragOffsetX / slotPx
+                                    dragSlotFloat = startSlot
+                                    currentOnDragSlotChanged?.invoke(startSlot)
+                                    lastHoveredIdx = currentSelectedIdx
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    val slotPx = size.width.toFloat() / currentItems.size.coerceAtLeast(1)
+                                    if (slotPx <= 0f) return@detectHorizontalDragGestures
+                                    change.consume()
+                                    dragOffsetX = (dragOffsetX + dragAmount)
+                                        .coerceIn(0f, (currentItems.size - 1) * slotPx)
+                                    val nextSlot = dragOffsetX / slotPx
+                                    dragSlotFloat = nextSlot
+                                    currentOnDragSlotChanged?.invoke(nextSlot)
+                                    val hoveredIdx = nextSlot.roundToInt().coerceIn(0, currentItems.size - 1)
+                                    if (hoveredIdx != lastHoveredIdx) {
+                                        lastHoveredIdx = hoveredIdx
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentItems[hoveredIdx].onClick()
+                                    }
+                                },
+                                onDragEnd = {
+                                    isDragging = false
+                                    dragSlotFloat = null
+                                    currentOnDragSlotChanged?.invoke(null)
+                                },
+                                onDragCancel = {
+                                    isDragging = false
+                                    dragSlotFloat = null
+                                    currentOnDragSlotChanged?.invoke(null)
+                                }
+                            )
+                        }
+                ) {
+                    // Hidden accent-colored copy recorded for the lens droplet overlay (invisible outside lens)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clearAndSetSemantics {}
+                            .drawWithContent {
+                                accentTabsLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                    ) {
+                        GlassNavTabRow(
+                            items = items,
+                            iconColor = glass.activeIconTint,
+                            labelColor = glass.activeIconTint,
+                            labelFontWeight = FontWeight.SemiBold,
+                            interactive = false,
+                            onTabActivated = {}
+                        )
+                    }
+
+                    // Visible neutral base row (tinted & refracted dynamically when covered by droplet lens)
+                    GlassNavTabRow(
+                        items = items,
+                        iconColor = colors.textPreview,
+                        labelColor = colors.textPreview,
+                        labelFontWeight = FontWeight.Medium,
+                        interactive = true,
+                        onTabActivated = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    )
+                }
+            }
+
+            // Layer 3: Unclipped swelling optical liquid-glass droplet lens over the active/sliding tab
+            if (items.isNotEmpty() && rowWidthPx > 0) {
+                val padPx = with(density) { 6.dp.toPx() }
+                val baseTabHeightPx = if (rowHeightPx > 0) rowHeightPx.toFloat() else with(density) { 56.dp.toPx() }
+                val slotWidthPx = rowWidthPx.toFloat() / items.size
+
+                val pillWidthPx = slotWidthPx * (1.02f + 0.32f * motionProgress + travelStretch)
+                val pillHeightPx = baseTabHeightPx * (1.0f + 0.28f * motionProgress)
+                val centerX = padPx + (animatedSlot + 0.5f) * slotWidthPx
+                val centerY = padPx + baseTabHeightPx * 0.5f
+                val pillLeftPx = centerX - pillWidthPx * 0.5f
+                val pillTopPx = centerY - pillHeightPx * 0.5f
+                val dropletGlaze = if (colors.isDark) {
+                    Color.White.copy(alpha = 0.08f + 0.08f * motionProgress)
+                } else {
+                    Color.White.copy(alpha = 0.28f + 0.14f * motionProgress)
+                }
+                val protrudingVeil = if (colors.isDark) {
+                    Color.Black.copy(alpha = 0.12f * motionProgress)
+                } else {
+                    Color.White.copy(alpha = 0.22f * motionProgress)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(pillLeftPx.roundToInt(), pillTopPx.roundToInt()) }
+                        .width(with(density) { pillWidthPx.toDp() })
+                        .height(with(density) { pillHeightPx.toDp() })
+                        .softGlassShadow(
+                            cornerRadius = 38.dp,
+                            shadowColor = glass.outerShadow.copy(
+                                alpha = (glass.outerShadow.alpha * (0.22f + 0.50f * motionProgress)).coerceIn(0f, 1f)
+                            ),
+                            blurRadius = (8f + 12f * motionProgress).dp,
+                            offsetY = (3f + 5f * motionProgress).dp
+                        )
+                        .clip(GlassActivePillShape)
+                        .drawWithContent {
+                            drawContent()
+                            val strokePx = 1.dp.toPx()
+                            val w = size.width
+                            val h = size.height
+                            val radiusPx = (h * 0.5f).coerceAtLeast(1f)
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to glass.activePillHighlight,
+                                    0.45f to glass.border.copy(alpha = glass.border.alpha * 0.45f),
+                                    1.0f to glass.bottomHighlight.copy(alpha = (glass.bottomHighlight.alpha + 0.18f * motionProgress).coerceIn(0f, 1f))
+                                ),
+                                topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+                                size = androidx.compose.ui.geometry.Size(
+                                    (w - strokePx).coerceAtLeast(1f),
+                                    (h - strokePx).coerceAtLeast(1f)
+                                ),
+                                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                style = Stroke(width = strokePx)
+                            )
+                        }
+                        .liquidGlassBackdropEffect(
+                            cornerRadius = 38.dp,
+                            saturationBoost = 1.32f + 0.22f * motionProgress,
+                            refractionHeight = (5f + 8f * motionProgress).dp,
+                            refractionAmount = (2f + 10f * motionProgress).dp,
+                            dispersion = 0.03f + 0.14f * motionProgress,
+                            specularStrength = 0.18f + 0.26f * motionProgress,
+                            lightOffsetX = lightDir.x,
+                            lightOffsetY = lightDir.y,
+                            centerZoom = 0.0f + 0.09f * motionProgress
+                        )
                         .hazeEffect(
                             state = hazeState,
                             style = HazeStyle(
-                                backgroundColor = glass.hazeBackground,
-                                tints = listOf(
-                                    HazeTint(glass.baseVeil),
-                                    HazeTint(glass.tintFill)
-                                ),
-                                blurRadius = 22.dp,
-                                noiseFactor = 0.04f,
-                                fallbackTint = HazeTint(glass.fallbackScrim)
+                                backgroundColor = Color.Transparent,
+                                tints = listOf(HazeTint(protrudingVeil)),
+                                blurRadius = 2.dp,
+                                noiseFactor = 0f,
+                                fallbackTint = HazeTint(protrudingVeil)
                             )
                         ) {
                             blurEnabled = HazeDefaults.blurEnabled()
                         }
-                )
-
-                // Layer 2: Active spring-sliding pill + 5 nav destinations
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(6.dp)
-                ) {
-                    val slotWidth = if (items.isNotEmpty()) maxWidth / items.size else 0.dp
-                    val indicatorOffset by animateDpAsState(
-                        targetValue = slotWidth * selectedIdx,
-                        animationSpec = KumaMotion.expressiveSpatialSpring()
-                    )
-
-                    if (items.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .offset(x = indicatorOffset)
-                                .width(slotWidth)
-                                .height(56.dp)
-                                .clip(GlassActivePillShape)
-                                .background(glass.activePillBg)
-                                .border(
-                                    width = 0.75.dp,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            glass.activePillHighlight,
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    shape = GlassActivePillShape
-                                )
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        items.forEach { dest ->
-                            val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.93f)
-                            val iconScale by animateFloatAsState(
-                                targetValue = if (dest.isSelected) 1.08f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                )
-                            )
-                            val iconTint by animateColorAsState(
-                                targetValue = if (dest.isSelected) glass.activeIconTint else colors.textPreview,
-                                animationSpec = tween(160)
-                            )
-                            val textColor by animateColorAsState(
-                                targetValue = if (dest.isSelected) colors.textPrimary else colors.textPreview,
-                                animationSpec = tween(160)
-                            )
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 56.dp)
-                                    .kumaScale(pressScale)
-                                    .clip(GlassActivePillShape)
-                                    .clickable(
-                                        interactionSource = interactionSource,
-                                        indication = LocalIndication.current
-                                    ) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        dest.onClick()
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
-                            ) {
-                                Icon(
-                                    imageVector = dest.icon,
-                                    contentDescription = dest.label,
-                                    tint = iconTint,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .kumaScale(iconScale)
-                                )
-                                Text(
-                                    text = dest.label,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = KumaTheme.typography.navLabel.copy(
-                                        fontWeight = if (dest.isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = textColor
-                                    )
-                                )
+                        .drawWithContent {
+                            translate(left = -pillLeftPx, top = -pillTopPx) {
+                                drawLayer(backdropLayer)
+                            }
+                            drawRect(color = dropletGlaze)
+                            translate(left = padPx - pillLeftPx, top = padPx - pillTopPx) {
+                                drawLayer(accentTabsLayer)
                             }
                         }
-                    }
-                }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassNavTabRow(
+    items: List<GlassNavDestination>,
+    iconColor: Color,
+    labelColor: Color,
+    labelFontWeight: FontWeight,
+    interactive: Boolean,
+    onTabActivated: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { dest ->
+            val interactionSource = remember { MutableInteractionSource() }
+            val iconScale by animateFloatAsState(
+                targetValue = if (dest.isSelected) 1.08f else 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 56.dp)
+                    .clip(GlassActivePillShape)
+                    .then(
+                        if (interactive) {
+                            Modifier.clickable(
+                                interactionSource = interactionSource,
+                                indication = LocalIndication.current
+                            ) {
+                                onTabActivated()
+                                dest.onClick()
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+            ) {
+                Icon(
+                    imageVector = dest.icon,
+                    contentDescription = if (interactive) dest.label else null,
+                    tint = iconColor,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .then(if (dest.isSelected) Modifier else Modifier)
+                        .kumaScale(iconScale)
+                )
+                Text(
+                    text = dest.label,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    style = KumaTheme.typography.navLabel.copy(
+                        fontWeight = labelFontWeight,
+                        color = labelColor
+                    )
+                )
             }
         }
     }

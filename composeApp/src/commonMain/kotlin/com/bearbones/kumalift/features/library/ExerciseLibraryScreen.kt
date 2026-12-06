@@ -89,6 +89,8 @@ fun ExerciseLibraryScreen(
     settingsRepository: SettingsRepository? = null,
     filterState: LibraryFilterState = rememberLibraryFilterState(),
     listState: LazyListState = rememberLazyListState(),
+    isTabActive: Boolean = true,
+    onSubViewActiveChanged: ((Boolean) -> Unit)? = null,
     onExerciseSelected: ((Exercise) -> Unit)? = null
 ) {
     var selectedExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,10 +99,14 @@ fun ExerciseLibraryScreen(
     val activeWorkout by (workoutRepository?.activeWorkout ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
     val selectedExerciseForDetail = allExercises.find { it.id == selectedExerciseId }
 
-    KumaBackHandler(enabled = selectedExerciseId != null) {
+    androidx.compose.runtime.LaunchedEffect(selectedExerciseId != null || isCreatingExercise) {
+        onSubViewActiveChanged?.invoke(selectedExerciseId != null || isCreatingExercise)
+    }
+
+    KumaBackHandler(enabled = isTabActive && selectedExerciseId != null) {
         selectedExerciseId = null
     }
-    KumaBackHandler(enabled = isCreatingExercise && selectedExerciseId == null) {
+    KumaBackHandler(enabled = isTabActive && isCreatingExercise && selectedExerciseId == null) {
         isCreatingExercise = false
     }
 

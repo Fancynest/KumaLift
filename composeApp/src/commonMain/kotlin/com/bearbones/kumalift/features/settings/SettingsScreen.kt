@@ -712,12 +712,17 @@ private fun ProfileSettingsPage(
                             return@Button
                         }
                         settingsRepository.update { current ->
+                            val resolvedBirthYear = com.bearbones.kumalift.domain.model.StrengthLevelEvaluator.extractBirthYear(
+                                birthday = birthdayInput,
+                                explicitBirthYear = current.profile.birthYear
+                            )
                             current.copy(
                                 profile = current.profile.copy(
                                     avatarUri = avatarUriState,
                                     name = nameInput.trim(),
                                     bio = bioInput.trim(),
                                     birthday = birthdayInput.trim(),
+                                    birthYear = resolvedBirthYear,
                                     sex = selectedSex,
                                     goal = selectedGoal,
                                     bodyweightKg = parsedBwKg,

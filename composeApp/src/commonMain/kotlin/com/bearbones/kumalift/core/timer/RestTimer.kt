@@ -149,7 +149,10 @@ class RestTimer(private val scope: CoroutineScope) {
                 } else if (remaining != current.remainingSeconds && gen == runGeneration) {
                     _state.compareAndSet(current, current.copy(remainingSeconds = remaining))
                     if (remaining >= 0) {
-                        SmartwatchCompanionManager.sendRestTimerTick(remaining)
+                        val watchCfg = RestTimerCoordinator.userSettingsProvider?.invoke()?.smartwatch
+                        if (watchCfg == null || (watchCfg.companionEnabled && watchCfg.liveTimerSync)) {
+                            SmartwatchCompanionManager.sendRestTimerTick(remaining)
+                        }
                     }
                     if (current.status == TimerStatus.RUNNING && remaining in 1..3 && remaining != lastTickedSecond) {
                         lastTickedSecond = remaining
@@ -177,7 +180,10 @@ class RestTimer(private val scope: CoroutineScope) {
         }
         if (transitioned) {
             playTimerCompletionFeedback()
-            SmartwatchCompanionManager.sendHapticPulse()
+            val watchCfg = RestTimerCoordinator.userSettingsProvider?.invoke()?.smartwatch
+            if (watchCfg == null || (watchCfg.companionEnabled && watchCfg.hapticAlertsOnWatch)) {
+                SmartwatchCompanionManager.sendHapticPulse()
+            }
             notifyRestTimerCompleted(exerciseName, targetEndEpochMs)
         }
         return transitioned
@@ -218,7 +224,10 @@ class RestTimer(private val scope: CoroutineScope) {
                 targetEndEpochMs = currentEpochMillis()
                 if (_state.compareAndSet(cur, cur.copy(remainingSeconds = 0, status = TimerStatus.COMPLETED))) {
                     playTimerCompletionFeedback()
-                    SmartwatchCompanionManager.sendHapticPulse()
+                    val watchCfg = RestTimerCoordinator.userSettingsProvider?.invoke()?.smartwatch
+                    if (watchCfg == null || (watchCfg.companionEnabled && watchCfg.hapticAlertsOnWatch)) {
+                        SmartwatchCompanionManager.sendHapticPulse()
+                    }
                 }
                 notifyRestTimerCompleted(cur.exerciseName, targetEndEpochMs)
                 launchCountdownLoop(gen)

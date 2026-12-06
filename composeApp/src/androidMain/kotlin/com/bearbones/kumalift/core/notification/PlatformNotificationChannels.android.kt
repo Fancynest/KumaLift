@@ -23,6 +23,8 @@ object PlatformNotificationChannels {
     const val CHANNEL_WORKOUT_REMINDER_SILENT = "workout_reminder_silent_v2"
 
     const val CHANNEL_BACKUP_ERROR = "backup_error_v2"
+    const val CHANNEL_SMARTBAND_MIRROR = "smartband_mirror_v1"
+    const val CHANNEL_SMARTBAND_ALERT = "smartband_alert_v1"
 
     val LEGACY_CHANNELS = listOf(
         "kuma_rest_timer_ongoing",
@@ -155,6 +157,34 @@ object PlatformNotificationChannels {
             enableLights(false)
         }
         manager.createNotificationChannel(backupErrorChannel)
+
+        // 5. Smartband / Huawei Band rest mirror & wrist vibration alerts
+        val smartbandMirrorChannel = NotificationChannel(
+            CHANNEL_SMARTBAND_MIRROR,
+            strings.smartwatchLiveTimerSync,
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = strings.smartwatchLiveTimerSyncDesc
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(smartbandMirrorChannel)
+
+        val smartbandAlertChannel = NotificationChannel(
+            CHANNEL_SMARTBAND_ALERT,
+            strings.smartwatchHaptics,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = strings.smartwatchHapticsDesc
+            setSound(null, null)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 180, 90, 180)
+            enableLights(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(smartbandAlertChannel)
     }
 }
 

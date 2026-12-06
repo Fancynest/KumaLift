@@ -42,7 +42,9 @@ import com.bearbones.kumalift.domain.model.HealthBodySyncCoordinator
 import com.bearbones.kumalift.domain.model.HealthBodySyncDecision
 import com.bearbones.kumalift.domain.model.HealthSyncStatus
 import com.bearbones.kumalift.domain.model.WeightUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class HealthBodyMetricsSyncController(
     val syncNow: () -> Unit,
@@ -50,6 +52,72 @@ class HealthBodyMetricsSyncController(
     val isSyncing: Boolean,
     val clearMessage: () -> Unit
 )
+
+internal fun applyAutoFillSyncDecision(
+    settingsRepository: SettingsRepository,
+    decision: HealthBodySyncDecision
+) {
+    if (decision.hasAutoFills || decision.syncedWeightRecordId != null || decision.syncedHeightRecordId != null) {
+        settingsRepository.update { prev ->
+            prev.copy(
+                profile = prev.profile.copy(
+                    bodyweightKg = decision.autoFillWeightKg ?: prev.profile.bodyweightKg,
+                    heightCm = decision.autoFillHeightCm ?: prev.profile.heightCm
+                ),
+                health = prev.health.copy(
+                    lastWeightSyncRecordId = decision.syncedWeightRecordId ?: prev.health.lastWeightSyncRecordId,
+                    lastWeightSyncEpochMs = decision.syncedWeightEpochMs ?: prev.health.lastWeightSyncEpochMs,
+                    lastHeightSyncRecordId = decision.syncedHeightRecordId ?: prev.health.lastHeightSyncRecordId,
+                    lastHeightSyncEpochMs = decision.syncedHeightEpochMs ?: prev.health.lastHeightSyncEpochMs
+                )
+            )
+        }
+    }
+}
+
+/**
+ * Automatically pulls missing or updated Weight & Height records from Health Connect when
+ * permissions are granted, without prompting conflicts during background startup/resume.
+ */
+suspend fun syncHealthBodyMetricsSilently(
+    settingsRepository: SettingsRepository,
+    enableIfPermissionsGranted: Boolean = false
+): HealthSyncStatus {
+    val status = withContext(Dispatchers.Default) { HealthSyncManager.refreshStatus() }
+    val hasRead = HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()
+    if (!hasRead || status == HealthSyncStatus.UNAVAILABLE) return status
+
+    if (enableIfPermissionsGranted) {
+        val cur = settingsRepository.settings.value.health
+        if (!cur.healthEnabled || !cur.syncBodyMetrics) {
+            settingsRepository.update {
+                it.copy(
+                    health = it.health.copy(
+                        healthEnabled = true,
+                        syncBodyMetrics = true,
+                        readBodyWeight = true
+                    )
+                )
+            }
+        }
+    }
+
+    val current = settingsRepository.settings.value
+    val wantsAutoSync = (current.health.healthEnabled && (current.health.syncBodyMetrics || current.health.readBodyWeight)) ||
+        (current.profile.bodyweightKg == null || current.profile.heightCm == null)
+    if (!wantsAutoSync) return status
+
+    val payload = withContext(Dispatchers.Default) { HealthSyncManager.readLatestBodyMetrics() }
+    if (!payload.hasWeightReadPermission && !payload.hasHeightReadPermission) return payload.status
+
+    val decision = HealthBodySyncCoordinator.evaluateSync(
+        profile = current.profile,
+        healthSettings = current.health,
+        payload = payload
+    )
+    applyAutoFillSyncDecision(settingsRepository, decision)
+    return payload.status
+}
 
 @Composable
 fun rememberHealthBodyMetricsSyncController(
@@ -94,22 +162,7 @@ fun rememberHealthBodyMetricsSyncController(
                 payload = payload
             )
 
-            if (decision.hasAutoFills || decision.syncedWeightRecordId != null || decision.syncedHeightRecordId != null) {
-                settingsRepository.update { prev ->
-                    prev.copy(
-                        profile = prev.profile.copy(
-                            bodyweightKg = decision.autoFillWeightKg ?: prev.profile.bodyweightKg,
-                            heightCm = decision.autoFillHeightCm ?: prev.profile.heightCm
-                        ),
-                        health = prev.health.copy(
-                            lastWeightSyncRecordId = decision.syncedWeightRecordId ?: prev.health.lastWeightSyncRecordId,
-                            lastWeightSyncEpochMs = decision.syncedWeightEpochMs ?: prev.health.lastWeightSyncEpochMs,
-                            lastHeightSyncRecordId = decision.syncedHeightRecordId ?: prev.health.lastHeightSyncRecordId,
-                            lastHeightSyncEpochMs = decision.syncedHeightEpochMs ?: prev.health.lastHeightSyncEpochMs
-                        )
-                    )
-                }
-            }
+            applyAutoFillSyncDecision(settingsRepository, decision)
 
             when {
                 decision.hasConflicts -> {

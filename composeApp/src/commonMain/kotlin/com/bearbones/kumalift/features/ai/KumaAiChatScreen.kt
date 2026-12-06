@@ -159,6 +159,7 @@ import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.liquidGlassBackdropEffect
+import com.bearbones.kumalift.core.designsystem.rememberLiquidGlassLightDirection
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -907,6 +908,7 @@ fun KumaAiChatScreen(
             // Floating Glass Input Pill (height 64dp, same glass treatment as GlassNavBar)
             val remainingPhotoSlots = (MAX_AI_CHAT_IMAGES - attachedImagePaths.size).coerceAtLeast(0)
             val glass = remember(colors) { colors.toGlassPalette() }
+            val lightDir by rememberLiquidGlassLightDirection()
             val glassPillShape = RoundedCornerShape(32.dp)
             Box(
                 modifier = Modifier
@@ -979,7 +981,12 @@ fun KumaAiChatScreen(
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .liquidGlassBackdropEffect(cornerRadius = 32.dp, saturationBoost = 1.35f)
+                            .liquidGlassBackdropEffect(
+                                cornerRadius = 32.dp,
+                                saturationBoost = 1.48f,
+                                lightOffsetX = lightDir.x,
+                                lightOffsetY = lightDir.y
+                            )
                             .hazeEffect(
                                 state = chatHazeState,
                                 style = HazeStyle(
@@ -988,8 +995,8 @@ fun KumaAiChatScreen(
                                         HazeTint(glass.baseVeil),
                                         HazeTint(glass.tintFill)
                                     ),
-                                    blurRadius = 22.dp,
-                                    noiseFactor = 0.04f,
+                                    blurRadius = 13.dp,
+                                    noiseFactor = 0.025f,
                                     fallbackTint = HazeTint(glass.fallbackScrim)
                                 )
                             ) {

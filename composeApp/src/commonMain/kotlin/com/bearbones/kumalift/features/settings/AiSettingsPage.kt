@@ -72,6 +72,7 @@ import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.domain.ai.GeminiApiClient
@@ -156,7 +157,7 @@ fun AiSettingsPage(
                 .fillMaxSize()
                 .kumaKeyboardAvoidance()
                 .padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
             verticalArrangement = Arrangement.spacedBy(26.dp)
         ) {
             // Section: Gemini API Connection

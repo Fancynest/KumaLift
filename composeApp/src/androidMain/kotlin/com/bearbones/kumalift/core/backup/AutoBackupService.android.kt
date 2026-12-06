@@ -36,6 +36,19 @@ import java.util.concurrent.TimeUnit
 object AutoBackupRunner {
     private const val TAG = "AutoBackupRunner"
 
+    @Volatile
+    var onDataBackupMetadataUpdated: ((com.bearbones.kumalift.domain.model.DataBackupSettings) -> Unit)? = null
+
+    private fun persistUpdatedDataBackup(
+        databaseRepo: KumaDatabaseRepository,
+        settings: UserSettings,
+        updatedDataBackup: com.bearbones.kumalift.domain.model.DataBackupSettings
+    ) {
+        val updated = settings.copy(dataBackup = updatedDataBackup)
+        databaseRepo.saveUserSettings(updated)
+        onDataBackupMetadataUpdated?.invoke(updatedDataBackup)
+    }
+
     fun executeBackup(
         context: Context,
         databaseRepo: KumaDatabaseRepository,
@@ -45,13 +58,14 @@ object AutoBackupRunner {
         val folderUriStr = dataBackup.autoBackupFolderUri
         if (folderUriStr.isNullOrBlank()) {
             val code = BackupErrorCode.FOLDER_NOT_CONFIGURED
-            val updated = settings.copy(
-                dataBackup = dataBackup.copy(
+            persistUpdatedDataBackup(
+                databaseRepo,
+                settings,
+                dataBackup.copy(
                     lastBackupResultSuccess = false,
                     lastBackupResultError = code.name
                 )
             )
-            databaseRepo.saveUserSettings(updated)
             return AutoBackupExecutionResult(false, null, code.name, code)
         }
 
@@ -66,13 +80,14 @@ object AutoBackupRunner {
 
         if (folderDoc == null) {
             val code = BackupErrorCode.FOLDER_INACCESSIBLE
-            val updated = settings.copy(
-                dataBackup = dataBackup.copy(
+            persistUpdatedDataBackup(
+                databaseRepo,
+                settings,
+                dataBackup.copy(
                     lastBackupResultSuccess = false,
                     lastBackupResultError = code.name
                 )
             )
-            databaseRepo.saveUserSettings(updated)
             return AutoBackupExecutionResult(false, null, code.name, code)
         }
 
@@ -128,8 +143,10 @@ object AutoBackupRunner {
             }
 
             val now = System.currentTimeMillis()
-            val updated = settings.copy(
-                dataBackup = dataBackup.copy(
+            persistUpdatedDataBackup(
+                databaseRepo,
+                settings,
+                dataBackup.copy(
                     lastBackupEpochMs = now,
                     lastBackupResultSuccess = true,
                     lastBackupResultError = null,
@@ -137,30 +154,31 @@ object AutoBackupRunner {
                     lastBackupContentHash = contentHash
                 )
             )
-            databaseRepo.saveUserSettings(updated)
             KumaLogger.i(TAG, "Auto-backup succeeded: $fileName")
             AutoBackupExecutionResult(true, fileName, null, null, contentHash = contentHash, skippedDuplicate = false)
         } catch (e: SecurityException) {
             val code = BackupErrorCode.PERMISSION_LOST
             KumaLogger.e(TAG, "Auto-backup permission lost: ${e.message}", e)
-            val updated = settings.copy(
-                dataBackup = dataBackup.copy(
+            persistUpdatedDataBackup(
+                databaseRepo,
+                settings,
+                dataBackup.copy(
                     lastBackupResultSuccess = false,
                     lastBackupResultError = code.name
                 )
             )
-            databaseRepo.saveUserSettings(updated)
             AutoBackupExecutionResult(false, null, code.name, code)
         } catch (e: Exception) {
             val code = (e as? BackupException)?.errorCode ?: BackupErrorCode.WRITE_FAILED
             KumaLogger.e(TAG, "Auto-backup failed: ${e.message}", e)
-            val updated = settings.copy(
-                dataBackup = dataBackup.copy(
+            persistUpdatedDataBackup(
+                databaseRepo,
+                settings,
+                dataBackup.copy(
                     lastBackupResultSuccess = false,
                     lastBackupResultError = code.name
                 )
             )
-            databaseRepo.saveUserSettings(updated)
             AutoBackupExecutionResult(false, null, code.name, code)
         }
     }
@@ -241,15 +259,31 @@ class AutoBackupWorker(
 object AutoBackupScheduler {
     const val UNIQUE_WORK_NAME = "kumalift_local_auto_backup"
 
+    private data class ScheduleSnapshot(
+        val enabled: Boolean,
+        val folderUri: String?,
+        val frequency: BackupFrequency
+    )
+
+    @Volatile
+    private var lastSchedule: ScheduleSnapshot? = null
+
     fun scheduleOrUpdate(context: Context, settings: UserSettings) {
+        val currentSnapshot = ScheduleSnapshot(
+            enabled = settings.dataBackup.autoBackupEnabled,
+            folderUri = settings.dataBackup.autoBackupFolderUri,
+            frequency = settings.dataBackup.autoBackupFrequency
+        )
+        if (lastSchedule == currentSnapshot) return
         try {
             val workManager = WorkManager.getInstance(context)
-            if (!settings.dataBackup.autoBackupEnabled || settings.dataBackup.autoBackupFolderUri.isNullOrBlank()) {
+            if (!currentSnapshot.enabled || currentSnapshot.folderUri.isNullOrBlank()) {
                 workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
+                lastSchedule = currentSnapshot
                 return
             }
 
-            val intervalHours = when (settings.dataBackup.autoBackupFrequency) {
+            val intervalHours = when (currentSnapshot.frequency) {
                 BackupFrequency.DAILY -> 24L
                 BackupFrequency.WEEKLY -> 24L * 7
                 BackupFrequency.MONTHLY -> 24L * 30
@@ -268,6 +302,7 @@ object AutoBackupScheduler {
                 ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
+            lastSchedule = currentSnapshot
         } catch (e: Exception) {
             KumaLogger.e("AutoBackupScheduler", "Failed to schedule work", e)
         }
@@ -276,6 +311,7 @@ object AutoBackupScheduler {
     fun cancel(context: Context) {
         try {
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+            lastSchedule = null
         } catch (e: Exception) {
             KumaLogger.e("AutoBackupScheduler", "Failed to cancel work", e)
         }

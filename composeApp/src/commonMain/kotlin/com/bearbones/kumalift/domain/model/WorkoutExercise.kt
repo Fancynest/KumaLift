@@ -21,5 +21,6 @@ data class WorkoutExercise(
         get() = sets.filter { it.isCompleted && it.setType != SetType.WARMUP }.sumOf { it.volume }
 
     val topSet: SetLog?
-        get() = sets.filter { it.isCompleted && it.setType != SetType.WARMUP }.maxByOrNull { it.weightKg }
+        get() = sets.filter { it.isCompleted && it.setType != SetType.WARMUP }
+            .maxWithOrNull(compareBy({ it.weightKg }, { it.reps }))
 }

@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.bearbones.kumalift.core.backup.AutoBackupRunner
 import com.bearbones.kumalift.core.backup.AutoBackupScheduler
+import com.bearbones.kumalift.core.notification.AndroidWorkoutReminderScheduler
 import com.bearbones.kumalift.data.local.AndroidDatabaseProvider
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
 import com.bearbones.kumalift.data.local.SeedData
@@ -34,14 +36,44 @@ actual fun rememberSettingsRepository(databaseRepo: KumaDatabaseRepository): Set
             migrated
         }
 
+        var lastNotifs = initial.notifications
+        var lastLang = initial.appearance.language
+        var lastAvatarUri = initial.profile.avatarUri
+
         val repo = SettingsRepository(
             initialSettings = initial,
             onSave = { updated ->
                 databaseRepo.saveUserSettings(updated)
                 AutoBackupScheduler.scheduleOrUpdate(context, updated)
+                if (updated.notifications != lastNotifs || updated.appearance.language != lastLang) {
+                    AndroidWorkoutReminderScheduler.saveAndSchedule(
+                        context,
+                        updated.notifications,
+                        updated.appearance.language
+                    )
+                    lastNotifs = updated.notifications
+                    lastLang = updated.appearance.language
+                }
+                if (updated.profile.avatarUri != lastAvatarUri) {
+                    val keepName = updated.profile.avatarUri?.let { path ->
+                        java.io.File(path).name
+                    }
+                    context.filesDir.listFiles { _, name ->
+                        name.startsWith("profile_avatar_") && name != keepName
+                    }?.forEach { oldFile ->
+                        try { oldFile.delete() } catch (_: Exception) {}
+                    }
+                    lastAvatarUri = updated.profile.avatarUri
+                }
                 com.bearbones.kumalift.core.timer.RestTimerCoordinator.userSettingsProvider = { updated }
             }
         )
+        AutoBackupRunner.onDataBackupMetadataUpdated = { updatedBackupMeta ->
+            val current = repo.settings.value
+            if (current.dataBackup != updatedBackupMeta) {
+                repo.reload(current.copy(dataBackup = updatedBackupMeta))
+            }
+        }
         com.bearbones.kumalift.core.timer.RestTimerCoordinator.userSettingsProvider = { repo.settings.value }
         repo
     }

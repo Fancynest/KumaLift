@@ -12,6 +12,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import platform.CoreFoundation.CFDictionaryAddValue
 import platform.CoreFoundation.CFDictionaryCreateMutable
+import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFTypeRefVar
 import platform.CoreFoundation.kCFBooleanTrue
 import platform.Foundation.CFBridgingRelease
@@ -24,6 +25,7 @@ import platform.Foundation.dataUsingEncoding
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
+import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccount
 import platform.Security.kSecAttrService
@@ -42,18 +44,26 @@ class IosAiSecretStore : AiSecretStore {
     override val hasApiKeyFlow: StateFlow<Boolean> get() = _hasApiKeyFlow.asStateFlow()
 
     override fun getGeminiApiKey(): String = memScoped {
-        val query = CFDictionaryCreateMutable(null, 4, null, null)
-        CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
-        CFDictionaryAddValue(query, kSecAttrService, CFBridgingRetain(SERVICE_NAME))
-        CFDictionaryAddValue(query, kSecAttrAccount, CFBridgingRetain(ACCOUNT_NAME))
-        CFDictionaryAddValue(query, kSecReturnData, kCFBooleanTrue)
-        CFDictionaryAddValue(query, kSecMatchLimit, kSecMatchLimitOne)
+        val query = CFDictionaryCreateMutable(null, 5, null, null)
+        val cfService = CFBridgingRetain(SERVICE_NAME)
+        val cfAccount = CFBridgingRetain(ACCOUNT_NAME)
+        try {
+            CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
+            CFDictionaryAddValue(query, kSecAttrService, cfService)
+            CFDictionaryAddValue(query, kSecAttrAccount, cfAccount)
+            CFDictionaryAddValue(query, kSecReturnData, kCFBooleanTrue)
+            CFDictionaryAddValue(query, kSecMatchLimit, kSecMatchLimitOne)
 
-        val result = alloc<CFTypeRefVar>()
-        val status = SecItemCopyMatching(query, result.ptr)
-        if (status != errSecSuccess) return ""
-        val data = CFBridgingRelease(result.value) as? NSData ?: return ""
-        return NSString.create(data = data, encoding = NSUTF8StringEncoding)?.toString()?.trim().orEmpty()
+            val result = alloc<CFTypeRefVar>()
+            val status = SecItemCopyMatching(query, result.ptr)
+            if (status != errSecSuccess) return ""
+            val data = CFBridgingRelease(result.value) as? NSData ?: return ""
+            return NSString.create(data = data, encoding = NSUTF8StringEncoding)?.toString()?.trim().orEmpty()
+        } finally {
+            cfService?.let { CFRelease(it) }
+            cfAccount?.let { CFRelease(it) }
+            query?.let { CFRelease(it) }
+        }
     }
 
     override fun saveGeminiApiKey(apiKey: String) {
@@ -63,21 +73,41 @@ class IosAiSecretStore : AiSecretStore {
         val nsString = NSString.create(string = trimmed)
         val data = nsString.dataUsingEncoding(NSUTF8StringEncoding) ?: return
         val query = CFDictionaryCreateMutable(null, 4, null, null)
-        CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
-        CFDictionaryAddValue(query, kSecAttrService, CFBridgingRetain(SERVICE_NAME))
-        CFDictionaryAddValue(query, kSecAttrAccount, CFBridgingRetain(ACCOUNT_NAME))
-        CFDictionaryAddValue(query, kSecValueData, CFBridgingRetain(data))
-        SecItemAdd(query, null)
-        _hasApiKeyFlow.value = true
+        val cfService = CFBridgingRetain(SERVICE_NAME)
+        val cfAccount = CFBridgingRetain(ACCOUNT_NAME)
+        val cfData = CFBridgingRetain(data)
+        try {
+            CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
+            CFDictionaryAddValue(query, kSecAttrService, cfService)
+            CFDictionaryAddValue(query, kSecAttrAccount, cfAccount)
+            CFDictionaryAddValue(query, kSecValueData, cfData)
+            val status = SecItemAdd(query, null)
+            _hasApiKeyFlow.value = (status == errSecSuccess)
+        } finally {
+            cfService?.let { CFRelease(it) }
+            cfAccount?.let { CFRelease(it) }
+            cfData?.let { CFRelease(it) }
+            query?.let { CFRelease(it) }
+        }
     }
 
     override fun clearGeminiApiKey() {
         val query = CFDictionaryCreateMutable(null, 3, null, null)
-        CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
-        CFDictionaryAddValue(query, kSecAttrService, CFBridgingRetain(SERVICE_NAME))
-        CFDictionaryAddValue(query, kSecAttrAccount, CFBridgingRetain(ACCOUNT_NAME))
-        SecItemDelete(query)
-        _hasApiKeyFlow.value = false
+        val cfService = CFBridgingRetain(SERVICE_NAME)
+        val cfAccount = CFBridgingRetain(ACCOUNT_NAME)
+        try {
+            CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
+            CFDictionaryAddValue(query, kSecAttrService, cfService)
+            CFDictionaryAddValue(query, kSecAttrAccount, cfAccount)
+            val status = SecItemDelete(query)
+            if (status == errSecSuccess || status == errSecItemNotFound) {
+                _hasApiKeyFlow.value = false
+            }
+        } finally {
+            cfService?.let { CFRelease(it) }
+            cfAccount?.let { CFRelease(it) }
+            query?.let { CFRelease(it) }
+        }
     }
 
     companion object {

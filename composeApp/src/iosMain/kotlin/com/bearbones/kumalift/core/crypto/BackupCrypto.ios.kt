@@ -25,11 +25,11 @@ actual object BackupCrypto {
     }
 
     actual fun encryptWithPassword(payloadBytes: ByteArray, password: String): ByteArray {
-        return createUnencryptedContainer(payloadBytes)
+        throw UnsupportedOperationException("Password-encrypted backup export is not yet supported on iOS")
     }
 
     actual fun decryptWithPassword(fileBytes: ByteArray, password: String): ByteArray {
-        return unpackUnencryptedContainer(fileBytes)
+        throw UnsupportedOperationException("Password-encrypted backup import is not yet supported on iOS")
     }
 
     actual fun createUnencryptedContainer(payloadBytes: ByteArray): ByteArray {
@@ -47,10 +47,10 @@ actual object BackupCrypto {
     }
 
     actual fun encryptWithKeystore(payloadBytes: ByteArray): ByteArray {
-        return createUnencryptedContainer(payloadBytes)
+        throw UnsupportedOperationException("Keystore-encrypted backup export is not yet supported on iOS")
     }
 
     actual fun decryptWithKeystore(fileBytes: ByteArray): ByteArray {
-        return unpackUnencryptedContainer(fileBytes)
+        throw UnsupportedOperationException("Keystore-encrypted backup import is not yet supported on iOS")
     }
 }

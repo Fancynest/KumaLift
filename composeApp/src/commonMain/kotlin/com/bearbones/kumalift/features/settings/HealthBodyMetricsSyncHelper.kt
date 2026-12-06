@@ -35,6 +35,7 @@ import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
 import com.bearbones.kumalift.data.repository.SettingsRepository
+import com.bearbones.kumalift.domain.model.BodyMeasurementUnit
 import com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer
 import com.bearbones.kumalift.domain.model.HealthBodyMetricResolutionChoice
 import com.bearbones.kumalift.domain.model.HealthBodySyncCoordinator
@@ -71,8 +72,10 @@ fun rememberHealthBodyMetricsSyncController(
 
             val current = settingsRepository.settings.value
             val weightUnit = current.units.weightUnit
+            val lengthUnit = current.units.bodyMeasurementUnit
             val lang = current.appearance.language
             val unitStr = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+            val lengthStr = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
 
             if (payload.status == HealthSyncStatus.UNAVAILABLE) {
                 statusMessage = s.healthUnavailableStatus
@@ -118,8 +121,13 @@ fun rememberHealthBodyMetricsSyncController(
                         "$disp $unitStr"
                     }
                     val hTxt = decision.autoFillHeightCm?.let { cm ->
-                        val disp = NumberFormatUtils.formatDecimal(cm, lang, 1, trimTrailingZeros = true)
-                        "$disp ${s.sizeUnitCm}"
+                        val disp = NumberFormatUtils.formatDecimal(
+                            UnitConverters.toDisplayLength(cm, lengthUnit),
+                            lang,
+                            1,
+                            trimTrailingZeros = true
+                        )
+                        "$disp $lengthStr"
                     }
                     statusMessage = s.healthSyncAutoFilledSummary(wTxt, hTxt)
                 }
@@ -180,8 +188,10 @@ private fun HealthBodyMetricsConflictDialog(
     val colors = LocalKumaColors.current
     val settings = settingsRepository.settings.value
     val weightUnit = settings.units.weightUnit
+    val lengthUnit = settings.units.bodyMeasurementUnit
     val lang = settings.appearance.language
     val unitStr = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+    val lengthStr = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
 
     var weightChoice by remember(decision) {
         mutableStateOf(
@@ -239,8 +249,18 @@ private fun HealthBodyMetricsConflictDialog(
                 }
 
                 decision.heightConflict?.let { conflict ->
-                    val currentTxt = NumberFormatUtils.formatDecimal(conflict.currentKumaValue, lang, 1, trimTrailingZeros = true) + " ${s.sizeUnitCm}"
-                    val hcTxt = NumberFormatUtils.formatDecimal(conflict.healthConnectSample.value, lang, 1, trimTrailingZeros = true) + " ${s.sizeUnitCm}"
+                    val currentTxt = NumberFormatUtils.formatDecimal(
+                        UnitConverters.toDisplayLength(conflict.currentKumaValue, lengthUnit),
+                        lang,
+                        1,
+                        trimTrailingZeros = true
+                    ) + " $lengthStr"
+                    val hcTxt = NumberFormatUtils.formatDecimal(
+                        UnitConverters.toDisplayLength(conflict.healthConnectSample.value, lengthUnit),
+                        lang,
+                        1,
+                        trimTrailingZeros = true
+                    ) + " $lengthStr"
                     val dateTxt = FitnessHistoryOrganizer.formatFullDateWithYear(
                         conflict.healthConnectSample.recordedAtEpochMs,
                         "",

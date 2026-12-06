@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -125,7 +127,7 @@ fun SmartAlternativeDialog(
                             )
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = s.close,
@@ -141,7 +143,9 @@ fun SmartAlternativeDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Equipment Filter Chips
@@ -183,10 +187,23 @@ fun SmartAlternativeDialog(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 // Alternatives List
+                if (alternatives.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = s.exercisesFoundCount(0),
+                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
+                        )
+                    }
+                } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp),
+                        .heightIn(max = 340.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(alternatives, key = { it.exercise.id }) { item ->
@@ -239,6 +256,7 @@ fun SmartAlternativeDialog(
                                                 text = reasonText,
                                                 maxLines = 1,
                                                 softWrap = false,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = reasonColor,
                                                     fontSize = 10.sp,
@@ -252,6 +270,7 @@ fun SmartAlternativeDialog(
                                             text = "• ${item.exercise.equipment.label(s)}",
                                             maxLines = 1,
                                             softWrap = false,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = colors.textSecondary,
                                                 fontSize = 11.sp
@@ -263,6 +282,7 @@ fun SmartAlternativeDialog(
                                             text = "• ${item.exercise.movementType.label(s)}",
                                             maxLines = 1,
                                             softWrap = false,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = colors.textSecondary,
                                                 fontSize = 11.sp
@@ -283,6 +303,7 @@ fun SmartAlternativeDialog(
                                         text = s.swapExerciseButton,
                                         maxLines = 1,
                                         softWrap = false,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = colors.onAccentFill,
@@ -293,6 +314,7 @@ fun SmartAlternativeDialog(
                             }
                         }
                     }
+                }
                 }
             }
         }

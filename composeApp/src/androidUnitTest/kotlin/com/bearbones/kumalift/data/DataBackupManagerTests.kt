@@ -778,4 +778,107 @@ class DataBackupManagerTests {
         repository.wipeAllUserData()
         assertEquals(null, repository.getLatestSafetySnapshot())
     }
+
+    @Test
+    fun testImportBackupMigratesLegacySettingsAndPreservesExplicitPrograms() {
+        val legacySettingsBackup = """
+            {
+              "schemaVersion": 1,
+              "exportedAtEpochMs": 1732000000000,
+              "appVersion": "2.0.0",
+              "settings": {
+                "notifications": {
+                  "restTimerSound": "BEEP",
+                  "restTimerVibrate": false
+                },
+                "logging": {
+                  "inlineTimer": true
+                }
+              }
+            }
+        """.trimIndent()
+
+        var restoredSettings: UserSettings? = null
+        val legacyRes = backupManager.importBackup(
+            jsonString = legacySettingsBackup,
+            mode = ImportMode.REPLACE,
+            currentSettings = UserSettings(),
+            onSettingsRestored = { restoredSettings = it }
+        )
+        assertTrue(legacyRes.success, "Legacy settings backup should import cleanly: ${legacyRes.message}")
+        assertNotNull(restoredSettings)
+        assertTrue(
+            repository.getAllTrainingPrograms().any { it.id == com.bearbones.kumalift.domain.model.DEFAULT_PROGRAM_ID },
+            "Backups omitting trainingPrograms should retain default hypertrophy program"
+        )
+
+        val explicitEmptyProgramsBackup = """
+            {
+              "schemaVersion": 1,
+              "exportedAtEpochMs": 1732000100000,
+              "appVersion": "2.0.0",
+              "settings": {},
+              "trainingPrograms": [
+                {
+                  "id": "prog_custom_only",
+                  "name": "Custom Strength Block"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val customRes = backupManager.importBackup(
+            jsonString = explicitEmptyProgramsBackup,
+            mode = ImportMode.REPLACE,
+            currentSettings = UserSettings()
+        )
+        assertTrue(customRes.success, "Explicit trainingPrograms backup should succeed: ${customRes.message}")
+        val restoredProgramIds = repository.getAllTrainingPrograms().map { it.id }
+        assertEquals(listOf("prog_custom_only"), restoredProgramIds)
+    }
+
+    @Test
+    fun testCsvExportRecalculatesVolumeAndOmitsFakeZerosForNulls() {
+        val workout = Workout(
+            id = "w_csv_math",
+            title = "CSV Null Test",
+            splitType = "Full Body",
+            startTimeEpochMs = 1732000000000L,
+            endTimeEpochMs = null,
+            durationSeconds = 1800L,
+            avgHeartRateBpm = null,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_csv",
+                    exercise = Exercise(
+                        id = "ex_csv_pu",
+                        name = "Pull Up",
+                        primaryMuscle = MuscleGroup.BACK,
+                        equipment = Equipment.BODYWEIGHT,
+                        movementType = MovementType.COMPOUND
+                    ),
+                    sets = listOf(
+                        SetLog("s_csv_1", 1, SetType.NORMAL, weightKg = 10.0, reps = 10, isCompleted = true, rpe = null)
+                    )
+                )
+            )
+        )
+        repository.saveCompletedWorkout(workout)
+
+        val settings = UserSettings(
+            profile = ProfileSettings(bodyweightKg = 70.0),
+            calculations = com.bearbones.kumalift.domain.model.CalculationSettings(
+                bodyweightVolumeMode = com.bearbones.kumalift.domain.model.BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED
+            )
+        )
+        val csv = backupManager.exportCsvFiles(settings)
+        val workoutsRow = csv["workouts.csv"]!!.lines().first { it.contains("w_csv_math") }
+        val setsRow = csv["sets.csv"]!!.lines().first { it.contains("w_csv_math") }
+
+        assertTrue(workoutsRow.contains(",800.0,"), "Expected bodyweight-adjusted volume 800.0 in: $workoutsRow")
+        assertTrue(workoutsRow.endsWith(","), "Expected empty trailing cell for null avgHeartRateBpm in: $workoutsRow")
+        assertTrue(!workoutsRow.contains(",0,"), "Must never emit fake 0 for nullable numeric cells in: $workoutsRow")
+        assertTrue(setsRow.endsWith(","), "Expected empty trailing cell for null rpe in: $setsRow")
+    }
 }

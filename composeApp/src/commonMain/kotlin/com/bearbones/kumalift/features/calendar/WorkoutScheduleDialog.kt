@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -102,6 +105,8 @@ fun WorkoutScheduleDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .kumaKeyboardAvoidance()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -123,7 +128,7 @@ fun WorkoutScheduleDialog(
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -162,21 +167,21 @@ fun WorkoutScheduleDialog(
                 if (existingEvent == null || (onReschedule != null && existingEvent.isPlanned)) {
                     IconButton(
                         onClick = { targetDate = targetDate.minus(DatePeriod(days = 1)) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = null,
+                            contentDescription = "${s.scheduleDateLabel} -1",
                             tint = colors.textPrimary
                         )
                     }
                     IconButton(
                         onClick = { targetDate = targetDate.plus(DatePeriod(days = 1)) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
+                            contentDescription = "${s.scheduleDateLabel} +1",
                             tint = colors.textPrimary
                         )
                     }
@@ -435,7 +440,7 @@ fun WorkoutScheduleDialog(
                         Button(
                             onClick = { showDeleteConfirm = true },
                             modifier = Modifier
-                                .weight(0.75f)
+                                .weight(1f)
                                 .heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(

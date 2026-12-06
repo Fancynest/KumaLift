@@ -4,16 +4,18 @@ import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.core.util.currentEpochMillis
+import com.bearbones.kumalift.core.util.resolveIsEnglish
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.DateFormatPreference
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.PersonalRecord
-import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.UserSettings
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.Workout
 import com.bearbones.kumalift.domain.model.WorkoutHealthRecord
+import kotlin.math.roundToLong
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Instant
@@ -147,14 +149,12 @@ object WorkoutShareStatsBuilder {
         val durSecs = durationSec % 60
         val durationValue = "${durMins}:${if (durSecs < 10) "0$durSecs" else "$durSecs"}"
 
-        val rawVolumeKg = if (workout.totalVolumeKg > 0.0) {
-            workout.totalVolumeKg
-        } else {
-            workout.exercises.sumOf { ex ->
-                ex.sets.filter { it.setType != SetType.WARMUP }.sumOf { it.volume }
-            }
-        }
-        val volumeDisplay = UnitConverters.toDisplayWeight(rawVolumeKg, weightUnit).toLong()
+        val rawVolumeKg = VolumeCalculator.calculateWorkoutVolumeKg(
+            workout = workout,
+            calcSettings = settings.calculations,
+            userBodyweightKg = settings.profile.bodyweightKg
+        )
+        val volumeDisplay = UnitConverters.toDisplayVolume(rawVolumeKg, weightUnit)
         val volumeValue = NumberFormatUtils.formatIntegerWithSeparators(volumeDisplay, language)
 
         val completedSets = if (workout.totalCompletedSets > 0) {
@@ -188,7 +188,7 @@ object WorkoutShareStatsBuilder {
                 bodyWeightKg = bwKg
             )
         }
-        val caloriesValue = calories?.let { NumberFormatUtils.formatIntegerWithSeparators(it.toLong(), language) } ?: "—"
+        val caloriesValue = calories?.let { NumberFormatUtils.formatIntegerWithSeparators(it.roundToLong(), language) } ?: "—"
         val caloriesUnit = if (calories != null) s.aiNutritionCaloriesLabel else ""
 
         val rpeValue = workout.sessionRpe?.let {
@@ -202,12 +202,14 @@ object WorkoutShareStatsBuilder {
             timeZone = timeZone
         )
 
-        val totalVol = workout.exercises.sumOf { it.totalVolumeKg }
-        val muscleSummary = if (totalVol > 0.0) {
-            workout.exercises
-                .groupBy { it.exercise.primaryMuscle }
-                .entries
-                .sortedByDescending { (_, list) -> list.sumOf { it.totalVolumeKg } }
+        val muscleDist = VolumeCalculator.calculateMuscleDistribution(
+            workout = workout,
+            calcSettings = settings.calculations,
+            userBodyweightKg = settings.profile.bodyweightKg
+        )
+        val muscleSummary = if (muscleDist.isNotEmpty()) {
+            muscleDist.entries
+                .sortedByDescending { it.value }
                 .take(3)
                 .joinToString(" · ") { (muscle, _) -> muscle.label(s) }
         } else {
@@ -373,7 +375,7 @@ object WorkoutShareStatsBuilder {
         val m = dt.monthNumber.toString().padStart(2, '0')
         val y = dt.year
         val resolved = if (pref == DateFormatPreference.SYSTEM) {
-            if (language == AppLanguage.ID) DateFormatPreference.DMY else DateFormatPreference.MDY
+            if (resolveIsEnglish(language)) DateFormatPreference.MDY else DateFormatPreference.DMY
         } else {
             pref
         }

@@ -101,12 +101,6 @@ private fun saveAvatarFromUri(
             targetFile.delete()
             return null
         }
-        // Clean up older avatar files in private app storage
-        context.filesDir.listFiles { _, name ->
-            name.startsWith("profile_avatar_") && name != targetFile.name
-        }?.forEach { oldFile ->
-            try { oldFile.delete() } catch (_: Exception) {}
-        }
 
         targetFile.absolutePath
     } catch (_: Exception) {

@@ -49,6 +49,7 @@ actual object BleHeartRateManager {
             return getBluetoothAdapter()?.isEnabled == true
         }
 
+    @Volatile
     private var activeGatt: BluetoothGatt? = null
     private var pendingDevice: BleHeartRateDevice? = null
     private var scanTimeoutJob: Job? = null
@@ -72,7 +73,11 @@ actual object BleHeartRateManager {
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
             val device = result?.device ?: return
-            val name = try { device.name } catch (_: SecurityException) { null } ?: return
+            val name = try {
+                device.name?.takeIf { it.isNotBlank() } ?: result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
+            } catch (_: SecurityException) {
+                null
+            } ?: return
             val bleDevice = BleHeartRateDevice(
                 id = device.address,
                 name = name,
@@ -245,7 +250,12 @@ actual object BleHeartRateManager {
 
         try {
             val remote = adapter.getRemoteDevice(device.id)
-            activeGatt = remote.connectGatt(context, false, gattCallback)
+            val gatt = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                remote.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            } else {
+                remote.connectGatt(context, false, gattCallback)
+            }
+            activeGatt = gatt
         } catch (e: SecurityException) {
             pendingDevice = null
             KumaLogger.e("BleHeartRateManager", "Missing BLUETOOTH_CONNECT permission: ${e.message}")
@@ -277,7 +287,7 @@ actual fun rememberBluetoothPermissionLauncher(
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val allGranted = permissions.values.all { it }
+        val allGranted = permissions.isNotEmpty() && permissions.values.all { it }
         onResult(allGranted)
     }
 

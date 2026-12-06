@@ -109,7 +109,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,6 +139,7 @@ import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.ai.AiSecretStore
 import com.bearbones.kumalift.core.ai.rememberAiSecretStore
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.core.media.ProfileAvatarMedia
 import com.bearbones.kumalift.core.media.ProfilePhotoCropDialog
@@ -192,7 +197,17 @@ fun SettingsScreen(
     onOpenAiChat: (() -> Unit)? = null,
     onNavigateBack: () -> Unit
 ) {
-    val destinationStack = remember(initialDestination) { mutableStateListOf(initialDestination) }
+    val destinationStack = rememberSaveable(
+        initialDestination,
+        saver = listSaver(
+            save = { stack -> stack.map { it.name } },
+            restore = { saved ->
+                saved.mapNotNull { name -> SettingsDestination.entries.firstOrNull { it.name == name } }
+                    .ifEmpty { listOf(initialDestination) }
+                    .toMutableStateList()
+            }
+        )
+    ) { mutableStateListOf(initialDestination) }
     val currentDestination = destinationStack.lastOrNull() ?: SettingsDestination.MAIN
 
     DisposableEffect(Unit) {
@@ -434,7 +449,7 @@ private fun SettingsMainMenu(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(40.dp)) }
+                item { Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp))) }
             }
         }
     }
@@ -555,13 +570,25 @@ private fun ProfileSettingsPage(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
-    var nameInput by remember { mutableStateOf(settings.profile.name) }
-    var bioInput by remember { mutableStateOf(settings.profile.bio) }
-    var birthdayInput by remember { mutableStateOf(settings.profile.birthday) }
-    var selectedSex by remember { mutableStateOf(settings.profile.sex) }
-    var selectedGoal by remember { mutableStateOf(settings.profile.goal) }
-    var showScheduleModal by remember { mutableStateOf(false) }
-    var bwInput by remember(settings.profile.bodyweightKg, settings.units.weightUnit) {
+    var nameInput by rememberSaveable(settings.profile.name) { mutableStateOf(settings.profile.name) }
+    var bioInput by rememberSaveable(settings.profile.bio) { mutableStateOf(settings.profile.bio) }
+    var birthdayInput by rememberSaveable(settings.profile.birthday) { mutableStateOf(settings.profile.birthday) }
+    var selectedSex by rememberSaveable(
+        settings.profile.sex,
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { name -> AthleteSex.entries.firstOrNull { it.name == name } ?: settings.profile.sex }
+        )
+    ) { mutableStateOf(settings.profile.sex) }
+    var selectedGoal by rememberSaveable(
+        settings.profile.goal,
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { name -> TrainingGoal.entries.firstOrNull { it.name == name } ?: settings.profile.goal }
+        )
+    ) { mutableStateOf(settings.profile.goal) }
+    var showScheduleModal by rememberSaveable { mutableStateOf(false) }
+    var bwInput by rememberSaveable(settings.profile.bodyweightKg, settings.units.weightUnit) {
         mutableStateOf(
             settings.profile.bodyweightKg?.let { kg ->
                 val disp = UnitConverters.toDisplayWeight(kg, settings.units.weightUnit)
@@ -569,8 +596,14 @@ private fun ProfileSettingsPage(
             } ?: ""
         )
     }
-    var htInput by remember(settings.profile.heightCm) {
-        mutableStateOf(settings.profile.heightCm?.toString() ?: "")
+    var htInput by rememberSaveable(settings.profile.heightCm, settings.units.bodyMeasurementUnit) {
+        mutableStateOf(
+            settings.profile.heightCm?.let { cm ->
+                val disp = UnitConverters.toDisplayLength(cm, settings.units.bodyMeasurementUnit)
+                val rounded = ((disp * 10.0).toInt() + if (disp * 10.0 - (disp * 10.0).toInt() >= 0.5) 1 else 0) / 10.0
+                if (rounded == rounded.toLong().toDouble()) rounded.toLong().toString() else rounded.toString()
+            } ?: ""
+        )
     }
     var measureValidationError by remember { mutableStateOf(false) }
     var avatarUriState by remember { mutableStateOf(settings.profile.avatarUri) }
@@ -668,7 +701,9 @@ private fun ProfileSettingsPage(
                             null
                         } else {
                             NumberFormatUtils.parseDecimalInput(trimmedH)
-                                ?.takeIf { it.isFinite() && it in 50.0..280.0 }
+                                ?.takeIf { it.isFinite() }
+                                ?.let { UnitConverters.toStorageLengthCm(it, settings.units.bodyMeasurementUnit) }
+                                ?.takeIf { it in 50.0..280.0 }
                         }
                         if ((trimmedW.isNotEmpty() && parsedBwKg == null) ||
                             (trimmedH.isNotEmpty() && parsedHtCm == null)
@@ -851,6 +886,8 @@ private fun ProfileSettingsPage(
 
                 item {
                     val weightUnitStr = if (settings.units.weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+                    val lengthUnit = settings.units.bodyMeasurementUnit
+                    val lengthUnitStr = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -869,13 +906,13 @@ private fun ProfileSettingsPage(
                             }
                             Box(modifier = Modifier.weight(1f)) {
                                 KumaInputField(
-                                    label = "${s.bodyHeightMeasureLabel} (${s.sizeUnitCm})",
+                                    label = "${s.bodyHeightMeasureLabel} ($lengthUnitStr)",
                                     value = htInput,
                                     onValueChange = {
                                         htInput = it
                                         measureValidationError = false
                                     },
-                                    placeholder = "175.0"
+                                    placeholder = if (lengthUnit == BodyMeasurementUnit.IN) "68.9" else "175.0"
                                 )
                             }
                         }
@@ -1002,7 +1039,7 @@ private fun ProfileSettingsPage(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(40.dp)) }
+                item { Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp))) }
             }
         }
 
@@ -1095,6 +1132,8 @@ private fun ChangeUsernamePage(
                 ) {
                     Text(s.updateButton, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 16.sp))
                 }
+
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(8.dp)))
             }
         }
     }
@@ -1202,7 +1241,7 @@ private fun NotificationSettingsPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // General section matching notifcation.jpg (omitting 'Follows' per red X)
@@ -1273,7 +1312,7 @@ private fun NotificationSettingsPage(
                                     Text(
                                         text = if (settings.notifications.soundVolume == 0) "0% (${s.soundProfileSilent})" else "${settings.notifications.soundVolume}%",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (settings.notifications.soundVolume == 0) colors.textSecondary else colors.accentFill
+                                        color = if (settings.notifications.soundVolume == 0) colors.textSecondary else colors.accentText
                                     )
                                 }
 
@@ -1558,7 +1597,8 @@ private fun NotificationSettingsPage(
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(KumaColors.SurfaceDim)
+                                        .background(colors.surfaceVariant)
+                                        .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                                         .clickable {
                                             SoundManager.previewSystemDefaultSound(settings.notifications.soundVolume)
                                         }
@@ -1769,7 +1809,8 @@ private fun NotificationSettingsPage(
                                         Row(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .background(KumaColors.SurfaceDim)
+                                                .background(colors.surfaceVariant)
+                                                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                                                 .clickable {
                                                     SoundManager.previewSound(event, settings.notifications.soundVolume)
                                                 }
@@ -2647,7 +2688,7 @@ private fun WorkoutSettingsPage(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(40.dp)) }
+                item { Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp))) }
             }
         }
     }
@@ -2718,6 +2759,8 @@ private fun UnitsSettingsPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
@@ -2756,6 +2799,8 @@ private fun UnitsSettingsPage(
                         }
                     }
                 )
+
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(12.dp)))
             }
         }
     }
@@ -2782,7 +2827,8 @@ fun <T> UnitOptionGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(KumaColors.SurfaceDim)
+                .background(colors.surfaceVariant)
+                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -2845,6 +2891,8 @@ private fun LanguageSettingsPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -2896,6 +2944,8 @@ private fun LanguageSettingsPage(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(12.dp)))
             }
         }
     }
@@ -2925,6 +2975,8 @@ private fun ThemeSettingsPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -3016,6 +3068,8 @@ private fun ThemeSettingsPage(
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(12.dp)))
             }
         }
     }
@@ -3218,6 +3272,7 @@ private fun ExportImportDataPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
@@ -3271,10 +3326,9 @@ private fun ExportImportDataPage(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp),
                             shape = PillShape,
-                            border = BorderStroke(1.dp, colors.borderStrong),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.surfaceVariant,
-                                contentColor = colors.textPrimary
+                                containerColor = colors.accentFill,
+                                contentColor = colors.onAccentFill
                             )
                         ) {
                             Text(
@@ -3317,9 +3371,10 @@ private fun ExportImportDataPage(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp),
                             shape = PillShape,
+                            border = BorderStroke(1.dp, colors.error.copy(alpha = 0.45f)),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accentFill,
-                                contentColor = colors.onAccentFill
+                                containerColor = colors.errorTint,
+                                contentColor = colors.error
                             )
                         ) {
                             Text(
@@ -3357,17 +3412,23 @@ private fun ExportImportDataPage(
                 showPasswordPromptDialog = false
                 pendingImportBytes = null
             },
+            modifier = Modifier.imePadding(),
             containerColor = colors.surface,
             title = {
                 Text(
-                    text = s.setBackupPasswordTitle,
+                    text = s.restoreFromBackupTitle,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = s.encryptBackupsSubtitle,
+                        text = s.enterPasswordPrompt,
                         style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
                     )
                     OutlinedTextField(
@@ -3419,6 +3480,7 @@ private fun ExportImportDataPage(
     if (showSetPasswordExportDialog) {
         AlertDialog(
             onDismissRequest = { showSetPasswordExportDialog = false },
+            modifier = Modifier.imePadding(),
             containerColor = colors.surface,
             title = {
                 Text(
@@ -3427,7 +3489,12 @@ private fun ExportImportDataPage(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = s.backupPasswordWarning,
                         style = MaterialTheme.typography.bodySmall.copy(color = colors.warning)
@@ -3586,8 +3653,9 @@ private fun ExportImportDataPage(
 
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                contentPadding = PaddingValues(top = 20.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Section: Local Folder Auto-Backup
@@ -4296,7 +4364,6 @@ private fun ExportImportDataPage(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(60.dp))
                 }
             }
         }
@@ -4376,7 +4443,8 @@ private fun AboutSettingsPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp),
+                    .padding(horizontal = 20.dp),
+                contentPadding = PaddingValues(top = 20.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {
@@ -4481,7 +4549,7 @@ private fun AboutSettingsPage(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 16.dp, bottom = 32.dp),
+                            .padding(top = 16.dp, bottom = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

@@ -54,3 +54,17 @@ fun TrainingProgram.localizedDescription(s: AppStrings): String {
     }
 }
 
+fun resolveWeeklyTargetDays(
+    programs: List<TrainingProgram>,
+    routines: List<RoutineBlueprint>,
+    fallbackDaysPerWeek: Int,
+    explicitScheduledDaysInWeek: Collection<Int> = emptyList()
+): Int {
+    val routineDays = routines.flatMap { it.scheduledDays }
+    val fallbackProgramDays = programs.filter { prog ->
+        routines.none { it.programId == prog.id && it.scheduledDays.isNotEmpty() }
+    }.flatMap { it.activeDays }
+    val uniqueDays = (routineDays + fallbackProgramDays + explicitScheduledDaysInWeek).toSet().size
+    return (if (uniqueDays > 0) uniqueDays else fallbackDaysPerWeek).coerceAtLeast(1)
+}
+

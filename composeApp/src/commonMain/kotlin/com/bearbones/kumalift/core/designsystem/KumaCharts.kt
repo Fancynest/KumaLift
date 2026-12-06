@@ -60,9 +60,10 @@ fun KumaSessionBarChart(
     if (bars.isEmpty()) return
     val colors = LocalKumaColors.current
     val count = bars.size
-    val maxVal = (bars.maxOfOrNull { it.valueDisplay } ?: 1.0).coerceAtLeast(1.0)
+    val maxVal = (bars.maxOfOrNull { it.valueDisplay.takeIf { v -> v.isFinite() && v >= 0.0 } ?: 0.0 } ?: 1.0).coerceAtLeast(1.0)
     val yMax = maxVal * 1.2
-    val avgFraction = (avgDisplay / yMax).toFloat().coerceIn(0f, 1f)
+    val safeAvg = avgDisplay.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val avgFraction = (safeAvg / yMax).toFloat().coerceIn(0f, 1f)
 
     val plotHeight = 140.dp
     val topLabelArea = 24.dp
@@ -74,7 +75,7 @@ fun KumaSessionBarChart(
         else -> 4.dp
     }
 
-    val accentColor = colors.accentFill
+    val accentColor = colors.accentChart
     val gridColor = colors.border
     val avgLineColor = colors.accentText.copy(alpha = 0.72f)
     val zeroLabel = NumberFormatUtils.formatIntegerWithSeparators(0L, language)
@@ -105,7 +106,7 @@ fun KumaSessionBarChart(
                     .fillMaxHeight()
                     .padding(bottom = bottomBaselinePad)
             ) {
-                val barPlotHeight = (this.maxHeight - topLabelArea - bottomBaselinePad).coerceAtLeast(1.dp)
+                val barPlotHeight = (this.maxHeight - topLabelArea).coerceAtLeast(1.dp)
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val topPx = topLabelArea.toPx()
@@ -142,7 +143,10 @@ fun KumaSessionBarChart(
                     val chartHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                     bars.forEachIndexed { idx, item ->
                         val active = idx == selectedIndex
-                        val targetFraction = (item.valueDisplay / yMax).toFloat().coerceIn(0.06f, 1f)
+                        val safeValue = item.valueDisplay.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                        val targetFraction = if (safeValue > 0.0) {
+                            (safeValue / yMax).toFloat().coerceIn(0.06f, 1f)
+                        } else 0f
                         val heightFraction = androidx.compose.animation.core.animateFloatAsState(
                             targetValue = targetFraction,
                             animationSpec = KumaMotion.expressiveSpatialSpring()
@@ -151,7 +155,7 @@ fun KumaSessionBarChart(
                             targetValue = if (active) accentColor else colors.surfaceBright,
                             animationSpec = androidx.compose.animation.core.tween(180)
                         ).value
-                        val barDp = (barPlotHeight * heightFraction).coerceAtLeast(6.dp)
+                        val barDp = (barPlotHeight * heightFraction).coerceAtLeast(if (safeValue > 0.0) 6.dp else 0.dp)
 
                         Column(
                             modifier = Modifier

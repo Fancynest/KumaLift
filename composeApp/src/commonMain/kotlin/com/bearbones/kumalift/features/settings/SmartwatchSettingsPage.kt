@@ -60,6 +60,7 @@ import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.smartwatch.SmartwatchCompanionManager
 import com.bearbones.kumalift.data.repository.SettingsRepository
@@ -726,6 +727,7 @@ fun SmartwatchSettingsPage(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(8.dp)))
             }
         }
     }

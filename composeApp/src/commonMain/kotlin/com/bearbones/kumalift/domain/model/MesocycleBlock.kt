@@ -34,7 +34,7 @@ data class MesocycleBlock(
 ) {
     val phase: MesocyclePhase
         get() = when {
-            isDeloadActive || (currentWeek >= deloadWeek && deloadWeek > 0) -> MesocyclePhase.DELOAD
+            isDeloadActive -> MesocyclePhase.DELOAD
             currentWeek == 1 -> MesocyclePhase.INTRODUCTORY
             currentWeek == totalWeeks - 1 && totalWeeks > 3 -> MesocyclePhase.PEAK_OVERLOAD
             else -> MesocyclePhase.ACCUMULATION

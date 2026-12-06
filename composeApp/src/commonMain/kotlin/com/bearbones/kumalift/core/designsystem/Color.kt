@@ -367,7 +367,7 @@ val LightColors = KumaColors(
     scrim = Color(0x660C0E12),
     textPrimary = Color(0xFF0C0E12),
     textSecondary = Color(0xFF475569),
-    textSubtle = Color(0xFF64748B),
+    textSubtle = Color(0xFF4E5B6E),
     textPreview = Color(0xFF334155),
     accentFill = Color(0xFFFF6A3D),
     accentFillPressed = Color(0xFFE55B31),
@@ -377,7 +377,7 @@ val LightColors = KumaColors(
     accentTextOnTint = Color(0xFF8C2A0B),
     accentChart = Color(0xFFD94E25),
     accentTint = Color(0xFFFFEDE6),
-    error = Color(0xFFD92D20),
+    error = Color(0xFFB91C1C),
     onError = Color(0xFFFFFFFF),
     errorTint = Color(0xFFFDE7E5),
     chartSeriesMuted = Color(0xFFD5D9CF),
@@ -432,7 +432,7 @@ val LightColors = KumaColors(
     dayActiveBg = Color(0xFFFFEDE6),
     dayActiveText = Color(0xFF8C2A0B),
     mediaPlaceholder = Color(0xFFF1F5F9),
-    mediaPlaceholderIcon = Color(0xFF94A3B8),
+    mediaPlaceholderIcon = Color(0xFF64748B),
 
     muscleChest = Color(0xFFDC2626),
     muscleBack = Color(0xFF0D9488),
@@ -444,9 +444,9 @@ val LightColors = KumaColors(
     muscleNeck = Color(0xFF9333EA),
     muscleOther = Color(0xFF64748B),
 
-    anatomyBase = Color(0xFFF2F4EE),
-    anatomyNeutral = Color(0xFFECEEE8),
-    anatomyNeutralStroke = Color(0xFFD6DAE2),
+    anatomyBase = Color(0xFFFAFBF8),
+    anatomyNeutral = Color(0xFFE6E9E2),
+    anatomyNeutralStroke = Color(0xFFB8C0CC),
     anatomySilhouette = Color(0xFF9CA3AF),
 )
 

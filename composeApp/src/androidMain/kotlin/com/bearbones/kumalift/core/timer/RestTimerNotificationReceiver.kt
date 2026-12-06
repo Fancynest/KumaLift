@@ -38,12 +38,20 @@ class RestTimerNotificationReceiver : BroadcastReceiver() {
             ACTION_REST_TIMER_SKIP -> {
                 PlatformSoundPlayer.cancelRestFinishedNotification()
                 RestTimerExpiredActivity.finishIfOpen()
-                RestTimerCoordinator.skip()
+                if (RestTimerCoordinator.activeRestTimer != null) {
+                    RestTimerCoordinator.skip()
+                } else {
+                    notifyRestTimerStopped()
+                }
             }
             ACTION_REST_TIMER_DISMISS -> {
                 PlatformSoundPlayer.cancelRestFinishedNotification()
                 RestTimerExpiredActivity.finishIfOpen()
-                RestTimerCoordinator.dismiss()
+                if (RestTimerCoordinator.activeRestTimer != null) {
+                    RestTimerCoordinator.dismiss()
+                } else {
+                    notifyRestTimerStopped()
+                }
             }
             ACTION_REST_TIMER_EXPIRED -> {
                 val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager

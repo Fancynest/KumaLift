@@ -102,7 +102,8 @@ class AppNavigator(
                             Overlay.AiChat -> "AI_CHAT"
                             Overlay.ProgressPhotos -> "PROGRESS_PHOTOS"
                         }
-                    }
+                    },
+                    nav.pendingSettingsDestinationName.orEmpty()
                 )
             },
             restore = { list ->
@@ -120,7 +121,10 @@ class AppNavigator(
                         else -> null
                     }
                 }
-                AppNavigator(initialTab = tab, initialOverlays = restoredOverlays)
+                val pendingSettings = (list.getOrNull(2) as? String)?.takeIf { it.isNotBlank() }
+                AppNavigator(initialTab = tab, initialOverlays = restoredOverlays).apply {
+                    pendingSettingsDestinationName = pendingSettings
+                }
             }
         )
     }

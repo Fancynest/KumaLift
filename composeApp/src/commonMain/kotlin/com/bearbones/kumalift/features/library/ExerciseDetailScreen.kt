@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -241,9 +243,8 @@ fun ExerciseDetailScreen(
 
             // Scrollable Content
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 24.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = rememberKumaBottomScrollClearance(24.dp))
             ) {
                 // Shared Visual Animation on Top (matching exercises-dataset GIF/video player)
                 item {
@@ -661,7 +662,7 @@ fun ExerciseDetailScreen(
                                         weightKg = kg,
                                         reps = (exercise.currentPrReps ?: 1).coerceAtLeast(1),
                                         formula = oneRmFormula,
-                                        maxReps = 36
+                                        maxReps = userSettings?.calculations?.maxRepsForEstimate ?: 10
                                     )
                                     val disp = UnitConverters.toDisplayWeight(est1rmKg, weightUnit)
                                     "${NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)} $unitLabel"
@@ -903,9 +904,10 @@ fun ExerciseDetailScreen(
 
     // Pinned Note Editor Dialog
     if (showNoteDialog) {
-        var noteInput by remember { mutableStateOf(currentNote) }
+        var noteInput by rememberSaveable(currentNote) { mutableStateOf(currentNote) }
         AlertDialog(
             onDismissRequest = { showNoteDialog = false },
+            containerColor = colors.surface,
             modifier = Modifier.imePadding(),
             title = {
                 Text(text = s.pinnedNoteSection, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
@@ -926,7 +928,8 @@ fun ExerciseDetailScreen(
                             .fillMaxWidth()
                             .height(110.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(KumaColors.SurfaceContainer)
+                            .background(colors.surfaceVariant)
+                            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         BasicTextField(

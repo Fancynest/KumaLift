@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.domain.model
 
 import com.bearbones.kumalift.core.localization.AppStrings
+import com.bearbones.kumalift.core.util.VolumeCalculator
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.Instant
@@ -105,7 +106,9 @@ object FitnessHistoryOrganizer {
 
     fun groupWorkoutsByMonth(
         workouts: List<Workout>,
-        timeZone: TimeZone = TimeZone.currentSystemDefault()
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+        calcSettings: CalculationSettings = CalculationSettings(),
+        userBodyweightKg: Double? = null
     ): List<MonthlyWorkoutGroup> {
         if (workouts.isEmpty()) return emptyList()
         return workouts
@@ -119,7 +122,9 @@ object FitnessHistoryOrganizer {
                 MonthlyWorkoutGroup(
                     year = ym.first,
                     monthNumber = ym.second,
-                    totalVolumeKg = list.sumOf { it.totalVolumeKg },
+                    totalVolumeKg = list.sumOf {
+                        VolumeCalculator.calculateWorkoutVolumeKg(it, calcSettings, userBodyweightKg)
+                    },
                     totalDurationSeconds = list.sumOf { it.durationSeconds },
                     workouts = list
                 )

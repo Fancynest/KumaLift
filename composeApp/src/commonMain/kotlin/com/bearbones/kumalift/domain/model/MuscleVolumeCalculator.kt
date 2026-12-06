@@ -32,8 +32,8 @@ object MuscleVolumeCalculator {
                 val exMap = exercisesMap.getOrPut(primary) { mutableMapOf() }
                 exMap[we.exercise.name] = (exMap[we.exercise.name] ?: 0) + count
 
-                // Secondary muscles get indirect set stimulus (half rounded up)
-                for (sec in we.exercise.secondaryMuscles) {
+                // Secondary muscles get indirect set stimulus (exclude primary & duplicates)
+                for (sec in we.exercise.secondaryMuscles.distinct().filter { it != primary }) {
                     val halfCount = maxOf(1, count / 2)
                     indirectSetsMap[sec] = (indirectSetsMap[sec] ?: 0) + halfCount
                     volumeKgMap[sec] = (volumeKgMap[sec] ?: 0.0) + (exerciseVol * 0.5)

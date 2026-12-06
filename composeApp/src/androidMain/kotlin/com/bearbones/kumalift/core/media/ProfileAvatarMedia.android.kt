@@ -127,6 +127,10 @@ actual fun PlatformFullScreenDialogEffect() {
                 fitInsetsTypes = 0
             }
         }
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)?.apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         androidx.core.view.ViewCompat.requestApplyInsets(window.decorView)
     }
 }

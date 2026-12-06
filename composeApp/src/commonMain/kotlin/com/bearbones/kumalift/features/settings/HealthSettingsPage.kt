@@ -48,6 +48,7 @@ import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.health.HealthSyncManager
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.data.repository.SettingsRepository
@@ -430,14 +431,22 @@ fun HealthSettingsPage(
                                 Icon(
                                     imageVector = Icons.Default.Sync,
                                     contentDescription = null,
-                                    tint = if (syncStatus != HealthSyncStatus.UNAVAILABLE) colors.onAccentFill else colors.textSecondary,
+                                    tint = if (syncStatus != HealthSyncStatus.UNAVAILABLE && !bodySyncController.isSyncing) {
+                                        colors.onAccentFill
+                                    } else {
+                                        colors.textSecondary
+                                    },
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = s.healthSyncBodyMetricsNowButton,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (syncStatus != HealthSyncStatus.UNAVAILABLE) colors.onAccentFill else colors.textSecondary
+                                        color = if (syncStatus != HealthSyncStatus.UNAVAILABLE && !bodySyncController.isSyncing) {
+                                            colors.onAccentFill
+                                        } else {
+                                            colors.textSecondary
+                                        }
                                     )
                                 )
                             }
@@ -461,6 +470,7 @@ fun HealthSettingsPage(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(8.dp)))
             }
         }
     }

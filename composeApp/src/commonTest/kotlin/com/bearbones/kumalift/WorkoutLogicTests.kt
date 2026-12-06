@@ -474,4 +474,130 @@ class WorkoutLogicTests {
         assertEquals(2, calc.platesPerSide.first().countPerSide)
         assertEquals(0xFF1E88E5, calc.platesPerSide.first().hexColor)
     }
+
+    @Test
+    fun testVolumeCalculatorBodyweightPlusAddedAcrossSetTypesAndNonFiniteGuards() {
+        val pullUp = Exercise(
+            id = "ex_pullup_vol",
+            name = "Weighted Pull Up",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.COMPOUND
+        )
+        val workout = Workout(
+            id = "w_bw_vol",
+            title = "Pull",
+            startTimeEpochMs = 1700000000000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_pu",
+                    exercise = pullUp,
+                    sets = listOf(
+                        SetLog("s1", 1, SetType.NORMAL, weightKg = 10.0, reps = 5, isCompleted = true),
+                        SetLog("s2", 2, SetType.FAILURE, weightKg = 5.0, reps = 5, isCompleted = true),
+                        SetLog("s3", 3, SetType.DROP, weightKg = 0.0, reps = 5, isCompleted = true),
+                        SetLog("s4", 4, SetType.NORMAL, weightKg = Double.NaN, reps = 5, isCompleted = true)
+                    )
+                )
+            )
+        )
+        val calcSettings = CalculationSettings(
+            bodyweightVolumeMode = com.bearbones.kumalift.domain.model.BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED,
+            includeDropSetsInVolume = true
+        )
+        // Expected: (70+10)*5 + (70+5)*5 + (70+0)*5 + NaN(0) = 400 + 375 + 350 = 1125
+        val volKg = com.bearbones.kumalift.core.util.VolumeCalculator.calculateWorkoutVolumeKg(
+            workout = workout,
+            calcSettings = calcSettings,
+            userBodyweightKg = 70.0
+        )
+        assertEquals(1125.0, volKg, 0.001)
+    }
+
+    @Test
+    fun testRepRangePrMonotonicityAndSetVolumeMetricAcrossLiveAndRecompute() {
+        val bench = Exercise(
+            id = "ex_bench_pr_sync",
+            name = "Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+        // 1. Rep-range monotonicity in recompute: 90kg x 10 blocks 85kg x 5 from being 5RM PR
+        val repRangeSettings = CalculationSettings(
+            repRangePrs = true,
+            prMetrics = setOf(com.bearbones.kumalift.domain.model.PrMetricType.WEIGHT)
+        )
+        val prRepoMono = PersonalRecordRepository(calculationSettingsProvider = { repRangeSettings })
+        val w1 = Workout(
+            id = "w_m1",
+            title = "Day 1",
+            startTimeEpochMs = 1700000000000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise("we_1", bench, sets = listOf(SetLog("s1", 1, SetType.NORMAL, 90.0, 10, isCompleted = true)))
+            )
+        )
+        val w2 = Workout(
+            id = "w_m2",
+            title = "Day 2",
+            startTimeEpochMs = 1700100000000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise("we_2", bench, sets = listOf(SetLog("s2", 1, SetType.NORMAL, 85.0, 5, isCompleted = true)))
+            )
+        )
+        prRepoMono.recomputePersonalRecords(listOf(w1, w2), repRangeSettings)
+        val monoPrs = prRepoMono.personalRecords.value.filter { it.exerciseId == bench.id }
+        assertEquals(1, monoPrs.size)
+        assertEquals(90.0, monoPrs.first().weightKg)
+
+        // 2. Single-best mode preserves maxWeight when e1RM PR occurs at lower weight
+        val singleSettings = CalculationSettings(
+            repRangePrs = false,
+            prMetrics = setOf(
+                com.bearbones.kumalift.domain.model.PrMetricType.WEIGHT,
+                com.bearbones.kumalift.domain.model.PrMetricType.E1RM
+            )
+        )
+        val prRepoSingle = PersonalRecordRepository(calculationSettingsProvider = { singleSettings })
+        assertNotNull(prRepoSingle.detectAndRecordPr(bench, 100.0, 1, "s_heavy"))
+        val e1rmPr = prRepoSingle.detectAndRecordPr(bench, 90.0, 8, "s_rep")
+        assertNotNull(e1rmPr)
+        assertEquals("e1RM PR", e1rmPr.prTier)
+        val storedSingle = prRepoSingle.personalRecords.value.single()
+        assertEquals(100.0, storedSingle.weightKg)
+        assertTrue(storedSingle.estimated1RmKg > 110.0)
+
+        // 3. SET_VOLUME PR metric works in both detect and recompute
+        val setVolSettings = CalculationSettings(
+            repRangePrs = false,
+            prMetrics = setOf(com.bearbones.kumalift.domain.model.PrMetricType.SET_VOLUME)
+        )
+        val prRepoVol = PersonalRecordRepository(calculationSettingsProvider = { setVolSettings })
+        assertNotNull(prRepoVol.detectAndRecordPr(bench, 100.0, 3, "sv1"))
+        val higherVolPr = prRepoVol.detectAndRecordPr(bench, 70.0, 10, "sv2") // 700 > 300
+        assertNotNull(higherVolPr)
+        assertEquals("Set Vol PR", higherVolPr.prTier)
+    }
+
+    @Test
+    fun testUnitConvertersLengthRoundtripAndVolumeRounding() {
+        val cm = 180.0
+        val inches = com.bearbones.kumalift.core.util.UnitConverters.toDisplayLength(
+            cm,
+            com.bearbones.kumalift.domain.model.BodyMeasurementUnit.IN
+        )
+        assertEquals(70.866, inches, 0.01)
+        assertEquals(
+            cm,
+            com.bearbones.kumalift.core.util.UnitConverters.toStorageLengthCm(
+                inches,
+                com.bearbones.kumalift.domain.model.BodyMeasurementUnit.IN
+            ),
+            0.001
+        )
+        assertEquals(2205L, com.bearbones.kumalift.core.util.UnitConverters.toDisplayVolume(1000.0, com.bearbones.kumalift.domain.model.WeightUnit.LB))
+    }
 }

@@ -65,7 +65,13 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +84,7 @@ import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import com.bearbones.kumalift.core.localization.LocalStrings
@@ -125,24 +132,43 @@ fun CreateRoutineScreen(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
-    var routineTitle by remember(routineToEdit) { mutableStateOf(routineToEdit?.localizedTitle(s) ?: "") }
-    var selectedCategory by remember(routineToEdit) {
+    var routineTitle by rememberSaveable(routineToEdit?.id) { mutableStateOf(routineToEdit?.localizedTitle(s) ?: "") }
+    var selectedCategory by rememberSaveable(routineToEdit?.id) {
         mutableStateOf(routineToEdit?.localizedSplitCategory(s) ?: s.presetRoutineCategories.firstOrNull() ?: "")
     }
-    var customCategory by remember(routineToEdit) { mutableStateOf("") }
-    var selectedDays by remember(routineToEdit) {
+    var customCategory by rememberSaveable(routineToEdit?.id) { mutableStateOf("") }
+    var selectedDays by rememberSaveable(
+        routineToEdit?.id,
+        stateSaver = listSaver(
+            save = { it },
+            restore = { it }
+        )
+    ) {
         mutableStateOf(routineToEdit?.scheduledDays ?: emptyList())
     }
-    var selectedDurationMinutes by remember(routineToEdit) { mutableStateOf(routineToEdit?.estimatedDurationMinutes ?: 60) }
-    var selectedRpeTier by remember(routineToEdit) { mutableStateOf(routineToEdit?.localizedRpeTier(s) ?: s.rpeTiers.getOrElse(2) { "Heavy, RPE 8–9" }) }
-    val selectedConfigs = remember(routineToEdit) {
+    var selectedDurationMinutes by rememberSaveable(routineToEdit?.id) {
+        mutableStateOf(routineToEdit?.estimatedDurationMinutes ?: 60)
+    }
+    var selectedRpeTier by rememberSaveable(routineToEdit?.id) {
+        mutableStateOf(routineToEdit?.localizedRpeTier(s) ?: s.rpeTiers.getOrElse(2) { "Heavy, RPE 8–9" })
+    }
+    val selectedConfigs = rememberSaveable(
+        routineToEdit?.id,
+        saver = listSaver(
+            save = { configs -> configs.map { Json.encodeToString(it) } },
+            restore = { encoded ->
+                encoded.mapNotNull { runCatching { Json.decodeFromString<RoutineExerciseConfig>(it) }.getOrNull() }
+                    .toMutableStateList()
+            }
+        )
+    ) {
         mutableStateListOf<RoutineExerciseConfig>().apply {
             if (routineToEdit != null) {
                 addAll(routineToEdit.effectiveConfigs)
             }
         }
     }
-    var hasAttemptedSubmit by remember { mutableStateOf(false) }
+    var hasAttemptedSubmit by rememberSaveable(routineToEdit?.id) { mutableStateOf(false) }
     var showExercisePicker by remember { mutableStateOf(false) }
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableStateOf(0f) }
@@ -785,8 +811,7 @@ fun CreateRoutineScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(120.dp))
-                Spacer(modifier = Modifier.navigationBarsPadding())
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp)))
             }
         }
 
@@ -1145,7 +1170,7 @@ private fun SelectedExerciseRow(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White)
+                            .background(colors.mediaPlaceholder)
                     ) {
                         ExerciseThumbnailMedia(
                             assetPath = exercise.thumbnailUrl,
@@ -1414,6 +1439,8 @@ private fun SelectedExerciseRow(
                         ) {
                             Text(
                                 text = weightDisplay,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (weightDisplay == "—") KumaColors.TextMuted else colors.textPrimary
@@ -1437,6 +1464,8 @@ private fun SelectedExerciseRow(
                         ) {
                             Text(
                                 text = "${setCfg.targetReps}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
@@ -1460,6 +1489,8 @@ private fun SelectedExerciseRow(
                         ) {
                             Text(
                                 text = rpeDisplay,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (rpeDisplay == "—") KumaColors.TextMuted else colors.accentText

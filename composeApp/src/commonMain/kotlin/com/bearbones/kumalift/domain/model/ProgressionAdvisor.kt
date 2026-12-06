@@ -88,7 +88,8 @@ object ProgressionAdvisor {
     ): ProgressionAdvice {
         val completedWorkingSets = previousSets.filter { it.isCompleted && it.setType != SetType.WARMUP }
         if (completedWorkingSets.isEmpty()) {
-            return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(20.0))
+            val minBaseline = if (exercise.equipment == Equipment.BODYWEIGHT) 0.0 else 20.0
+            return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(minBaseline))
         }
 
         val repRange = when (trainingGoal) {
@@ -102,7 +103,7 @@ object ProgressionAdvisor {
 
         val minReps = completedWorkingSets.minOf { it.reps }
         val avgReps = completedWorkingSets.map { it.reps }.average()
-        val lastWeight = completedWorkingSets.firstOrNull { it.weightKg > 0.0 }?.weightKg ?: currentWeightKg
+        val lastWeight = completedWorkingSets.maxOfOrNull { it.weightKg }?.takeIf { it > 0.0 } ?: currentWeightKg
 
         // RPE tracking & auto-regulation
         val rpeLoggedSets = completedWorkingSets.mapNotNull { it.rpe }
@@ -141,7 +142,7 @@ object ProgressionAdvisor {
                 details = "High fatigue (RPE ${((avgRpe * 10).roundToInt() / 10.0)}, min $minReps reps). -10% load recommended",
                 detailsId = "Kelelahan tinggi (RPE ${((avgRpe * 10).roundToInt() / 10.0)}, min $minReps rep). Rekomendasi -10% beban",
                 previousE1RmKg = previousE1Rm,
-                projectedE1RmKg = OneRepMaxCalculator.calculateEstimated1Rm(deloadWeight, lowerRep, oneRmFormula)
+                projectedE1RmKg = OneRepMaxCalculator.calculateEstimated1Rm(deloadWeight, lowerRep, oneRmFormula, maxReps = maxRepsForE1Rm)
             )
         }
 
@@ -153,7 +154,7 @@ object ProgressionAdvisor {
                 baseIncrement
             }
             val newWeight = lastWeight + deltaKg
-            val projectedE1Rm = OneRepMaxCalculator.calculateEstimated1Rm(newWeight, lowerRep, oneRmFormula)
+            val projectedE1Rm = OneRepMaxCalculator.calculateEstimated1Rm(newWeight, lowerRep, oneRmFormula, maxReps = maxRepsForE1Rm)
 
             val rpeNote = if (avgRpe != null) " (RPE ${((avgRpe * 10).roundToInt() / 10.0)})" else ""
             return ProgressionAdvice.IncreaseWeight(

@@ -84,7 +84,7 @@ class MesocycleRepository(
         val current = _activeMesocycle.value ?: return null
         if (current.currentWeek < current.totalWeeks) {
             val nextWeek = current.currentWeek + 1
-            val isDeloadNow = nextWeek >= current.deloadWeek
+            val isDeloadNow = nextWeek == current.deloadWeek
             val updated = current.copy(
                 currentWeek = nextWeek,
                 isDeloadActive = isDeloadNow

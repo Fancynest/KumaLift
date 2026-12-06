@@ -79,6 +79,7 @@ import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.media.ProgressPhotoImage
@@ -94,6 +95,7 @@ import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.data.repository.ProgressPhotoRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.BodyMeasurementUnit
 import com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer
 import com.bearbones.kumalift.domain.model.ProgressPhotoEntry
 import com.bearbones.kumalift.domain.model.WeightUnit
@@ -118,6 +120,7 @@ fun ProgressPhotosScreen(
     val settings by settingsRepository.settings.collectAsState()
 
     val weightUnit = settings.units.weightUnit
+    val lengthUnit = settings.units.bodyMeasurementUnit
     val language = settings.appearance.language
 
     var activeTab by remember { mutableStateOf(ProgressPhotosViewTab.TIMELINE) }
@@ -192,7 +195,12 @@ fun ProgressPhotosScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 16.dp,
+                    bottom = rememberKumaBottomScrollClearance(24.dp)
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Privacy Indicator Banner
@@ -407,7 +415,6 @@ fun ProgressPhotosScreen(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(60.dp)) }
             }
         }
     }
@@ -417,6 +424,7 @@ fun ProgressPhotosScreen(
             imagePath = path,
             defaultBodyweightKg = settings.profile.bodyweightKg,
             weightUnit = weightUnit,
+            lengthUnit = lengthUnit,
             language = language,
             onDismiss = {
                 deleteProgressPhotoFile(path)
@@ -433,6 +441,7 @@ fun ProgressPhotosScreen(
         ProgressPhotoDetailDialog(
             entry = detail,
             weightUnit = weightUnit,
+            lengthUnit = lengthUnit,
             language = language,
             onDismiss = { selectedDetailPhoto = null },
             onDeleteRequest = { photoPendingDelete = detail }
@@ -802,6 +811,7 @@ private fun AddProgressPhotoDetailsDialog(
     imagePath: String,
     defaultBodyweightKg: Double?,
     weightUnit: WeightUnit,
+    lengthUnit: BodyMeasurementUnit = BodyMeasurementUnit.CM,
     language: AppLanguage,
     onDismiss: () -> Unit,
     onSave: (ProgressPhotoEntry) -> Unit
@@ -809,6 +819,7 @@ private fun AddProgressPhotoDetailsDialog(
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
     val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+    val lengthLabel = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
 
     var daysAgoText by remember { mutableStateOf("0") }
     var weightText by remember(defaultBodyweightKg, weightUnit) {
@@ -925,21 +936,21 @@ private fun AddProgressPhotoDetailsDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     NumericMetricInputField(
-                        label = "${s.waistMeasurementLabel} (${s.sizeUnitCm})",
+                        label = "${s.waistMeasurementLabel} ($lengthLabel)",
                         value = waistText,
                         onValueChange = { waistText = it },
                         modifier = Modifier.weight(1f),
                         keyboardType = KeyboardType.Decimal
                     )
                     NumericMetricInputField(
-                        label = "${s.chestMeasurementLabel} (${s.sizeUnitCm})",
+                        label = "${s.chestMeasurementLabel} ($lengthLabel)",
                         value = chestText,
                         onValueChange = { chestText = it },
                         modifier = Modifier.weight(1f),
                         keyboardType = KeyboardType.Decimal
                     )
                     NumericMetricInputField(
-                        label = "${s.armsMeasurementLabel} (${s.sizeUnitCm})",
+                        label = "${s.armsMeasurementLabel} ($lengthLabel)",
                         value = armsText,
                         onValueChange = { armsText = it },
                         modifier = Modifier.weight(1f),
@@ -970,9 +981,18 @@ private fun AddProgressPhotoDetailsDialog(
                             imagePath = imagePath,
                             capturedDateEpochMs = capturedAt,
                             bodyweightKg = parsedBwKg,
-                            waistCm = NumberFormatUtils.parseDecimalInput(waistText)?.takeIf { it in 20.0..300.0 },
-                            chestCm = NumberFormatUtils.parseDecimalInput(chestText)?.takeIf { it in 20.0..300.0 },
-                            armsCm = NumberFormatUtils.parseDecimalInput(armsText)?.takeIf { it in 10.0..150.0 },
+                            waistCm = NumberFormatUtils.parseDecimalInput(waistText)
+                                ?.takeIf { it.isFinite() }
+                                ?.let { UnitConverters.toStorageLengthCm(it, lengthUnit) }
+                                ?.takeIf { it in 20.0..300.0 },
+                            chestCm = NumberFormatUtils.parseDecimalInput(chestText)
+                                ?.takeIf { it.isFinite() }
+                                ?.let { UnitConverters.toStorageLengthCm(it, lengthUnit) }
+                                ?.takeIf { it in 20.0..300.0 },
+                            armsCm = NumberFormatUtils.parseDecimalInput(armsText)
+                                ?.takeIf { it.isFinite() }
+                                ?.let { UnitConverters.toStorageLengthCm(it, lengthUnit) }
+                                ?.takeIf { it in 10.0..150.0 },
                             note = noteText.trim(),
                             isPrivate = true,
                             createdAtEpochMs = now
@@ -1018,7 +1038,7 @@ private fun KumaProgressFilterChip(
             containerColor = colors.surfaceVariant,
             labelColor = colors.textPrimary,
             selectedContainerColor = colors.accentTint,
-            selectedLabelColor = colors.accentText
+            selectedLabelColor = colors.accentTextOnTint
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
@@ -1071,6 +1091,7 @@ private fun NumericMetricInputField(
 private fun ProgressPhotoDetailDialog(
     entry: ProgressPhotoEntry,
     weightUnit: WeightUnit,
+    lengthUnit: BodyMeasurementUnit = BodyMeasurementUnit.CM,
     language: AppLanguage,
     onDismiss: () -> Unit,
     onDeleteRequest: () -> Unit
@@ -1078,6 +1099,7 @@ private fun ProgressPhotoDetailDialog(
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
     val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+    val lengthLabel = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
     val fullDate = FitnessHistoryOrganizer.formatFullDateWithYear(entry.capturedDateEpochMs, "", s, includeDayOfWeek = true)
 
     Dialog(
@@ -1162,16 +1184,16 @@ private fun ProgressPhotoDetailDialog(
                         KumaBadge(text = "${s.bodyWeightMeasureLabel}: $disp $unitLabel", isPr = true)
                     }
                     entry.waistCm?.let { v ->
-                        val d = NumberFormatUtils.formatDecimal(v, language, decimals = 1, trimTrailingZeros = true)
-                        KumaBadge(text = "${s.waistMeasurementLabel}: $d ${s.sizeUnitCm}", isPr = false)
+                        val d = NumberFormatUtils.formatDecimal(UnitConverters.toDisplayLength(v, lengthUnit), language, decimals = 1, trimTrailingZeros = true)
+                        KumaBadge(text = "${s.waistMeasurementLabel}: $d $lengthLabel", isPr = false)
                     }
                     entry.chestCm?.let { v ->
-                        val d = NumberFormatUtils.formatDecimal(v, language, decimals = 1, trimTrailingZeros = true)
-                        KumaBadge(text = "${s.chestMeasurementLabel}: $d ${s.sizeUnitCm}", isPr = false)
+                        val d = NumberFormatUtils.formatDecimal(UnitConverters.toDisplayLength(v, lengthUnit), language, decimals = 1, trimTrailingZeros = true)
+                        KumaBadge(text = "${s.chestMeasurementLabel}: $d $lengthLabel", isPr = false)
                     }
                     entry.armsCm?.let { v ->
-                        val d = NumberFormatUtils.formatDecimal(v, language, decimals = 1, trimTrailingZeros = true)
-                        KumaBadge(text = "${s.armsMeasurementLabel}: $d ${s.sizeUnitCm}", isPr = false)
+                        val d = NumberFormatUtils.formatDecimal(UnitConverters.toDisplayLength(v, lengthUnit), language, decimals = 1, trimTrailingZeros = true)
+                        KumaBadge(text = "${s.armsMeasurementLabel}: $d $lengthLabel", isPr = false)
                     }
                 }
 

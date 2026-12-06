@@ -505,7 +505,7 @@ fun ProgramShareEditorDialog(
                             Text(
                                 text = msg,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = colors.accentText,
+                                    color = colors.accentTextOnTint,
                                     fontWeight = FontWeight.Bold
                                 )
                             )

@@ -206,7 +206,7 @@ private fun ActiveMesocycleCard(
 
                     val dotColor = when {
                         isCurrent -> phaseColor
-                        isPast -> colors.accentFill.copy(alpha = 0.6f)
+                        isPast -> colors.accentFill.copy(alpha = 0.85f)
                         isDeloadWk -> colors.recoveryFresh.copy(alpha = 0.5f)
                         else -> colors.surfaceVariant
                     }
@@ -229,7 +229,7 @@ private fun ActiveMesocycleCard(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = KumaColors.CanvasLowest,
+                                    tint = colors.onAccentFill,
                                     modifier = Modifier.size(10.dp)
                                 )
                             } else if (isDeloadWk) {

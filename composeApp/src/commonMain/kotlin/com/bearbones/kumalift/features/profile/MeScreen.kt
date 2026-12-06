@@ -80,6 +80,7 @@ import com.bearbones.kumalift.core.designsystem.buildDistinctChartDateLabels
 import com.bearbones.kumalift.core.designsystem.formatCompactChartValue
 import com.bearbones.kumalift.core.designsystem.formatIntegerChartValue
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.media.ProfileAvatarMedia
 import com.bearbones.kumalift.core.media.ProfilePhotoCropDialog
@@ -91,6 +92,8 @@ import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
@@ -98,6 +101,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.AthleteSex
+import com.bearbones.kumalift.domain.model.BodyMeasurementUnit
+import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.DateFormatPreference
 import com.bearbones.kumalift.domain.model.ExperienceLevel
 import com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer
@@ -154,17 +159,20 @@ fun MeScreen(
     val workoutCount = completedWorkouts.size
     val allPrs by personalRecordRepository.personalRecords.collectAsState()
     val prCount = allPrs.size
-    val isLb = settings.units.weightUnit == WeightUnit.LB
-    val multiplier = if (isLb) 2.20462 else 1.0
+    val weightUnit = settings.units.weightUnit
+    val isLb = weightUnit == WeightUnit.LB
     val unitSuffix = if (isLb) s.unitLb else s.unitKg
-    val totalVolumeKg = completedWorkouts.sumOf { it.totalVolumeKg }
-    val totalVolumeDisplay = totalVolumeKg * multiplier
-    val totalVolumeText = if (totalVolumeDisplay >= 1000.0) {
-        val thousands = ((totalVolumeDisplay / 100.0).toInt()) / 10.0
-        "${thousands}k $unitSuffix"
-    } else {
-        "${totalVolumeDisplay.toInt()} $unitSuffix"
+    val totalVolumeKg = completedWorkouts.sumOf {
+        VolumeCalculator.calculateWorkoutVolumeKg(it, settings.calculations, settings.profile.bodyweightKg)
     }
+    val totalVolumeDisplay = UnitConverters.toDisplayVolume(totalVolumeKg, weightUnit)
+    val totalVolumeFormatted = if (totalVolumeDisplay >= 1000L) {
+        val thousands = (totalVolumeDisplay / 100.0).roundToInt() / 10.0
+        "${NumberFormatUtils.formatDecimal(thousands, language, decimals = 1, trimTrailingZeros = true)}k"
+    } else {
+        NumberFormatUtils.formatIntegerWithSeparators(totalVolumeDisplay, language)
+    }
+    val totalVolumeText = "$totalVolumeFormatted $unitSuffix"
 
     Box(
         modifier = Modifier
@@ -175,7 +183,7 @@ fun MeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(bottom = 124.dp),
+            contentPadding = PaddingValues(bottom = rememberKumaBottomScrollClearance(20.dp)),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             // Top App Bar: Name/Username left, round 48dp Edit and Settings buttons right
@@ -290,12 +298,7 @@ fun MeScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             BigStat(
-                                value = if (totalVolumeDisplay >= 1000.0) {
-                                    val thousands = ((totalVolumeDisplay / 100.0).toInt()) / 10.0
-                                    "${thousands}k"
-                                } else {
-                                    "${totalVolumeDisplay.toInt()}"
-                                },
+                                value = totalVolumeFormatted,
                                 label = s.volumeStatLabel(unitSuffix),
                                 valueStyle = KumaTheme.typography.statNumberMedium.copy(
                                     fontWeight = FontWeight.Bold,
@@ -410,7 +413,7 @@ fun MeScreen(
                         }
                         val clampedIdx = selectedBarIdx.coerceIn(0, (chartWorkouts.size - 1).coerceAtLeast(0))
 
-                        val barItems = remember(chartWorkouts, selectedMetric, multiplier, language, dateFormat, s.todayShortLabel, unitSuffix) {
+                        val barItems = remember(chartWorkouts, selectedMetric, weightUnit, settings.calculations, settings.profile.bodyweightKg, language, dateFormat, s.todayShortLabel, unitSuffix) {
                             val xLabels = buildDistinctChartDateLabels(
                                 epochs = chartWorkouts.map { it.startTimeEpochMs },
                                 fallbacks = chartWorkouts.map { "" },
@@ -421,7 +424,10 @@ fun MeScreen(
                             chartWorkouts.mapIndexed { idx, w ->
                                 val rawVal = when (selectedMetric) {
                                     AnalyticsMetric.DURATION -> (w.durationSeconds / 60).coerceAtLeast(1).toDouble()
-                                    AnalyticsMetric.VOLUME -> w.totalVolumeKg * multiplier
+                                    AnalyticsMetric.VOLUME -> UnitConverters.toDisplayWeight(
+                                        VolumeCalculator.calculateWorkoutVolumeKg(w, settings.calculations, settings.profile.bodyweightKg),
+                                        weightUnit
+                                    )
                                     AnalyticsMetric.REPS -> w.exercises.sumOf { ex ->
                                         ex.sets.filter { it.isCompleted }.sumOf { it.reps }
                                     }.toDouble()
@@ -473,6 +479,8 @@ fun MeScreen(
             item {
                 val bw = settings.profile.bodyweightKg
                 val ht = settings.profile.heightCm
+                val sizeUnit = settings.units.bodyMeasurementUnit
+                val sizeUnitSuffix = if (sizeUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
                 val formattedBw = bw?.let {
                     NumberFormatUtils.formatDecimal(
                         UnitConverters.toDisplayWeight(it, settings.units.weightUnit),
@@ -481,10 +489,18 @@ fun MeScreen(
                         trimTrailingZeros = true
                     )
                 }
+                val formattedHt = ht?.let {
+                    NumberFormatUtils.formatDecimal(
+                        UnitConverters.toDisplayLength(it, sizeUnit),
+                        settings.appearance.language,
+                        if (sizeUnit == BodyMeasurementUnit.IN) 1 else 0,
+                        trimTrailingZeros = true
+                    )
+                }
                 val measuresSubtitle = when {
-                    formattedBw != null && ht != null -> "$formattedBw $unitSuffix · ${ht.toInt()} ${s.sizeUnitCm}"
+                    formattedBw != null && formattedHt != null -> "$formattedBw $unitSuffix · $formattedHt $sizeUnitSuffix"
                     formattedBw != null -> "$formattedBw $unitSuffix"
-                    ht != null -> "${ht.toInt()} ${s.sizeUnitCm}"
+                    formattedHt != null -> "$formattedHt $sizeUnitSuffix"
                     else -> s.noMeasuresRecorded
                 }
 
@@ -536,8 +552,12 @@ fun MeScreen(
 
             // Workout History: monthly hairline rows with expand chevron
             item {
-                val monthlyGroups = remember(completedWorkouts) {
-                    FitnessHistoryOrganizer.groupWorkoutsByMonth(completedWorkouts)
+                val monthlyGroups = remember(completedWorkouts, settings.calculations, settings.profile.bodyweightKg) {
+                    FitnessHistoryOrganizer.groupWorkoutsByMonth(
+                        completedWorkouts,
+                        calcSettings = settings.calculations,
+                        userBodyweightKg = settings.profile.bodyweightKg
+                    )
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -622,11 +642,12 @@ fun MeScreen(
                                 onShareWorkout = { w -> workoutToShare = w },
                                 isLb = isLb,
                                 unitSuffix = unitSuffix,
-                                language = language
+                                language = language,
+                                calcSettings = settings.calculations,
+                                userBodyweightKg = settings.profile.bodyweightKg
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.navigationBarsPadding())
                 }
             }
         }
@@ -689,8 +710,12 @@ fun MeScreen(
     }
 
     if (showAllWorkoutHistoryDialog) {
-        val allGroups = remember(completedWorkouts) {
-            FitnessHistoryOrganizer.groupWorkoutsByMonth(completedWorkouts)
+        val allGroups = remember(completedWorkouts, settings.calculations, settings.profile.bodyweightKg) {
+            FitnessHistoryOrganizer.groupWorkoutsByMonth(
+                completedWorkouts,
+                calcSettings = settings.calculations,
+                userBodyweightKg = settings.profile.bodyweightKg
+            )
         }
         FullMonthlyWorkoutHistoryDialog(
             groups = allGroups,
@@ -698,6 +723,8 @@ fun MeScreen(
             isLb = isLb,
             unitSuffix = unitSuffix,
             language = language,
+            calcSettings = settings.calculations,
+            userBodyweightKg = settings.profile.bodyweightKg,
             onShareWorkout = { w -> workoutToShare = w },
             onStartWorkout = {
                 showAllWorkoutHistoryDialog = false
@@ -727,14 +754,17 @@ private fun MonthlyWorkoutGroupCard(
     onShareWorkout: (Workout) -> Unit,
     isLb: Boolean,
     unitSuffix: String,
-    language: AppLanguage
+    language: AppLanguage,
+    calcSettings: CalculationSettings = CalculationSettings(),
+    userBodyweightKg: Double? = null
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
+    val weightUnit = if (isLb) WeightUnit.LB else WeightUnit.KG
     val monthHeader = FitnessHistoryOrganizer.formatMonthYearHeader(group.year, group.monthNumber, s)
     val totalMinutes = (group.totalDurationSeconds / 60).toInt()
-    val volVal = if (isLb) group.totalVolumeKg * 2.20462 else group.totalVolumeKg
-    val volText = "${NumberFormatUtils.formatIntegerWithSeparators(volVal.toLong(), language)} $unitSuffix"
+    val volVal = UnitConverters.toDisplayVolume(group.totalVolumeKg, weightUnit)
+    val volText = "${NumberFormatUtils.formatIntegerWithSeparators(volVal, language)} $unitSuffix"
 
     Column(modifier = Modifier.fillMaxWidth()) {
         HairlineRow(
@@ -780,8 +810,9 @@ private fun MonthlyWorkoutGroupCard(
             ) {
                 group.workouts.forEach { workout ->
                     val durationMin = (workout.durationSeconds / 60).coerceAtLeast(1)
-                    val wVol = if (isLb) workout.totalVolumeKg * 2.20462 else workout.totalVolumeKg
-                    val wVolFormatted = "${NumberFormatUtils.formatIntegerWithSeparators(wVol.toLong(), language)} $unitSuffix"
+                    val wVolKg = VolumeCalculator.calculateWorkoutVolumeKg(workout, calcSettings, userBodyweightKg)
+                    val wVol = UnitConverters.toDisplayVolume(wVolKg, weightUnit)
+                    val wVolFormatted = "${NumberFormatUtils.formatIntegerWithSeparators(wVol, language)} $unitSuffix"
                     val fullDateText = FitnessHistoryOrganizer.formatFullDateWithYear(
                         epochMs = workout.startTimeEpochMs,
                         fallback = s.todayLabel,
@@ -809,6 +840,8 @@ private fun FullMonthlyWorkoutHistoryDialog(
     isLb: Boolean,
     unitSuffix: String,
     language: AppLanguage,
+    calcSettings: CalculationSettings = CalculationSettings(),
+    userBodyweightKg: Double? = null,
     onShareWorkout: (Workout) -> Unit,
     onStartWorkout: () -> Unit,
     onDismiss: () -> Unit
@@ -898,7 +931,9 @@ private fun FullMonthlyWorkoutHistoryDialog(
                                 onShareWorkout = onShareWorkout,
                                 isLb = isLb,
                                 unitSuffix = unitSuffix,
-                                language = language
+                                language = language,
+                                calcSettings = calcSettings,
+                                userBodyweightKg = userBodyweightKg
                             )
                         }
                     }
@@ -1073,12 +1108,12 @@ private fun EditProfileModal(
                 .padding(bottom = 36.dp)
         ) {
             // Header: Close / Title / Done
-            Box(
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
                         .size(48.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onDismiss),
@@ -1101,12 +1136,11 @@ private fun EditProfileModal(
                         color = colors.textPrimary
                     ),
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 84.dp)
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
                 )
 
                 Button(
-                    modifier = Modifier.align(Alignment.CenterEnd),
                     onClick = {
                         settingsRepository.update { current ->
                             current.copy(
@@ -1128,7 +1162,12 @@ private fun EditProfileModal(
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text(s.done, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text(
+                        text = s.done,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
                 }
             }
 
@@ -1343,8 +1382,16 @@ private fun MeasuresModal(
             } ?: ""
         )
     }
-    var heightInput by remember(settings.profile.heightCm) {
-        mutableStateOf(settings.profile.heightCm?.toString() ?: "")
+    val lengthUnit = settings.units.bodyMeasurementUnit
+    val lengthUnitStr = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
+    var heightInput by remember(settings.profile.heightCm, lengthUnit) {
+        mutableStateOf(
+            settings.profile.heightCm?.let { cm ->
+                val disp = UnitConverters.toDisplayLength(cm, lengthUnit)
+                val rounded = (disp * 10.0).roundToInt() / 10.0
+                if (rounded == rounded.toLong().toDouble()) rounded.toLong().toString() else rounded.toString()
+            } ?: ""
+        )
     }
     var hasValidationError by remember { mutableStateOf(false) }
 
@@ -1411,7 +1458,7 @@ private fun MeasuresModal(
             Spacer(modifier = Modifier.height(12.dp))
 
             ProfileField(
-                label = "${s.bodyHeightMeasureLabel} (${s.sizeUnitCm})",
+                label = "${s.bodyHeightMeasureLabel} ($lengthUnitStr)",
                 value = heightInput,
                 onValueChange = {
                     heightInput = it
@@ -1445,7 +1492,9 @@ private fun MeasuresModal(
                         null
                     } else {
                         NumberFormatUtils.parseDecimalInput(trimmedH)
-                            ?.takeIf { it.isFinite() && it in 50.0..280.0 }
+                            ?.takeIf { it.isFinite() }
+                            ?.let { UnitConverters.toStorageLengthCm(it, lengthUnit) }
+                            ?.takeIf { it in 50.0..280.0 }
                     }
                     if ((trimmedW.isNotEmpty() && parsedW == null) || (trimmedH.isNotEmpty() && parsedH == null)) {
                         hasValidationError = true

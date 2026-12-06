@@ -1,8 +1,10 @@
 package com.bearbones.kumalift.core.util
 
 import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.BodyMeasurementUnit
 import com.bearbones.kumalift.domain.model.WeightUnit
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 object UnitConverters {
 
@@ -14,6 +16,33 @@ object UnitConverters {
     fun lbToKg(lb: Double): Double = lb / KG_TO_LB_FACTOR
 
     fun cmToIn(cm: Double): Double = cm * CM_TO_IN_FACTOR
+
+    fun inToCm(inches: Double): Double = inches / CM_TO_IN_FACTOR
+
+    fun toDisplayLength(cm: Double, unit: BodyMeasurementUnit): Double {
+        if (!cm.isFinite()) return 0.0
+        return when (unit) {
+            BodyMeasurementUnit.CM -> cm
+            BodyMeasurementUnit.IN -> cmToIn(cm)
+        }
+    }
+
+    fun toStorageLengthCm(displayLength: Double, unit: BodyMeasurementUnit): Double {
+        if (!displayLength.isFinite()) return 0.0
+        return when (unit) {
+            BodyMeasurementUnit.CM -> displayLength
+            BodyMeasurementUnit.IN -> inToCm(displayLength)
+        }
+    }
+
+    fun toDisplayVolume(rawVolumeKg: Double, unit: WeightUnit): Long {
+        if (!rawVolumeKg.isFinite()) return 0L
+        val disp = when (unit) {
+            WeightUnit.KG -> rawVolumeKg
+            WeightUnit.LB -> kgToLb(rawVolumeKg)
+        }
+        return disp.roundToLong()
+    }
 
     fun cmToFtIn(cm: Double): Pair<Int, Int> {
         if (!cm.isFinite() || cm <= 0.0) return Pair(0, 0)

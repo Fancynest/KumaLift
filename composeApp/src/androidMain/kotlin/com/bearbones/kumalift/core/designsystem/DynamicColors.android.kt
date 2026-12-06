@@ -43,7 +43,7 @@ actual fun PlatformSystemBarsEffect(isDark: Boolean, canvasColor: Color) {
                 navigationBarStyle = if (isDark) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                 } else {
-                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, 0x66000000)
                 }
             )
             activity.window.setBackgroundDrawable(ColorDrawable(canvasColor.toArgb()))

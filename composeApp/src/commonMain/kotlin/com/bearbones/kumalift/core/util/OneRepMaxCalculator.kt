@@ -67,9 +67,10 @@ object OneRepMaxCalculator {
     fun calculateEstimated1Rm(
         weightKg: Double,
         reps: Int,
-        formula: OneRepMaxFormula = OneRepMaxFormula.EPLEY
+        formula: OneRepMaxFormula = OneRepMaxFormula.EPLEY,
+        maxReps: Int = 10
     ): Double {
-        val raw = calculate(weightKg, reps, formula)
+        val raw = calculate(weightKg, reps, formula, maxReps)
         if (!raw.isFinite() || raw <= 0.0) return 0.0
         return (raw * 10.0).roundToInt() / 10.0
     }

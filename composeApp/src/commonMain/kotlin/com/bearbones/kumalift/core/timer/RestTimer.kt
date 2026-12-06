@@ -216,7 +216,10 @@ class RestTimer(private val scope: CoroutineScope) {
             } else {
                 val gen = ++runGeneration
                 targetEndEpochMs = currentEpochMillis()
-                _state.compareAndSet(cur, cur.copy(remainingSeconds = 0, status = TimerStatus.COMPLETED))
+                if (_state.compareAndSet(cur, cur.copy(remainingSeconds = 0, status = TimerStatus.COMPLETED))) {
+                    playTimerCompletionFeedback()
+                    SmartwatchCompanionManager.sendHapticPulse()
+                }
                 notifyRestTimerCompleted(cur.exerciseName, targetEndEpochMs)
                 launchCountdownLoop(gen)
             }

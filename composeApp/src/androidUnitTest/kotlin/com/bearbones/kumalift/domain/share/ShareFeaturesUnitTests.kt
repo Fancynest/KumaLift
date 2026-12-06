@@ -625,4 +625,48 @@ class ShareFeaturesUnitTests {
         assertEquals("Neon Clean", decoded.share.customStyleSlots.first().name)
         assertEquals(1.25f, decoded.share.customStyleSlots.first().customItemScales["DURATION"])
     }
+
+    @Test
+    fun testWorkoutShareStatsHonorsCalculationSettingsAndBodyweightMultiplier() {
+        val pullUp = Exercise(
+            id = "ex_share_pu",
+            name = "Pull Up",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.COMPOUND
+        )
+        val workout = Workout(
+            id = "w_share_bw",
+            title = "Upper Back",
+            splitType = "Pull",
+            startTimeEpochMs = 1764288000000L,
+            durationSeconds = 1800L,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_pu",
+                    exercise = pullUp,
+                    sets = listOf(
+                        SetLog("s_wu", 1, SetType.WARMUP, weightKg = 0.0, reps = 10, isCompleted = true),
+                        SetLog("s_work", 2, SetType.NORMAL, weightKg = 10.0, reps = 5, isCompleted = true)
+                    )
+                )
+            ),
+            isFinished = true
+        )
+        val settings = UserSettings(
+            profile = com.bearbones.kumalift.domain.model.ProfileSettings(bodyweightKg = 70.0),
+            calculations = com.bearbones.kumalift.domain.model.CalculationSettings(
+                bodyweightVolumeMode = com.bearbones.kumalift.domain.model.BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED,
+                includeWarmupInVolume = false
+            )
+        )
+        val data = WorkoutShareStatsBuilder.build(
+            workout = workout,
+            completedWorkouts = listOf(workout),
+            settings = settings,
+            s = EnStrings
+        )
+        val volStat = data.candidates.first { it.id == WorkoutShareStatId.VOLUME.storageKey }
+        assertEquals("400", volStat.value)
+    }
 }

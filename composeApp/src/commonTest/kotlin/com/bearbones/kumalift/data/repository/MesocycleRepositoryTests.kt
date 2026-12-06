@@ -150,4 +150,64 @@ class MesocycleRepositoryTests {
         assertEquals(2, deloadWorkout.exercises.first().sets.size)
         assertTrue(deloadWorkout.title.contains("[Deload]"))
     }
+
+    @Test
+    fun testToggleDeloadOffDuringDeloadWeekAndMidCycleAdvance() {
+        val repo = MesocycleRepository()
+        repo.startNewMesocycle(name = "Mid Deload", totalWeeks = 5, deloadWeek = 3)
+        repo.advanceWeek() // Week 2
+        val w3 = repo.advanceWeek() // Week 3 == deloadWeek
+        assertNotNull(w3)
+        assertTrue(w3.isDeloadActive)
+        assertEquals(MesocyclePhase.DELOAD, w3.phase)
+
+        repo.toggleDeload(false)
+        val w3Override = repo.activeMesocycle.value
+        assertNotNull(w3Override)
+        assertFalse(w3Override.isDeloadActive)
+        assertEquals(MesocyclePhase.ACCUMULATION, w3Override.phase)
+
+        val w4 = repo.advanceWeek()
+        assertNotNull(w4)
+        assertEquals(4, w4.currentWeek)
+        assertFalse(w4.isDeloadActive)
+        assertEquals(MesocyclePhase.PEAK_OVERLOAD, w4.phase)
+    }
+
+    @Test
+    fun testDeloadPreservesWarmupsAndReducesWorkingSets() {
+        val mesoRepo = MesocycleRepository()
+        val prRepo = PersonalRecordRepository()
+        val workoutRepo = WorkoutRepository(prRepository = prRepo, mesocycleRepository = mesoRepo)
+        mesoRepo.startNewMesocycle("Warmup Deload", totalWeeks = 4, deloadWeek = 4)
+        mesoRepo.toggleDeload(true)
+
+        val warmupRoutine = RoutineBlueprint(
+            id = "rt_wu_deload",
+            title = "Bench Day",
+            splitCategory = "Push",
+            muscleFocus = "Chest",
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = benchPress,
+                    targetSets = 6,
+                    targetReps = 8,
+                    targetWeightKg = 80.0,
+                    setConfigs = listOf(
+                        RoutineSetConfig(1, setType = com.bearbones.kumalift.domain.model.SetType.WARMUP, targetWeightKg = 40.0, targetReps = 8),
+                        RoutineSetConfig(2, setType = com.bearbones.kumalift.domain.model.SetType.WARMUP, targetWeightKg = 60.0, targetReps = 5),
+                        RoutineSetConfig(3, setType = com.bearbones.kumalift.domain.model.SetType.NORMAL, targetWeightKg = 80.0, targetReps = 8),
+                        RoutineSetConfig(4, setType = com.bearbones.kumalift.domain.model.SetType.NORMAL, targetWeightKg = 80.0, targetReps = 8),
+                        RoutineSetConfig(5, setType = com.bearbones.kumalift.domain.model.SetType.NORMAL, targetWeightKg = 80.0, targetReps = 8),
+                        RoutineSetConfig(6, setType = com.bearbones.kumalift.domain.model.SetType.NORMAL, targetWeightKg = 80.0, targetReps = 8)
+                    )
+                )
+            )
+        )
+        workoutRepo.startWorkoutFromRoutine(warmupRoutine)
+        val sets = workoutRepo.activeWorkout.value!!.exercises.first().sets
+        assertEquals(4, sets.size)
+        assertEquals(2, sets.count { it.setType == com.bearbones.kumalift.domain.model.SetType.WARMUP })
+        assertEquals(2, sets.count { it.setType != com.bearbones.kumalift.domain.model.SetType.WARMUP })
+    }
 }

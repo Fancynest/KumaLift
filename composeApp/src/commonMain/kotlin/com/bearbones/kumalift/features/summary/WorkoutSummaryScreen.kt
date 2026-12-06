@@ -45,21 +45,28 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
+import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.CalculationSettings
+import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.Workout
 import com.bearbones.kumalift.features.share.WorkoutShareEditorDialog
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,11 +77,14 @@ fun WorkoutSummaryScreen(
     personalRecordRepository: PersonalRecordRepository? = null,
     onSaveAndClose: () -> Unit
 ) {
+    KumaBackHandler(onBack = onSaveAndClose)
     val settings = settingsRepository?.settings?.collectAsState()?.value
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
-    val isLb = settings?.units?.weightUnit == com.bearbones.kumalift.domain.model.WeightUnit.LB
-    val mult = if (isLb) 2.20462 else 1.0
+    val weightUnit = settings?.units?.weightUnit ?: WeightUnit.KG
+    val calcSettings = settings?.calculations ?: CalculationSettings()
+    val userBwKg = settings?.profile?.bodyweightKg
+    val isLb = weightUnit == WeightUnit.LB
     val unitStr = if (isLb) s.unitLb else s.unitKg
 
     val durationSec = workout?.durationSeconds ?: 0
@@ -82,7 +92,8 @@ fun WorkoutSummaryScreen(
     val durSecs = durationSec % 60
     val durationFormatted = "${durMins}:${if (durSecs < 10) "0$durSecs" else "$durSecs"}"
 
-    val volVal = ((workout?.totalVolumeKg ?: 0.0) * mult).toLong()
+    val rawVolKg = workout?.let { VolumeCalculator.calculateWorkoutVolumeKg(it, calcSettings, userBwKg) } ?: 0.0
+    val volVal = UnitConverters.toDisplayVolume(rawVolKg, weightUnit)
     val volFormatted = "${NumberFormatUtils.formatIntegerWithSeparators(volVal, settings?.appearance?.language ?: AppLanguage.EN)} $unitStr"
 
     val completedSets = workout?.totalCompletedSets ?: 0
@@ -265,7 +276,7 @@ fun WorkoutSummaryScreen(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             prSets.forEach { (ex, set) ->
-                                val prWeightVal = set.weightKg * mult
+                                val prWeightVal = UnitConverters.toDisplayWeight(set.weightKg, weightUnit)
                                 val prWeightDisplay = "${NumberFormatUtils.formatDecimal(prWeightVal, settings?.appearance?.language ?: AppLanguage.EN, 1, trimTrailingZeros = true)} $unitStr"
                                 KumaCard(
                                     modifier = Modifier.fillMaxWidth(),
@@ -320,19 +331,16 @@ fun WorkoutSummaryScreen(
 
                 // Volume Distribution by Muscle Group
                 item {
-                    val muscleMap = remember(workout, s) {
-                        val totalVol = workout?.exercises?.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.weightKg * it.reps } } ?: 0.0
+                    val muscleMap = remember(workout, calcSettings, userBwKg, s) {
+                        val dist = workout?.let {
+                            VolumeCalculator.calculateMuscleDistribution(it, calcSettings, userBwKg)
+                        } ?: emptyMap()
+                        val totalVol = dist.values.sum()
                         if (totalVol > 0.0) {
-                            val grouped = mutableMapOf<String, Double>()
-                            workout?.exercises?.forEach { we ->
-                                val v = we.sets.filter { it.isCompleted }.sumOf { it.weightKg * it.reps }
-                                val name = we.exercise.primaryMuscle.label(s)
-                                grouped[name] = (grouped[name] ?: 0.0) + v
-                            }
-                            grouped.entries
-                                .map { Pair(it.key, ((it.value / totalVol) * 100).toInt()) }
-                                .sortedByDescending { it.second }
+                            dist.entries
+                                .sortedByDescending { it.value }
                                 .take(3)
+                                .map { (muscle, v) -> muscle.label(s) to ((v / totalVol) * 100.0).roundToInt() }
                         } else emptyList()
                     }
 
@@ -363,8 +371,9 @@ fun WorkoutSummaryScreen(
                                         KumaColors.SurfaceContainerHigh,
                                         KumaColors.SecondaryContainer
                                     )
+                                    val totalDisplayedPct = muscleMap.sumOf { it.second }.coerceAtLeast(1)
                                     for ((idx, pair) in muscleMap.withIndex()) {
-                                        val weightFraction = (pair.second / 100f).coerceIn(0.05f, 1f)
+                                        val weightFraction = (pair.second.coerceAtLeast(1).toFloat() / totalDisplayedPct.toFloat())
                                         Box(
                                             modifier = Modifier
                                                 .weight(weightFraction)
@@ -435,7 +444,7 @@ fun WorkoutSummaryScreen(
                         text = s.saveAndFinishSessionButton,
                         onClick = onSaveAndClose
                     )
-                    Spacer(modifier = Modifier.height(100.dp))
+                    Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp)))
                 }
             }
         }

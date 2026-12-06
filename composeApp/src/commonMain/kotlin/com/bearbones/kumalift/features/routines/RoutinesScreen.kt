@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -64,16 +65,19 @@ import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.SectionLabel
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.media.QrPlanScannerDialog
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.data.repository.ExerciseRepository
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bearbones.kumalift.data.repository.RoutineRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.TrainingProgramRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
+import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.ProfileSettings
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.SharedWorkoutPlanPackage
@@ -83,12 +87,17 @@ import com.bearbones.kumalift.domain.model.WorkoutPlanShareCodec
 import com.bearbones.kumalift.domain.model.localizedTitle
 import com.bearbones.kumalift.domain.model.localizedMuscleFocus
 import com.bearbones.kumalift.domain.model.localizedRpeTier
+import com.bearbones.kumalift.domain.model.resolveWeeklyTargetDays
 import com.bearbones.kumalift.domain.share.ProgramShareScope
 import com.bearbones.kumalift.features.share.ProgramShareEditorDialog
 import com.bearbones.kumalift.domain.model.localizedSplitCategory
 import kotlinx.coroutines.delay
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 
 private data class ProgramImageShareRequest(
@@ -159,18 +168,41 @@ fun RoutinesScreen(
         }
     }
 
-    // Weekly adherence computation
-    val oneWeekAgoMs = remember { currentEpochMillis() - 7L * 24 * 3600_000L }
-    val thisWeekWorkouts = remember(completedWorkouts, oneWeekAgoMs) {
-        completedWorkouts.filter { it.startTimeEpochMs >= oneWeekAgoMs }
+    // Weekly adherence computation (calendar week aligned with firstDayOfWeek and HomeScreen)
+    var nowInstant by remember { mutableStateOf(Clock.System.now()) }
+    LifecycleResumeEffect(Unit) {
+        nowInstant = Clock.System.now()
+        onPauseOrDispose {}
     }
-    val completedDaysCount = remember(thisWeekWorkouts) {
+    val tz = remember { TimeZone.currentSystemDefault() }
+    val nowDt = remember(nowInstant, tz) { nowInstant.toLocalDateTime(tz) }
+    val firstDayOfWeek = currentSettings?.units?.firstDayOfWeek ?: FirstDayOfWeek.MONDAY
+    val daysSinceWeekStart = when (firstDayOfWeek) {
+        FirstDayOfWeek.MONDAY -> nowDt.dayOfWeek.ordinal
+        FirstDayOfWeek.SUNDAY -> (nowDt.dayOfWeek.ordinal + 1) % 7
+        FirstDayOfWeek.SATURDAY -> (nowDt.dayOfWeek.ordinal + 2) % 7
+    }
+    val startOfWeekMs = remember(nowDt.date, daysSinceWeekStart, tz) {
+        nowDt.date.minus(DatePeriod(days = daysSinceWeekStart))
+            .atStartOfDayIn(tz)
+            .toEpochMilliseconds()
+    }
+    val thisWeekWorkouts = remember(completedWorkouts, startOfWeekMs) {
+        completedWorkouts.filter { it.startTimeEpochMs >= startOfWeekMs }
+    }
+    val completedDaysCount = remember(thisWeekWorkouts, tz) {
         thisWeekWorkouts.map { w ->
             Instant.fromEpochMilliseconds(w.startTimeEpochMs)
-                .toLocalDateTime(TimeZone.currentSystemDefault()).date
+                .toLocalDateTime(tz).date
         }.distinct().size
     }
-    val targetDays = activeProgram.targetDaysPerWeek.coerceAtLeast(1)
+    val targetDays = remember(activeProgram, programRoutines) {
+        resolveWeeklyTargetDays(
+            programs = listOf(activeProgram),
+            routines = programRoutines,
+            fallbackDaysPerWeek = activeProgram.targetDaysPerWeek
+        )
+    }
     val adherencePct = minOf(100, (completedDaysCount * 100) / targetDays)
     val progressFraction = (completedDaysCount.toFloat() / targetDays.toFloat()).coerceIn(0f, 1f)
 
@@ -308,7 +340,7 @@ fun RoutinesScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 124.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = rememberKumaBottomScrollClearance(20.dp)),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 // 1. Editorial Training Program Block (cardless + segmented adherence bar)
@@ -355,7 +387,7 @@ fun RoutinesScreen(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "${activeProgram.targetDaysPerWeek} ${s.daysPerWeek} · ${activeProgram.category.label(s)}",
+                            text = "$targetDays ${s.daysPerWeek} · ${activeProgram.category.label(s)}",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 color = colors.textSecondary
                             )
@@ -535,9 +567,7 @@ fun RoutinesScreen(
                     }
                 }
 
-                item {
-                    Spacer(modifier = Modifier.navigationBarsPadding())
-                }
+
             }
         }
 
@@ -880,8 +910,8 @@ fun RoutineCardItem(
         // Left day column
         Column(
             modifier = Modifier
-                .width(68.dp)
-                .padding(end = 8.dp),
+                .widthIn(min = 84.dp, max = 112.dp)
+                .padding(end = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             SectionLabel(

@@ -632,7 +632,7 @@ class KumaDatabaseRepository(
      * Clears only the workout/routine/settings data managed by JSON backups so ImportMode.REPLACE
      * never destroys local-only AI chat transcripts or private progress photos.
      */
-    fun wipeBackupManagedData() {
+    fun wipeBackupManagedData(seedDefaultProgram: Boolean = true) {
         database.transaction {
             queries.clearAllSets()
             queries.clearAllWorkoutExercises()
@@ -648,7 +648,9 @@ class KumaDatabaseRepository(
             queries.clearAllWorkoutScheduleEvents()
             queries.clearAllMesocycles()
             queries.clearAllDailyReadiness()
-            saveTrainingProgram(TrainingProgram.DEFAULT_HYPERTROPHY)
+            if (seedDefaultProgram) {
+                saveTrainingProgram(TrainingProgram.DEFAULT_HYPERTROPHY)
+            }
         }
     }
 

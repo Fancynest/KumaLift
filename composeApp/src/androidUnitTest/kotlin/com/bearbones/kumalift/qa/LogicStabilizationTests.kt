@@ -783,4 +783,82 @@ class LogicStabilizationTests {
         schedRepo.cancelEvent(ev.id)
         assertNull(schedRepo.events.value.first { it.id == ev.id }.linkedWorkoutId)
     }
+
+    @Test
+    fun testUncheckPrPromotesPreviousSetAndPreservesE1RmOnRecompute() {
+        val singleBestPrRepo = PersonalRecordRepository(
+            initialPrs = emptyList(),
+            calculationSettingsProvider = {
+                CalculationSettings(
+                    repRangePrs = false,
+                    prMetrics = setOf(PrMetricType.WEIGHT, PrMetricType.E1RM)
+                )
+            }
+        )
+        val repo = WorkoutRepository(
+            prRepository = singleBestPrRepo,
+            databaseRepo = null,
+            calculationSettingsProvider = {
+                CalculationSettings(
+                    repRangePrs = false,
+                    prMetrics = setOf(PrMetricType.WEIGHT, PrMetricType.E1RM)
+                )
+            }
+        )
+        repo.startEmptyWorkout("PR Promotion & Recompute Test")
+        repo.addExerciseToActiveWorkout(benchPress)
+        val weId = repo.activeWorkout.value!!.exercises.first().id
+        val sets = repo.activeWorkout.value!!.exercises.first().sets
+
+        repo.updateSet(weId, sets[0].id, weightKg = 80.0, reps = 10)
+        repo.toggleSetCompletion(weId, sets[0].id) {}
+        repo.updateSet(weId, sets[1].id, weightKg = 90.0, reps = 1)
+        repo.toggleSetCompletion(weId, sets[1].id) {}
+
+        // Now recompute directly and check "1RM PR" tier + highest e1RM preserved across 80x10 & 90x1
+        singleBestPrRepo.recomputePersonalRecordsForExercise(
+            exerciseId = benchPress.id,
+            allWorkouts = listOfNotNull(repo.activeWorkout.value),
+            calcSettings = CalculationSettings(
+                repRangePrs = false,
+                prMetrics = setOf(PrMetricType.WEIGHT, PrMetricType.E1RM)
+            )
+        )
+        val recomputed = singleBestPrRepo.personalRecords.value.single()
+        assertEquals("1RM PR", recomputed.prTier)
+        assertEquals(90.0, recomputed.weightKg, 0.001)
+        assertTrue("Expected highest e1RM (>105) preserved, got ${recomputed.estimated1RmKg}", recomputed.estimated1RmKg > 105.0)
+
+        // Unchecking heavier set 2 promotes active set 1 cleanly to isPr = true
+        repo.toggleSetCompletion(weId, sets[1].id) {}
+        val updatedSets = repo.activeWorkout.value!!.exercises.first().sets
+        assertTrue("Previous best set in active workout must regain isPr badge", updatedSets[0].isPr)
+        assertFalse("Unchecked set must lose isPr badge", updatedSets[1].isPr)
+    }
+
+    @Test
+    fun testEnduranceProgressionProjectsE1RmAboveTenReps() {
+        val tricepsExercise = Exercise(
+            id = "ex_bench_sec",
+            name = "Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            secondaryMuscles = listOf(MuscleGroup.ARMS),
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val sets = listOf(
+            com.bearbones.kumalift.domain.model.SetLog(id = "s1", setNumber = 1, weightKg = 60.0, reps = 16, rpe = 8.0, isCompleted = true),
+            com.bearbones.kumalift.domain.model.SetLog(id = "s2", setNumber = 2, weightKg = 60.0, reps = 16, rpe = 8.0, isCompleted = true),
+            com.bearbones.kumalift.domain.model.SetLog(id = "s3", setNumber = 3, weightKg = 60.0, reps = 16, rpe = 8.0, isCompleted = true)
+        )
+        val advice = com.bearbones.kumalift.domain.model.ProgressionAdvisor.advise(
+            exercise = tricepsExercise,
+            previousSets = sets,
+            currentWeightKg = 60.0,
+            trainingGoal = com.bearbones.kumalift.domain.model.TrainingGoal.ENDURANCE
+        )
+        assertTrue(advice is com.bearbones.kumalift.domain.model.ProgressionAdvice.IncreaseWeight)
+        val inc = advice as com.bearbones.kumalift.domain.model.ProgressionAdvice.IncreaseWeight
+        assertTrue("Endurance projectedE1RmKg (>10 reps) must be calculated", (inc.projectedE1RmKg ?: 0.0) > 0.0)
+    }
 }

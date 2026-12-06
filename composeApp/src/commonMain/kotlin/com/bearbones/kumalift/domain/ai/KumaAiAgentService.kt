@@ -1213,7 +1213,9 @@ class KumaAiAgentService(
         if (contents.size <= minKeep) return contents
         val result = contents.toMutableList()
         var currentSize = result.sumOf { it.toString().length }
-        while (currentSize > maxChars && result.size > minKeep) {
+        while ((currentSize > maxChars && result.size > minKeep) ||
+            (result.size > 1 && (result.firstOrNull()?.get("role") as? JsonPrimitive)?.contentOrNull == "model")
+        ) {
             val dropped = result.removeAt(0)
             currentSize -= dropped.toString().length
             // Keep alternating alignment starting from USER without eating into the protected active turn tail

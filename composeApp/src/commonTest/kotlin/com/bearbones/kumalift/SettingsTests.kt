@@ -254,4 +254,16 @@ class SettingsTests {
         }
         assertEquals(listOf(7, 1, 2, 3, 4, 5, 6), sundayIndices)
     }
+
+    @Test
+    fun testFormatWeightTwoDecimalPrecisionInPounds() {
+        // 100 kg * 2.2046226218 = 220.46226... lb -> must round at 2 decimals ("220.46 lb"), not pre-round to 1 decimal
+        val formatted = com.bearbones.kumalift.core.util.NumberFormatUtils.formatWeight(
+            weightKg = 100.0,
+            unit = WeightUnit.LB,
+            language = com.bearbones.kumalift.domain.model.AppLanguage.EN,
+            decimals = 2
+        )
+        assertEquals("220.46 lb", formatted)
+    }
 }

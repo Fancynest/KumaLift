@@ -55,7 +55,11 @@ object NumberFormatUtils {
         language: AppLanguage = AppLanguage.EN,
         decimals: Int = 1
     ): String {
-        val display = UnitConverters.toDisplayWeight(weightKg, unit)
+        val safeKg = if (weightKg.isFinite()) weightKg else 0.0
+        val display = when (unit) {
+            WeightUnit.KG -> safeKg
+            WeightUnit.LB -> UnitConverters.kgToLb(safeKg)
+        }
         val formatted = formatDecimal(display, language, decimals = decimals, trimTrailingZeros = false)
         return "$formatted ${if (unit == WeightUnit.KG) "kg" else "lb"}"
     }

@@ -53,6 +53,7 @@ import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
@@ -207,6 +208,7 @@ fun RoutineDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp),
+                contentPadding = PaddingValues(bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {
@@ -248,7 +250,7 @@ fun RoutineDetailScreen(
                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.Bold,
-                                                    color = LocalKumaColors.current.accentText
+                                                    color = LocalKumaColors.current.accentTextOnTint
                                                 )
                                             )
                                         }
@@ -358,9 +360,6 @@ fun RoutineDetailScreen(
                     )
                 }
 
-                item {
-                    Spacer(modifier = Modifier.height(90.dp))
-                }
             }
         }
 

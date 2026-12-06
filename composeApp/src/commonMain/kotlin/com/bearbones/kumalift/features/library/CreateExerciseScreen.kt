@@ -38,6 +38,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.domain.model.Equipment
@@ -72,12 +75,32 @@ fun CreateExerciseScreen(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
-    var nameInput by remember { mutableStateOf("") }
-    var selectedEquipment by remember { mutableStateOf(Equipment.BARBELL) }
-    var selectedPrimaryMuscle by remember { mutableStateOf(MuscleGroup.CHEST) }
-    var selectedSecondaryMuscles by remember { mutableStateOf<Set<MuscleGroup>>(emptySet()) }
-    var selectedMovementType by remember { mutableStateOf(MovementType.COMPOUND) }
-    var hasAttemptedSubmit by remember { mutableStateOf(false) }
+    var nameInput by rememberSaveable { mutableStateOf("") }
+    var selectedEquipment by rememberSaveable(
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { saved -> Equipment.entries.firstOrNull { it.name == saved } ?: Equipment.BARBELL }
+        )
+    ) { mutableStateOf(Equipment.BARBELL) }
+    var selectedPrimaryMuscle by rememberSaveable(
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { saved -> MuscleGroup.entries.firstOrNull { it.name == saved } ?: MuscleGroup.CHEST }
+        )
+    ) { mutableStateOf(MuscleGroup.CHEST) }
+    var selectedSecondaryMuscles by rememberSaveable(
+        stateSaver = Saver<Set<MuscleGroup>, List<String>>(
+            save = { set -> set.map { it.name } },
+            restore = { list -> list.mapNotNull { n -> MuscleGroup.entries.firstOrNull { it.name == n } }.toSet() }
+        )
+    ) { mutableStateOf<Set<MuscleGroup>>(emptySet()) }
+    var selectedMovementType by rememberSaveable(
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { saved -> MovementType.entries.firstOrNull { it.name == saved } ?: MovementType.COMPOUND }
+        )
+    ) { mutableStateOf(MovementType.COMPOUND) }
+    var hasAttemptedSubmit by rememberSaveable { mutableStateOf(false) }
 
     val isNameValid = nameInput.trim().isNotEmpty()
 
@@ -311,7 +334,7 @@ fun CreateExerciseScreen(
                         ) {
                             availableMuscles.forEach { muscle ->
                                 val isSelected = selectedPrimaryMuscle == muscle
-                                val muscleColor = muscleAccentColor(muscle)
+                                val muscleColor = muscleAccentColor(muscle, colors)
 
                                 Box(
                                     modifier = Modifier
@@ -502,8 +525,7 @@ fun CreateExerciseScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(40.dp))
-                Spacer(modifier = Modifier.navigationBarsPadding())
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp)))
             }
         }
     }

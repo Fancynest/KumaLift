@@ -271,8 +271,9 @@ actual fun AiChatFullscreenImageViewer(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        com.bearbones.kumalift.core.media.PlatformFullScreenDialogEffect()
         Box(
             modifier = Modifier
                 .fillMaxSize()

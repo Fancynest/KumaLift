@@ -85,9 +85,9 @@ fun AnatomyBodyHighlighter(
     fun statusColor(status: MuscleVolumeStatus): Color = when (status) {
         MuscleVolumeStatus.RECOVERING -> colors.surfaceBright
         MuscleVolumeStatus.MAINTENANCE -> colors.textSecondary
-        MuscleVolumeStatus.OPTIMAL -> colors.accentFill
+        MuscleVolumeStatus.OPTIMAL -> colors.accentChart
         MuscleVolumeStatus.OVERREACHING -> colors.recoveryMid
-        MuscleVolumeStatus.OVERTRAINED -> colors.accentFill
+        MuscleVolumeStatus.OVERTRAINED -> colors.error
     }
 
     val totalWeeklySets = statsMap.values.sumOf { it.weeklySets }

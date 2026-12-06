@@ -64,14 +64,17 @@ import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.buildDistinctChartDateLabels
 import com.bearbones.kumalift.core.designsystem.formatCompactChartValue
 import com.bearbones.kumalift.core.designsystem.formatIntegerChartValue
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.DateFormatPreference
 import com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer
 import com.bearbones.kumalift.domain.model.MuscleVolumeCalculator
@@ -92,8 +95,10 @@ fun ProgressAnalyticsScreen(
     val s = LocalStrings.current
     val language = settings?.appearance?.language ?: AppLanguage.SYSTEM
     val dateFormat = settings?.units?.dateFormat ?: DateFormatPreference.SYSTEM
-    val isLb = settings?.units?.weightUnit == WeightUnit.LB
-    val mult = if (isLb) 2.20462 else 1.0
+    val weightUnit = settings?.units?.weightUnit ?: WeightUnit.KG
+    val calcSettings = settings?.calculations ?: CalculationSettings()
+    val userBwKg = settings?.profile?.bodyweightKg
+    val isLb = weightUnit == WeightUnit.LB
     val unitStr = if (isLb) s.unitLb else s.unitKg
     val prs by personalRecordRepository.personalRecords.collectAsState()
     val completedWorkouts by (workoutRepository?.completedWorkouts ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
@@ -116,11 +121,11 @@ fun ProgressAnalyticsScreen(
     }
     val filteredPrs = remember(prs, cutoffEpochMs) {
         if (cutoffEpochMs == null) prs
-        else prs.filter { it.dateAchievedEpochMs <= 0L || it.dateAchievedEpochMs >= cutoffEpochMs }
+        else prs.filter { it.dateAchievedEpochMs > 0L && it.dateAchievedEpochMs >= cutoffEpochMs }
     }
     val filteredWorkouts = remember(completedWorkouts, cutoffEpochMs) {
         if (cutoffEpochMs == null) completedWorkouts
-        else completedWorkouts.filter { it.startTimeEpochMs <= 0L || it.startTimeEpochMs >= cutoffEpochMs }
+        else completedWorkouts.filter { it.startTimeEpochMs > 0L && it.startTimeEpochMs >= cutoffEpochMs }
     }
 
     Box(
@@ -148,7 +153,7 @@ fun ProgressAnalyticsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 124.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = rememberKumaBottomScrollClearance(20.dp)),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 // Underlined Accent Timeframe Tabs (1M, 3M, 6M, 1Y, All)
@@ -189,9 +194,12 @@ fun ProgressAnalyticsScreen(
                             .filter { it.exerciseId == topPr.exerciseId }
                             .sortedBy { it.dateAchievedEpochMs }
                             .takeLast(6)
-                        val heroOneRmDisplay = effectiveOneRmKg(topPr) * mult
+                        val heroOneRmDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(topPr), weightUnit)
                         val heroNumberText = formatMetricDecimal(heroOneRmDisplay, language)
-                        val actualWeightText = formatMetricDecimal(topPr.weightKg * mult, language)
+                        val actualWeightText = formatMetricDecimal(
+                            UnitConverters.toDisplayWeight(topPr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0, weightUnit),
+                            language
+                        )
                         val actualLiftSummary = "$actualWeightText $unitStr × ${topPr.reps} ${s.repsAbbrev}"
 
                         var selectedPrIdx by remember(exercisePrs) {
@@ -264,7 +272,7 @@ fun ProgressAnalyticsScreen(
 
                             Spacer(modifier = Modifier.height(16.dp))
 
-                            val chartPoints = remember(exercisePrs, mult, language, dateFormat, s.todayShortLabel) {
+                            val chartPoints = remember(exercisePrs, weightUnit, language, dateFormat, s.todayShortLabel) {
                                 val xLabels = buildDistinctChartDateLabels(
                                     epochs = exercisePrs.map { it.dateAchievedEpochMs },
                                     fallbacks = exercisePrs.map { it.dateAchieved },
@@ -273,8 +281,11 @@ fun ProgressAnalyticsScreen(
                                     todayFallback = s.todayShortLabel
                                 )
                                 exercisePrs.mapIndexed { idx, pr ->
-                                    val valueDisplay = effectiveOneRmKg(pr) * mult
-                                    val weightDisplay = pr.weightKg * mult
+                                    val valueDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(pr), weightUnit)
+                                    val weightDisplay = UnitConverters.toDisplayWeight(
+                                        pr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+                                        weightUnit
+                                    )
                                     OneRmPlotPoint(
                                         valueDisplay = valueDisplay,
                                         valueLabel = formatMetricDecimal(valueDisplay, language),
@@ -328,14 +339,22 @@ fun ProgressAnalyticsScreen(
                         val recentWorkouts = remember(activeWorkouts) {
                             activeWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
                         }
-                        val avgVolDisplay = recentWorkouts.map { it.totalVolumeKg * mult }.average()
+                        val recentVolDisplays = remember(recentWorkouts, calcSettings, userBwKg, weightUnit) {
+                            recentWorkouts.map { w ->
+                                val rawKg = VolumeCalculator.calculateWorkoutVolumeKg(w, calcSettings, userBwKg)
+                                UnitConverters.toDisplayWeight(rawKg, weightUnit)
+                            }
+                        }
+                        val avgVolDisplay = if (recentVolDisplays.isNotEmpty()) {
+                            recentVolDisplays.average().takeIf { it.isFinite() } ?: 0.0
+                        } else 0.0
                         val formattedAvg = formatIntegerChartValue(avgVolDisplay, language)
                         var selectedBarIdx by remember(recentWorkouts) {
                             mutableStateOf((recentWorkouts.size - 1).coerceAtLeast(0))
                         }
                         val clampedBarIdx = selectedBarIdx.coerceIn(0, (recentWorkouts.size - 1).coerceAtLeast(0))
 
-                        val barItems = remember(recentWorkouts, mult, language, dateFormat, s.todayShortLabel, unitStr) {
+                        val barItems = remember(recentWorkouts, recentVolDisplays, language, dateFormat, s.todayShortLabel, unitStr) {
                             val xLabels = buildDistinctChartDateLabels(
                                 epochs = recentWorkouts.map { it.startTimeEpochMs },
                                 fallbacks = recentWorkouts.map { "" },
@@ -344,7 +363,7 @@ fun ProgressAnalyticsScreen(
                                 todayFallback = s.todayShortLabel
                             )
                             recentWorkouts.mapIndexed { idx, w ->
-                                val displayVol = w.totalVolumeKg * mult
+                                val displayVol = recentVolDisplays.getOrElse(idx) { 0.0 }
                                 val fullVol = formatIntegerChartValue(displayVol, language)
                                 KumaSessionBarItem(
                                     valueDisplay = displayVol,
@@ -421,7 +440,7 @@ fun ProgressAnalyticsScreen(
                         SectionLabel(text = s.personalRecordsHeader)
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        if (prs.isEmpty()) {
+                        if (filteredPrs.isEmpty()) {
                             HairlineDivider()
                             Box(
                                 modifier = Modifier
@@ -437,17 +456,16 @@ fun ProgressAnalyticsScreen(
                             }
                             HairlineDivider()
                         } else {
-                            val groupedPrs = remember(prs) {
-                                FitnessHistoryOrganizer.organizePersonalRecords(prs)
+                            val groupedPrs = remember(filteredPrs) {
+                                FitnessHistoryOrganizer.organizePersonalRecords(filteredPrs)
                             }
                             GroupedPersonalRecordsSection(
                                 groups = groupedPrs,
-                                weightUnit = settings?.units?.weightUnit ?: WeightUnit.KG,
+                                weightUnit = weightUnit,
                                 language = language
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.navigationBarsPadding())
                 }
             }
         }
@@ -471,7 +489,7 @@ private fun OneRepMaxLineChart(
     if (points.isEmpty()) return
     val colors = LocalKumaColors.current
     val count = points.size
-    val values = points.map { it.valueDisplay }
+    val values = points.map { it.valueDisplay.takeIf { v -> v.isFinite() && v >= 0.0 } ?: 0.0 }
     val rawMin = values.minOrNull() ?: 0.0
     val rawMax = values.maxOrNull() ?: 1.0
     val span = rawMax - rawMin
@@ -489,7 +507,7 @@ private fun OneRepMaxLineChart(
         else -> 4.dp
     }
 
-    val accentColor = colors.accentFill
+    val accentColor = colors.accentChart
     val gridColor = colors.border
     val inactiveDotFill = colors.textSecondary
     val innerCutoutColor = colors.canvas
@@ -661,8 +679,10 @@ private fun OneRepMaxLineChart(
     }
 }
 
-private fun effectiveOneRmKg(pr: PersonalRecord): Double =
-    if (pr.estimated1RmKg > 0.0) pr.estimated1RmKg else pr.weightKg
+private fun effectiveOneRmKg(pr: PersonalRecord): Double {
+    val raw = if (pr.estimated1RmKg > 0.0) pr.estimated1RmKg else pr.weightKg
+    return raw.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+}
 
 private fun formatMetricDecimal(value: Double, language: AppLanguage): String =
     NumberFormatUtils.formatDecimal(value, language, decimals = 1, trimTrailingZeros = true)

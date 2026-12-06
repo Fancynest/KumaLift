@@ -84,7 +84,9 @@ fun PlateCalculatorDialog(
     var selectedBarWeight by remember(unit) { mutableStateOf(defaultBar) }
     var targetWeight by remember(unit, initialWeightKg) {
         mutableStateOf(
-            if (initialWeightKg > 0.0) UnitConverters.toDisplayWeight(initialWeightKg, unit) else defaultTarget
+            if (initialWeightKg > 0.0) {
+                UnitConverters.toDisplayWeight(initialWeightKg, unit).coerceAtLeast(defaultBar)
+            } else defaultTarget
         )
     }
 
@@ -282,6 +284,17 @@ fun PlateCalculatorDialog(
                             color = colors.textPrimary
                         )
                     )
+                    if (!calcResult.isExactMatch) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "≈ ${formatWeightDisplay(calcResult.totalCalculatedWeightKg, language)} $unitLabel (−${formatWeightDisplay(calcResult.remainderKg, language)} $unitLabel)",
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentText
+                            )
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Visual Barbell Drawing
@@ -453,6 +466,7 @@ fun PlateCalculatorDialog(
                     text = "${s.save} (${formatWeightDisplay(calcResult.totalCalculatedWeightKg, language)} $unitLabel)",
                     maxLines = 1,
                     softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -461,7 +475,10 @@ fun PlateCalculatorDialog(
             TextButton(onClick = onDismiss) {
                 Text(
                     text = s.cancel,
-                    style = MaterialTheme.typography.labelMedium.copy(color = KumaColors.TextMuted)
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelLarge.copy(color = KumaColors.TextMuted)
                 )
             }
         }

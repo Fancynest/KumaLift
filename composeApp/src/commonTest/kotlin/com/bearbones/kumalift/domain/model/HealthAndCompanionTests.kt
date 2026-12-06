@@ -128,4 +128,13 @@ class HealthAndCompanionTests {
         assertNull(BleHeartRateManager.connectedDevice.value)
         assertNull(BleHeartRateManager.currentHeartRateBpm.value)
     }
+
+    @Test
+    fun testEstimateCaloriesRoundsCleanlyAndGuardsInvalidInput() {
+        // 4.5 MET * 75.0 kg * (50 / 60) h = 281.25 -> rounds cleanly to 1 decimal place (281.3)
+        assertEquals(281.3, WorkoutHealthRecord.estimateCalories(durationMinutes = 50.0, bodyWeightKg = 75.0))
+        assertEquals(0.0, WorkoutHealthRecord.estimateCalories(durationMinutes = Double.NaN, bodyWeightKg = 75.0))
+        assertEquals(0.0, WorkoutHealthRecord.estimateCalories(durationMinutes = 30.0, bodyWeightKg = Double.POSITIVE_INFINITY))
+        assertEquals(0.0, WorkoutHealthRecord.estimateCalories(durationMinutes = 30.0, intensityMet = -2.0))
+    }
 }

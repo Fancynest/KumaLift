@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.domain.model
 
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 
 @Serializable
 enum class HealthPlatformType {
@@ -34,10 +35,12 @@ data class WorkoutHealthRecord(
             bodyWeightKg: Double = 70.0,
             intensityMet: Double = 4.5
         ): Double {
-            if (durationMinutes <= 0.0) return 0.0
+            if (!durationMinutes.isFinite() || durationMinutes <= 0.0 ||
+                !bodyWeightKg.isFinite() || !intensityMet.isFinite() || intensityMet <= 0.0
+            ) return 0.0
             val hours = durationMinutes / 60.0
             val calories = intensityMet * bodyWeightKg.coerceAtLeast(30.0) * hours
-            return (calories * 10.0).toInt() / 10.0 // 1 decimal place
+            return (calories * 10.0).roundToInt() / 10.0 // 1 decimal place
         }
     }
 }

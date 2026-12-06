@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -70,6 +71,7 @@ import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.domain.model.IntensityScale
 import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.WeightUnit
 import kotlin.math.roundToInt
@@ -377,16 +379,20 @@ fun RepsInputDialog(
 @Composable
 fun RpePickerDialog(
     initialRpe: Double?,
+    intensityScale: IntensityScale = IntensityScale.RPE,
     onDismiss: () -> Unit,
     onConfirm: (Double?) -> Unit
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
+    val isRir = intensityScale == IntensityScale.RIR
     var selectedRpe by remember { mutableStateOf(initialRpe) }
     var textValue by remember {
         mutableStateOf(
             if (initialRpe != null) {
-                if (initialRpe == initialRpe.toLong().toDouble()) initialRpe.toLong().toString() else initialRpe.toString()
+                val raw = if (isRir) (10.0 - initialRpe).coerceIn(0.0, 9.0) else initialRpe
+                val clean = (raw * 10.0).roundToInt() / 10.0
+                if (clean == clean.toLong().toDouble()) clean.toLong().toString() else clean.toString()
             } else ""
         )
     }
@@ -441,19 +447,21 @@ fun RpePickerDialog(
                     rpePresets.forEach { (rpeVal, rirLabel) ->
                         val isSelected = selectedRpe == rpeVal
                         val rpeDisplay = if (rpeVal == rpeVal.toLong().toDouble()) rpeVal.toLong().toString() else rpeVal.toString()
+                        val rirVal = (10.0 - rpeVal).coerceIn(0.0, 9.0)
+                        val rirDisplay = if (rirVal == rirVal.toLong().toDouble()) rirVal.toLong().toString() else rirVal.toString()
                         Box(
                             modifier = Modifier
                                 .clip(PillShape)
                                 .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
                                 .clickable {
                                     selectedRpe = rpeVal
-                                    textValue = rpeDisplay
+                                    textValue = if (isRir) rirDisplay else rpeDisplay
                                 }
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "$rpeDisplay · $rirLabel",
+                                text = if (isRir) "$rirLabel · $rpeDisplay RPE" else "$rpeDisplay · $rirLabel",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSelected) colors.onAccentFill else colors.textPrimary
@@ -472,12 +480,17 @@ fun RpePickerDialog(
                         if (input.isEmpty() || input.matches(Regex("""^\d*[,.]?\d*$"""))) {
                             textValue = input
                             val parsed = NumberFormatUtils.parseDecimalInput(input)
-                            selectedRpe = if (parsed != null && parsed in 1.0..10.0) parsed else null
+                            selectedRpe = when {
+                                parsed == null -> null
+                                isRir && parsed in 0.0..9.0 -> (10.0 - parsed).coerceIn(1.0, 10.0)
+                                !isRir && parsed in 1.0..10.0 -> parsed
+                                else -> null
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(s.rpeColumnHeader, style = MaterialTheme.typography.labelSmall) },
-                    placeholder = { Text("8.0", style = MaterialTheme.typography.bodyLarge.copy(color = KumaColors.TextMuted)) },
+                    label = { Text(if (isRir) "RIR" else s.rpeColumnHeader, style = MaterialTheme.typography.labelSmall) },
+                    placeholder = { Text(if (isRir) "2" else "8.0", style = MaterialTheme.typography.bodyLarge.copy(color = KumaColors.TextMuted)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -490,25 +503,49 @@ fun RpePickerDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 TextButton(
-                    onClick = {
-                        onConfirm(null)
-                    }
+                    onClick = onDismiss,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = s.cancel,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary)
+                    )
+                }
+                TextButton(
+                    onClick = { onConfirm(null) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = s.clearValueButton,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(color = KumaColors.ErrorRed)
                     )
                 }
                 Button(
                     onClick = {
-                        val parsed = NumberFormatUtils.parseDecimalInput(textValue) ?: selectedRpe
-                        val finalRpe = parsed?.coerceIn(1.0, 10.0)
+                        val parsed = NumberFormatUtils.parseDecimalInput(textValue)
+                        val finalRpe = when {
+                            parsed != null && isRir -> (10.0 - parsed).coerceIn(1.0, 10.0)
+                            parsed != null -> parsed.coerceIn(1.0, 10.0)
+                            else -> selectedRpe?.coerceIn(1.0, 10.0)
+                        }
                         onConfirm(finalRpe)
                     },
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentFill,
                         contentColor = colors.onAccentFill
@@ -518,24 +555,16 @@ fun RpePickerDialog(
                         text = s.save,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = s.cancel,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary)
-                )
             }
         }
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PrevInputDialog(
     initialWeightKg: Double?,
@@ -694,16 +723,34 @@ fun PrevInputDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 TextButton(
-                    onClick = {
-                        onConfirm(null, null)
-                    }
+                    onClick = onDismiss,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = s.cancel,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary)
+                    )
+                }
+                TextButton(
+                    onClick = { onConfirm(null, null) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = s.clearValueButton,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(color = KumaColors.ErrorRed)
                     )
                 }
@@ -714,6 +761,8 @@ fun PrevInputDialog(
                         val reps = repsText.toIntOrNull()
                         onConfirm(weightKg, reps)
                     },
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentFill,
                         contentColor = colors.onAccentFill
@@ -723,19 +772,10 @@ fun PrevInputDialog(
                         text = s.save,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = s.cancel,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary)
-                )
             }
         }
     )
@@ -1143,9 +1183,8 @@ fun ExerciseRestTimerDialog(
                                         // -15s
                                         Box(
                                             modifier = Modifier
-                                                .size(28.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
-                                                .background(KumaColors.SurfaceContainerHigh)
                                                 .clickable {
                                                     val newSec = (currentSec - 15).coerceAtLeast(15)
                                                     val map = setTimerMap.value.toMutableMap()
@@ -1155,19 +1194,27 @@ fun ExerciseRestTimerDialog(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Remove,
-                                                contentDescription = null,
-                                                tint = colors.textSecondary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(KumaColors.SurfaceContainerHigh),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Remove,
+                                                    contentDescription = "-" + s.secondsShort(15),
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
                                         }
 
                                         // Seconds Pill
                                         Box(
                                             modifier = Modifier
                                                 .clip(PillShape)
-                                                .background(if (isEditingThis) colors.accentFill.copy(alpha = 0.2f) else KumaColors.SurfaceContainerHigh)
+                                                .background(if (isEditingThis) colors.accentTint else KumaColors.SurfaceContainerHigh)
                                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -1178,7 +1225,7 @@ fun ExerciseRestTimerDialog(
                                                 Icon(
                                                     imageVector = Icons.Default.Timer,
                                                     contentDescription = null,
-                                                    tint = colors.accentText,
+                                                    tint = if (isEditingThis) colors.accentTextOnTint else colors.accentText,
                                                     modifier = Modifier.size(13.dp)
                                                 )
                                                 Text(
@@ -1187,7 +1234,7 @@ fun ExerciseRestTimerDialog(
                                                     softWrap = false,
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontWeight = FontWeight.ExtraBold,
-                                                        color = colors.accentText
+                                                        color = if (isEditingThis) colors.accentTextOnTint else colors.accentText
                                                     )
                                                 )
                                             }
@@ -1196,9 +1243,8 @@ fun ExerciseRestTimerDialog(
                                         // +15s
                                         Box(
                                             modifier = Modifier
-                                                .size(28.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
-                                                .background(KumaColors.SurfaceContainerHigh)
                                                 .clickable {
                                                     val newSec = (currentSec + 15).coerceAtMost(600)
                                                     val map = setTimerMap.value.toMutableMap()
@@ -1208,12 +1254,20 @@ fun ExerciseRestTimerDialog(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = null,
-                                                tint = colors.textSecondary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(KumaColors.SurfaceContainerHigh),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Add,
+                                                    contentDescription = "+" + s.secondsShort(15),
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1304,11 +1358,11 @@ fun ExerciseOptionsMenuButton(
     Box(modifier = modifier) {
         IconButton(
             onClick = { showMenu = true },
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
-                contentDescription = null,
+                contentDescription = s.overflowMenuDesc,
                 tint = KumaColors.TextMuted,
                 modifier = Modifier.size(20.dp)
             )

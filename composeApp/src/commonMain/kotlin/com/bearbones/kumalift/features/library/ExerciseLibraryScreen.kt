@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,10 +56,12 @@ import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.SearchFieldShape
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.ThumbnailSquareShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
@@ -462,23 +465,68 @@ private fun ExerciseCatalogList(
                     modifier = Modifier
                         .fillMaxSize()
                         .kumaKeyboardAvoidance(),
-                    contentPadding = PaddingValues(bottom = 124.dp)
+                    contentPadding = PaddingValues(bottom = rememberKumaBottomScrollClearance(20.dp))
                 ) {
-                    items(
-                        items = filteredExercises,
-                        key = { it.id },
-                        contentType = { "exercise_row" }
-                    ) { exercise ->
-                        ExerciseRowItem(
-                            exercise = exercise,
-                            hasActiveWorkout = activeWorkout != null,
-                            onItemClick = { onOpenDetail(exercise) },
-                            onAddClick = { onAddExercise(exercise) }
-                        )
+                    if (filteredExercises.isEmpty()) {
+                        item(key = "empty_library_state") {
+                            val colors = LocalKumaColors.current
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = colors.textSubtle,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = s.exercisesFoundCount(0),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textSecondary
+                                    ),
+                                    textAlign = TextAlign.Center
+                                )
+                                if (filterState.isActive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clip(PillShape)
+                                            .background(colors.accentTint)
+                                            .clickable { filterState.reset() }
+                                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = s.resetFilters,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.accentTextOnTint
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(
+                            items = filteredExercises,
+                            key = { it.id },
+                            contentType = { "exercise_row" }
+                        ) { exercise ->
+                            ExerciseRowItem(
+                                exercise = exercise,
+                                hasActiveWorkout = activeWorkout != null,
+                                onItemClick = { onOpenDetail(exercise) },
+                                onAddClick = { onAddExercise(exercise) }
+                            )
+                        }
                     }
-                    item {
-                        Spacer(modifier = Modifier.navigationBarsPadding())
-                    }
+
                 }
             }
         }

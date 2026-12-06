@@ -63,13 +63,18 @@ import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.HeroButtonShape
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.KumaTheme
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.WeekBlockShape
 import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.util.NumberFormatUtils
+import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
+import kotlin.math.roundToLong
 import com.bearbones.kumalift.data.repository.DailyReadinessRepository
 import com.bearbones.kumalift.data.repository.MesocycleRepository
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
@@ -89,6 +94,7 @@ import com.bearbones.kumalift.domain.model.TrainingProgram
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.localizedRpeTier
 import com.bearbones.kumalift.domain.model.localizedTitle
+import com.bearbones.kumalift.domain.model.resolveWeeklyTargetDays
 import com.bearbones.kumalift.features.calendar.WorkoutCalendarSection
 import com.bearbones.kumalift.features.mesocycle.NewMesocycleDialog
 import com.bearbones.kumalift.features.readiness.DailyReadinessDialog
@@ -96,6 +102,7 @@ import com.bearbones.kumalift.features.routines.WorkoutScheduleModal
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
@@ -147,7 +154,11 @@ fun HomeScreen(
     var showMesocycleCreateDialog by remember { mutableStateOf(false) }
     var showMesocycleManageDialog by remember { mutableStateOf(false) }
 
-    val nowInstant = remember { Clock.System.now() }
+    var nowInstant by remember { mutableStateOf(Clock.System.now()) }
+    LifecycleResumeEffect(Unit) {
+        nowInstant = Clock.System.now()
+        onPauseOrDispose {}
+    }
     val nowDt = remember(nowInstant) { nowInstant.toLocalDateTime(TimeZone.currentSystemDefault()) }
     val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
 
@@ -237,34 +248,47 @@ fun HomeScreen(
         FirstDayOfWeek.SUNDAY -> (nowDt.dayOfWeek.ordinal + 1) % 7
         FirstDayOfWeek.SATURDAY -> (nowDt.dayOfWeek.ordinal + 2) % 7
     }
-    val startOfWeekMs = remember(nowDt.date, settings.units.firstDayOfWeek) {
+    val weekStartDate = remember(nowDt.date, settings.units.firstDayOfWeek) {
         nowDt.date.minus(DatePeriod(days = daysSinceWeekStart))
-            .atStartOfDayIn(tz)
-            .toEpochMilliseconds()
+    }
+    val startOfWeekMs = remember(weekStartDate, tz) {
+        weekStartDate.atStartOfDayIn(tz).toEpochMilliseconds()
     }
     val thisWeekWorkouts = remember(completedWorkouts, startOfWeekMs) {
         completedWorkouts.filter { it.startTimeEpochMs >= startOfWeekMs }
     }
-    val thisWeekVolumeKg = remember(thisWeekWorkouts) {
-        thisWeekWorkouts.sumOf { it.totalVolumeKg }
+    val thisWeekVolumeKg = remember(thisWeekWorkouts, settings.calculations, settings.profile.bodyweightKg) {
+        thisWeekWorkouts.sumOf {
+            VolumeCalculator.calculateWorkoutVolumeKg(it, settings.calculations, settings.profile.bodyweightKg)
+        }
     }
 
     val isLb = settings.units.weightUnit == WeightUnit.LB
     val unitSuffix = if (isLb) s.unitLb else s.unitKg
-    val multiplier = if (isLb) 2.20462 else 1.0
 
-    val weekVolDisplay = thisWeekVolumeKg * multiplier
+    val weekVolDisplay = UnitConverters.toDisplayWeight(thisWeekVolumeKg, settings.units.weightUnit)
     val weekVolStatValue = remember(weekVolDisplay, language) {
         if (weekVolDisplay >= 10_000.0) {
             "${NumberFormatUtils.formatDecimal(weekVolDisplay / 1000.0, language, decimals = 1, trimTrailingZeros = true)}k"
         } else {
-            NumberFormatUtils.formatIntegerWithSeparators(weekVolDisplay.toInt().toLong(), language)
+            NumberFormatUtils.formatIntegerWithSeparators(weekVolDisplay.roundToLong(), language)
         }
     }
 
-    val targetWeeklyDays = remember(programs, settings.profile.trainingDaysPerWeek) {
-        val totalScheduledDays = programs.flatMap { it.activeDays }.toSet().size
-        (if (totalScheduledDays > 0) totalScheduledDays else settings.profile.trainingDaysPerWeek).coerceAtLeast(1)
+    val targetWeeklyDays = remember(programs, routines, scheduledEvents, weekStartDate, settings.profile.trainingDaysPerWeek) {
+        val weekEndDate = weekStartDate.plus(DatePeriod(days = 7))
+        val explicitEventDays = scheduledEvents.mapNotNull { ev ->
+            if (ev.isCancelled) null
+            else runCatching { LocalDate.parse(ev.scheduledDate) }.getOrNull()
+                ?.takeIf { d -> d >= weekStartDate && d < weekEndDate }
+                ?.let { it.dayOfWeek.ordinal + 1 }
+        }
+        resolveWeeklyTargetDays(
+            programs = programs,
+            routines = routines,
+            fallbackDaysPerWeek = settings.profile.trainingDaysPerWeek,
+            explicitScheduledDaysInWeek = explicitEventDays
+        )
     }
     val weekWorkoutsCount = thisWeekWorkouts.size
     val targetPct = minOf(100, (weekWorkoutsCount * 100) / targetWeeklyDays)
@@ -275,7 +299,7 @@ fun HomeScreen(
     val lastDismissedMs = settings.dataBackup.lastReminderDismissedEpochMs
     val oneWeekMs = 7L * 24 * 3600_000L
 
-    val isBackupDue = remember(backupReminderDays, lastBackupMs, lastDismissedMs, bannerDismissedByUser) {
+    val isBackupDue = remember(backupReminderDays, lastBackupMs, lastDismissedMs, bannerDismissedByUser, nowMs) {
         if (bannerDismissedByUser || backupReminderDays <= 0) {
             false
         } else if (lastDismissedMs != null && (nowMs - lastDismissedMs) < oneWeekMs) {
@@ -296,7 +320,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 124.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = rememberKumaBottomScrollClearance(20.dp)),
             verticalArrangement = Arrangement.spacedBy(26.dp)
         ) {
             // 1. Editorial Header: Date left, Phase right (accent), greeting 20sp secondary below
@@ -522,9 +546,6 @@ fun HomeScreen(
                         FirstDayOfWeek.MONDAY -> s.daysMondayStart
                         FirstDayOfWeek.SUNDAY -> s.daysSundayStart
                         FirstDayOfWeek.SATURDAY -> s.daysSaturdayStart
-                    }
-                    val weekStartDate = remember(nowDt.date, daysSinceWeekStart) {
-                        nowDt.date.minus(DatePeriod(days = daysSinceWeekStart))
                     }
                     val daysDone = dayIndices.map { dayNum ->
                         thisWeekWorkouts.any { w ->
@@ -845,7 +866,10 @@ fun HomeScreen(
                             } else {
                                 launchAction()
                             }
-                        }
+                        },
+                        calculationSettings = settings.calculations,
+                        userBodyweightKg = settings.profile.bodyweightKg,
+                        language = language
                     )
                 }
             }
@@ -854,8 +878,8 @@ fun HomeScreen(
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (settings.appearance.showRecentWorkouts) {
-                        val recentLastMonthWorkouts = remember(completedWorkouts) {
-                            FitnessHistoryOrganizer.filterRecentWorkoutsLastMonth(completedWorkouts)
+                        val recentLastMonthWorkouts = remember(completedWorkouts, nowInstant) {
+                            FitnessHistoryOrganizer.filterRecentWorkoutsLastMonth(completedWorkouts, nowInstant)
                         }
                         Row(
                             modifier = Modifier
@@ -896,8 +920,13 @@ fun HomeScreen(
                             HairlineDivider()
                             recentLastMonthWorkouts.take(settings.appearance.recentWorkoutsCount).forEach { workout ->
                                 val durationMin = (workout.durationSeconds / 60).coerceAtLeast(1)
-                                val volDisplay = if (isLb) (workout.totalVolumeKg * 2.20462).toInt() else workout.totalVolumeKg.toInt()
-                                val volText = "${NumberFormatUtils.formatIntegerWithSeparators(volDisplay.toLong(), language)} $unitSuffix"
+                                val wVolKg = VolumeCalculator.calculateWorkoutVolumeKg(
+                                    workout,
+                                    settings.calculations,
+                                    settings.profile.bodyweightKg
+                                )
+                                val volDisplay = UnitConverters.toDisplayVolume(wVolKg, settings.units.weightUnit)
+                                val volText = "${NumberFormatUtils.formatIntegerWithSeparators(volDisplay, language)} $unitSuffix"
                                 val durationText = "$durationMin ${s.minAbbrev}"
                                 val prCountInWorkout = workout.exercises.sumOf { ex -> ex.sets.count { it.isPr } }
 
@@ -995,7 +1024,6 @@ fun HomeScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.navigationBarsPadding())
                 }
             }
         }

@@ -59,14 +59,21 @@ import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
+import com.bearbones.kumalift.core.util.NumberFormatUtils
+import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
+import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.Workout
 import com.bearbones.kumalift.domain.model.WorkoutScheduleEvent
 import com.bearbones.kumalift.domain.model.localizedTitle
+import kotlin.math.roundToInt
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -89,12 +96,19 @@ fun WorkoutCalendarSection(
     onDeleteEvent: ((eventId: String) -> Unit)? = null,
     onStartScheduledWorkout: ((eventId: String, routineId: String) -> Unit)? = null,
     onStartRoutine: ((routine: RoutineBlueprint) -> Unit)? = null,
+    calculationSettings: CalculationSettings = CalculationSettings(),
+    userBodyweightKg: Double? = null,
+    language: AppLanguage = AppLanguage.SYSTEM,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
-    val nowInstant = remember { Clock.System.now() }
+    var nowInstant by remember { mutableStateOf(Clock.System.now()) }
+    LifecycleResumeEffect(Unit) {
+        nowInstant = Clock.System.now()
+        onPauseOrDispose {}
+    }
     val timeZone = remember { TimeZone.currentSystemDefault() }
     val today = remember(nowInstant, timeZone) {
         nowInstant.toLocalDateTime(timeZone).date
@@ -141,8 +155,14 @@ fun WorkoutCalendarSection(
         )
     }
 
-    val monthlyStats = remember(displayedYear, displayedMonth, workoutsByDate) {
-        WorkoutCalendarLogic.calculateMonthlyStats(displayedYear, displayedMonth, workoutsByDate)
+    val monthlyStats = remember(displayedYear, displayedMonth, workoutsByDate, calculationSettings, userBodyweightKg) {
+        WorkoutCalendarLogic.calculateMonthlyStats(
+            displayedYear,
+            displayedMonth,
+            workoutsByDate,
+            calcSettings = calculationSettings,
+            userBodyweightKg = userBodyweightKg
+        )
     }
 
     val dayHeaders = remember(firstDayOfWeek, s) {
@@ -159,7 +179,7 @@ fun WorkoutCalendarSection(
 
     val isLb = weightUnit == WeightUnit.LB
     val unitSuffix = if (isLb) s.unitLb else s.unitKg
-    val volMultiplier = if (isLb) 2.20462 else 1.0
+    val volMultiplier = UnitConverters.kgToLb(1.0).let { if (isLb) it else 1.0 }
 
     Column(
         modifier = modifier.fillMaxWidth()
@@ -552,12 +572,15 @@ private fun MonthlyStatisticsCard(
 ) {
     val colors = LocalKumaColors.current
 
-    val totalVolDisplay = stats.totalVolumeKg * volMultiplier
-    val totalVolFormatted = if (totalVolDisplay >= 1000.0) {
-        val thousands = ((totalVolDisplay / 100.0).toInt()) / 10.0
+    val totalVolDisplay = UnitConverters.toDisplayVolume(
+        stats.totalVolumeKg,
+        if (isLb) WeightUnit.LB else WeightUnit.KG
+    )
+    val totalVolFormatted = if (totalVolDisplay >= 1000L) {
+        val thousands = (totalVolDisplay / 100.0).roundToInt() / 10.0
         "${thousands}k $unitSuffix"
     } else {
-        "${totalVolDisplay.toInt()} $unitSuffix"
+        "$totalVolDisplay $unitSuffix"
     }
 
     val totalMin = stats.totalDurationSeconds / 60
@@ -722,7 +745,7 @@ private fun SelectedDayDetailCard(
                             text = strings.todayLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = colors.accentText,
+                                color = colors.accentTextOnTint,
                                 fontSize = 10.sp
                             ),
                             maxLines = 1,
@@ -746,14 +769,14 @@ private fun SelectedDayDetailCard(
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = null,
-                    tint = colors.accentText,
+                    tint = colors.accentTextOnTint,
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
                     text = strings.addScheduleWorkout,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        color = colors.accentText,
+                        color = colors.accentTextOnTint,
                         fontSize = 10.sp
                     ),
                     maxLines = 1,
@@ -768,7 +791,7 @@ private fun SelectedDayDetailCard(
                 visibleScheduledEvents.forEach { event ->
                     val statusColor = when {
                         event.isCompleted -> colors.recoveryFresh
-                        event.isCancelled -> colors.textSecondary.copy(alpha = 0.5f)
+                        event.isCancelled -> colors.textSecondary
                         else -> colors.accentText
                     }
                     val statusText = when {
@@ -858,7 +881,7 @@ private fun SelectedDayDetailCard(
                                     Icon(
                                         imageVector = Icons.Default.PlayArrow,
                                         contentDescription = strings.startScheduledWorkout,
-                                        tint = colors.accentFill,
+                                        tint = colors.accentChart,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -928,7 +951,7 @@ private fun SelectedDayDetailCard(
                                     Text(
                                         text = strings.scheduledStatus,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = colors.accentText,
+                                            color = colors.accentTextOnTint,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 9.sp
                                         ),
@@ -958,7 +981,7 @@ private fun SelectedDayDetailCard(
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
                                     contentDescription = strings.startScheduledWorkout,
-                                    tint = colors.accentFill,
+                                    tint = colors.accentChart,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1014,7 +1037,10 @@ private fun SelectedDayDetailCard(
                     val startTimeFormatted = "$hour:$min"
 
                     val durMin = w.durationSeconds / 60
-                    val volDisplay = if (isLb) (w.totalVolumeKg * 2.20462).toInt() else w.totalVolumeKg.toInt()
+                    val volDisplay = UnitConverters.toDisplayVolume(
+                        w.totalVolumeKg,
+                        if (isLb) WeightUnit.LB else WeightUnit.KG
+                    )
 
                     Row(
                         modifier = Modifier

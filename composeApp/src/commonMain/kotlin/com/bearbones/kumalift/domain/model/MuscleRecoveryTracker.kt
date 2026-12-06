@@ -51,8 +51,8 @@ object MuscleRecoveryTracker {
                     maxOf(currentPrimary.second, workoutTime)
                 )
 
-                // Secondary muscles get 50% set stimulus
-                for (secondary in exerciseLog.exercise.secondaryMuscles) {
+                // Secondary muscles get 50% set stimulus (exclude primary & duplicates)
+                for (secondary in exerciseLog.exercise.secondaryMuscles.distinct().filter { it != primary }) {
                     val currentSecondary = muscleStats[secondary] ?: (0 to 0L)
                     muscleStats[secondary] = Pair(
                         currentSecondary.first + (workingSetsCount / 2).coerceAtLeast(1),

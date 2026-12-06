@@ -8,10 +8,10 @@ actual fun rememberDataExportLauncher(
     strings: AppStrings,
     onExportResult: (Boolean, String) -> Unit
 ): (fileName: String, content: String) -> Unit {
-    return { fileName, _ ->
+    return { _, _ ->
         onExportResult(
-            true,
-            strings.backupFileSavedSuccess
+            false,
+            strings.backupErrorWriteFailed
         )
     }
 }
@@ -40,7 +40,7 @@ actual fun rememberDataExportBytesLauncher(
     onExportResult: (Boolean, String) -> Unit
 ): (fileName: String, mimeType: String, bytes: ByteArray) -> Unit {
     return { _, _, _ ->
-        onExportResult(true, strings.backupFileSavedSuccess)
+        onExportResult(false, strings.backupErrorWriteFailed)
     }
 }
 

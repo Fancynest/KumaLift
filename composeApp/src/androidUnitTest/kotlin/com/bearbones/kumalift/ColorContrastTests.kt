@@ -129,6 +129,12 @@ class ColorContrastTests {
         val errorSurface = contrastRatio(colors.error, colors.surface)
         assertTrue(errorSurface >= 4.5, "error on surface should be >= 4.5:1, got $errorSurface")
 
+        val errorOnTint = contrastRatio(colors.error, colors.errorTint)
+        assertTrue(errorOnTint >= 4.5, "error on errorTint should be >= 4.5:1, got $errorOnTint")
+
+        val textSubtleSurfaceVariant = contrastRatio(colors.textSubtle, colors.surfaceVariant)
+        assertTrue(textSubtleSurfaceVariant >= 4.5, "textSubtle on surfaceVariant should be >= 4.5:1, got $textSubtleSurfaceVariant")
+
         // E4: SetType badge tokens (must meet WCAG AA >= 4.5:1)
         val warmupBadge = contrastRatio(colors.onSetTypeWarmup, colors.setTypeWarmup)
         assertTrue(warmupBadge >= 4.5, "onSetTypeWarmup on setTypeWarmup should be >= 4.5:1, got $warmupBadge")

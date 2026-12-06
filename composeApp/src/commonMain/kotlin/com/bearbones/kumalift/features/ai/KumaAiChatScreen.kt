@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,7 +112,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -240,6 +245,14 @@ fun KumaAiChatScreen(
     var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     var inspectedProposalMsgId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val systemNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var bottomOverlayHeightPx by remember { mutableStateOf(0) }
+    val chatBottomClearance = if (bottomOverlayHeightPx > 0) {
+        with(density) { bottomOverlayHeightPx.toDp() } + 16.dp
+    } else {
+        systemNavBottom + 190.dp
+    }
 
     KumaBackHandler(
         enabled = fullscreenPreviewState != null ||
@@ -509,7 +522,7 @@ fun KumaAiChatScreen(
                             .weight(1f)
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 190.dp),
+                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = chatBottomClearance),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Column(
@@ -635,7 +648,7 @@ fun KumaAiChatScreen(
                             .weight(1f)
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp),
-                        contentPadding = PaddingValues(top = 16.dp, bottom = 190.dp),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = chatBottomClearance),
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                 if (!hasApiKey && messages.isEmpty()) {
@@ -763,6 +776,7 @@ fun KumaAiChatScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .onSizeChanged { bottomOverlayHeightPx = it.height }
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()

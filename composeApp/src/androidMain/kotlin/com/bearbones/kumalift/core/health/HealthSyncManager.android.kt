@@ -145,8 +145,8 @@ actual object HealthSyncManager {
 
     actual suspend fun requestPermissions(): Boolean {
         if (isTestMode) return true
-        val already = checkPermissionsInternal()
-        if (already) return true
+        checkPermissionsInternal()
+        if (hasPermissionsGranted) return true
         openHealthSettings()
         return false
     }
@@ -194,7 +194,8 @@ actual object HealthSyncManager {
                 )
             }
             val startTime = Instant.ofEpochMilli(record.startTimeEpochMs)
-            val endTime = Instant.ofEpochMilli(record.endTimeEpochMs)
+            val rawEndTime = Instant.ofEpochMilli(record.endTimeEpochMs)
+            val endTime = if (rawEndTime.isAfter(startTime)) rawEndTime else startTime.plusMillis(1)
             val zoneOffset = ZoneOffset.systemDefault().rules.getOffset(startTime)
 
             val exerciseRecord = ExerciseSessionRecord(

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaTheme
+import com.bearbones.kumalift.core.designsystem.LightColors
 import com.bearbones.kumalift.core.designsystem.ShareCardPalette
 import com.bearbones.kumalift.core.designsystem.ShareTokens
 import com.bearbones.kumalift.core.localization.LocalStrings
@@ -232,7 +233,7 @@ private fun ProgramExerciseRowView(
     compact: Boolean
 ) {
     val thumbSize = if (compact) 28.dp else 34.dp
-    val muscleColor = muscleAccentColor(row.primaryMuscle)
+    val muscleColor = muscleAccentColor(row.primaryMuscle, LightColors)
 
     Row(
         modifier = Modifier.fillMaxWidth(),

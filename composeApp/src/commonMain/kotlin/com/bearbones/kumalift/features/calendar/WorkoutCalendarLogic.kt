@@ -1,5 +1,7 @@
 package com.bearbones.kumalift.features.calendar
 
+import com.bearbones.kumalift.core.util.VolumeCalculator
+import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.Workout
@@ -146,7 +148,9 @@ object WorkoutCalendarLogic {
     fun calculateMonthlyStats(
         year: Int,
         month: Int,
-        workoutsByDate: Map<LocalDate, List<Workout>>
+        workoutsByDate: Map<LocalDate, List<Workout>>,
+        calcSettings: CalculationSettings = CalculationSettings(),
+        userBodyweightKg: Double? = null
     ): MonthlyWorkoutStats {
         val monthDates = workoutsByDate.filter { (date, workouts) ->
             date.year == year && date.monthNumber == month && workouts.isNotEmpty()
@@ -155,7 +159,9 @@ object WorkoutCalendarLogic {
         val allWorkouts = monthDates.values.flatten()
         val totalSessions = allWorkouts.size
         val totalDurationSeconds = allWorkouts.sumOf { it.durationSeconds }
-        val totalVolumeKg = allWorkouts.sumOf { it.totalVolumeKg }
+        val totalVolumeKg = allWorkouts.sumOf {
+            VolumeCalculator.calculateWorkoutVolumeKg(it, calcSettings, userBodyweightKg)
+        }
 
         return MonthlyWorkoutStats(
             uniqueWorkoutDays = uniqueDays,

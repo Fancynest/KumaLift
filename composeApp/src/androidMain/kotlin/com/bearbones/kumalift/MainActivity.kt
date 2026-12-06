@@ -15,7 +15,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidAppProvider.appContext = applicationContext
-        handleIncomingPlanIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingPlanIntent(intent)
+        }
         enableEdgeToEdge()
         configureHighRefreshRate(window)
         setContent {
@@ -33,11 +35,13 @@ class MainActivity : ComponentActivity() {
         val uriData = incoming?.data?.toString()
         if (!uriData.isNullOrBlank()) {
             WorkoutPlanDeepLinkBus.submit(uriData)
+            incoming.data = null
             return
         }
         val sharedText = incoming?.getStringExtra(Intent.EXTRA_TEXT)
         if (!sharedText.isNullOrBlank()) {
             WorkoutPlanDeepLinkBus.submit(sharedText)
+            incoming.removeExtra(Intent.EXTRA_TEXT)
         }
     }
 

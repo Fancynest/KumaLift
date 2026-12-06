@@ -1,5 +1,6 @@
 package com.bearbones.kumalift.features.timer
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -7,6 +8,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -57,6 +59,15 @@ class RestTimerExpiredActivity : ComponentActivity() {
         )
         stateHolder = holder
 
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    holder.dismiss()
+                }
+            }
+        )
+
         val reducedMotion = isReducedMotionEnabled()
 
         setContent {
@@ -72,11 +83,19 @@ class RestTimerExpiredActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recreate()
+    }
+
     override fun onDestroy() {
         if (currentActivityRef?.get() === this) {
             currentActivityRef = null
         }
-        PlatformSoundPlayer.cancelRestFinishedNotification()
+        if (!isChangingConfigurations) {
+            PlatformSoundPlayer.cancelRestFinishedNotification()
+        }
         super.onDestroy()
     }
 

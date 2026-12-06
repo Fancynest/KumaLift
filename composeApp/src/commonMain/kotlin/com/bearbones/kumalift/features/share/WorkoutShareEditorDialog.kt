@@ -590,7 +590,7 @@ fun WorkoutShareEditorDialog(
                                 containerColor = colors.surfaceVariant,
                                 labelColor = colors.textSecondary,
                                 selectedContainerColor = colors.accentTint,
-                                selectedLabelColor = colors.accentText
+                                selectedLabelColor = colors.accentTextOnTint
                             )
                         )
                     }
@@ -774,7 +774,7 @@ fun WorkoutShareEditorDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = colors.accentText,
+                                            color = colors.accentTextOnTint,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp
                                         )
@@ -782,7 +782,7 @@ fun WorkoutShareEditorDialog(
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = colors.accentText,
+                                        tint = colors.accentTextOnTint,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -1533,7 +1533,7 @@ internal fun ShareSelectorChip(
             containerColor = colors.surfaceVariant,
             labelColor = colors.textPrimary,
             selectedContainerColor = colors.accentTint,
-            selectedLabelColor = colors.accentText
+            selectedLabelColor = colors.accentTextOnTint
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,

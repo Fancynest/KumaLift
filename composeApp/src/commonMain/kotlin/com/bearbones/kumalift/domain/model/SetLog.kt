@@ -29,7 +29,7 @@ data class SetLog(
 ) {
     val estimated1RmEpley: Double
         get() = when {
-            reps <= 0 || weightKg <= 0.0 -> 0.0
+            !weightKg.isFinite() || reps <= 0 || weightKg <= 0.0 -> 0.0
             reps == 1 -> weightKg
             else -> weightKg * (1.0 + reps / 30.0)
         }

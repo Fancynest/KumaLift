@@ -14,6 +14,7 @@ import com.bearbones.kumalift.domain.model.localizedMuscleFocus
 import com.bearbones.kumalift.domain.model.localizedRpeTier
 import com.bearbones.kumalift.domain.model.localizedSplitCategory
 import com.bearbones.kumalift.domain.model.localizedTitle
+import com.bearbones.kumalift.domain.model.resolveWeeklyTargetDays
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -421,5 +422,43 @@ class TrainingProgramTests {
         val programRoutines = listOf(saturdayRoutine).filter { it.programId == TrainingProgram.DEFAULT_HYPERTROPHY.id }
         val fallbackRoutine = programRoutines.firstOrNull { it.scheduledDays.isEmpty() }
         assertNull(fallbackRoutine)
+    }
+
+    @Test
+    fun testWeeklyTargetDaysPreferRoutineScheduleOverProgramDefaultActiveDays() {
+        val defaultProgram = TrainingProgram.DEFAULT_HYPERTROPHY // default activeDays = [1, 3, 5] (3 days)
+        val fourDayRoutines = listOf(
+            RoutineBlueprint(
+                id = "r_mon",
+                programId = defaultProgram.id,
+                title = "Upper",
+                splitCategory = "Split",
+                muscleFocus = "Upper",
+                scheduledDays = listOf(1)
+            ),
+            RoutineBlueprint(
+                id = "r_thu",
+                programId = defaultProgram.id,
+                title = "Lower",
+                splitCategory = "Split",
+                muscleFocus = "Lower",
+                scheduledDays = listOf(4)
+            ),
+            RoutineBlueprint(
+                id = "r_fri_sat",
+                programId = defaultProgram.id,
+                title = "Push/Pull",
+                splitCategory = "Split",
+                muscleFocus = "Push",
+                scheduledDays = listOf(5, 6)
+            )
+        )
+        val target = resolveWeeklyTargetDays(
+            programs = listOf(defaultProgram),
+            routines = fourDayRoutines,
+            fallbackDaysPerWeek = 3
+        )
+        assertEquals(4, target)
+        assertEquals(75, (3 * 100) / target)
     }
 }

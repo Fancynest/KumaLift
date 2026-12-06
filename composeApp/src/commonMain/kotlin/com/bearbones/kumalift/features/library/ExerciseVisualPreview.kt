@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bearbones.kumalift.core.designsystem.DarkColors
+import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.media.ControllableGifPlayer
 import com.bearbones.kumalift.core.media.ExerciseGifMedia
@@ -160,16 +161,16 @@ fun ExerciseVisualAnimation(
 }
 
 /** Returns a vivid accent colour for the given muscle group */
-fun muscleAccentColor(muscle: MuscleGroup): Color = when (muscle) {
-    MuscleGroup.CHEST     -> DarkColors.muscleChest
-    MuscleGroup.BACK      -> DarkColors.muscleBack
-    MuscleGroup.LEGS      -> DarkColors.muscleLegs
-    MuscleGroup.SHOULDERS -> DarkColors.muscleShoulders
-    MuscleGroup.ARMS      -> DarkColors.muscleArms
-    MuscleGroup.CORE      -> DarkColors.muscleCore
-    MuscleGroup.CARDIO    -> DarkColors.muscleCardio
-    MuscleGroup.NECK      -> DarkColors.muscleNeck
-    else                  -> DarkColors.muscleOther
+fun muscleAccentColor(muscle: MuscleGroup, colors: KumaColors = DarkColors): Color = when (muscle) {
+    MuscleGroup.CHEST     -> colors.muscleChest
+    MuscleGroup.BACK      -> colors.muscleBack
+    MuscleGroup.LEGS      -> colors.muscleLegs
+    MuscleGroup.SHOULDERS -> colors.muscleShoulders
+    MuscleGroup.ARMS      -> colors.muscleArms
+    MuscleGroup.CORE      -> colors.muscleCore
+    MuscleGroup.CARDIO    -> colors.muscleCardio
+    MuscleGroup.NECK      -> colors.muscleNeck
+    else                  -> colors.muscleOther
 }
 
 // =========================================================================

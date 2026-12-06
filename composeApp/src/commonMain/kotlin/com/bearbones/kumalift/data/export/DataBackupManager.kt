@@ -8,9 +8,11 @@ import com.bearbones.kumalift.core.crypto.BackupInspection
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.resolveAppStrings
 import com.bearbones.kumalift.core.logging.KumaLogger
+import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.data.local.ExerciseDataset
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
+import com.bearbones.kumalift.data.local.SettingsMigration
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.PersonalRecord
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
@@ -25,6 +27,8 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 
 @Serializable
 data class ExerciseNoteBackup(
@@ -189,7 +193,8 @@ class DataBackupManager(
         val workoutSb = StringBuilder()
         workoutSb.append("id,title,splitType,startTimeEpochMs,endTimeEpochMs,durationSeconds,totalVolumeKg,totalSets,totalCompletedSets,avgHeartRateBpm\n")
         payload.workouts.forEach { w ->
-            workoutSb.append("${csvCell(w.id)},${csvCell(w.title)},${csvCell(w.splitType)},${w.startTimeEpochMs},${w.endTimeEpochMs ?: 0},${w.durationSeconds},${w.totalVolumeKg},${w.totalSets},${w.totalCompletedSets},${w.avgHeartRateBpm ?: 0}\n")
+            val wVolKg = VolumeCalculator.calculateWorkoutVolumeKg(w, settings.calculations, settings.profile.bodyweightKg)
+            workoutSb.append("${csvCell(w.id)},${csvCell(w.title)},${csvCell(w.splitType)},${w.startTimeEpochMs},${w.endTimeEpochMs ?: ""},${w.durationSeconds},${wVolKg},${w.totalSets},${w.totalCompletedSets},${w.avgHeartRateBpm ?: ""}\n")
         }
         files["workouts.csv"] = workoutSb.toString()
 
@@ -199,7 +204,7 @@ class DataBackupManager(
         payload.workouts.forEach { w ->
             w.exercises.forEach { we ->
                 we.sets.forEach { s ->
-                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.reps},${s.isCompleted},${s.rpe ?: 0.0}\n")
+                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.reps},${s.isCompleted},${s.rpe ?: ""}\n")
                 }
             }
         }
@@ -319,8 +324,25 @@ class DataBackupManager(
         onSettingsRestored: (UserSettings) -> Unit = {}
     ): ImportResult {
         val cleanJson = jsonString.trimStart('\uFEFF')
+        val rootObj = runCatching { json.parseToJsonElement(cleanJson) as? JsonObject }.getOrNull()
+        val hasExplicitProgramsField = rootObj?.containsKey("trainingPrograms") == true
+        val migratedJson = if (rootObj != null && rootObj["settings"] is JsonObject) {
+            buildJsonObject {
+                rootObj.forEach { (key, element) ->
+                    if (key == "settings") {
+                        val migratedStr = SettingsMigration.migrateJson(element.toString())
+                        val migratedEl = runCatching { json.parseToJsonElement(migratedStr) }.getOrNull() ?: element
+                        put(key, migratedEl)
+                    } else {
+                        put(key, element)
+                    }
+                }
+            }.toString()
+        } else {
+            cleanJson
+        }
         val backup = try {
-            json.decodeFromString<KumaBackupData>(cleanJson)
+            json.decodeFromString<KumaBackupData>(migratedJson)
         } catch (e: Exception) {
             KumaLogger.e("DataBackup", "Failed to decode backup JSON: ${e.message}", e)
             return ImportResult(
@@ -348,7 +370,7 @@ class DataBackupManager(
                 val currentSnapshot = exportJson(currentSettings)
                 databaseRepo.runInTransaction {
                     databaseRepo.saveSafetySnapshot(currentSnapshot)
-                    databaseRepo.wipeBackupManagedData()
+                    databaseRepo.wipeBackupManagedData(seedDefaultProgram = !hasExplicitProgramsField)
                     backup.trainingPrograms.forEach { databaseRepo.saveTrainingProgram(it) }
                     backup.customExercises.forEach { databaseRepo.saveCustomExercise(it) }
                     backup.customRoutines.forEach { databaseRepo.saveCustomRoutine(it) }

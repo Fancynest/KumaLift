@@ -55,7 +55,7 @@ fun NewMesocycleDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(KumaColors.SurfaceContainer)
-                .border(1.dp, colors.surfaceVariant, RoundedCornerShape(20.dp))
+                .border(1.dp, colors.border, RoundedCornerShape(20.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -83,10 +83,10 @@ fun NewMesocycleDialog(
                     colors = TextFieldDefaults.colors(
                         focusedTextColor = colors.textPrimary,
                         unfocusedTextColor = colors.textPrimary,
-                        focusedContainerColor = KumaColors.SurfaceDim,
-                        unfocusedContainerColor = KumaColors.SurfaceDim,
+                        focusedContainerColor = colors.canvas,
+                        unfocusedContainerColor = colors.canvas,
                         focusedIndicatorColor = colors.accentFill,
-                        unfocusedIndicatorColor = colors.surfaceVariant
+                        unfocusedIndicatorColor = colors.border
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -111,7 +111,8 @@ fun NewMesocycleDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) colors.accentFill else KumaColors.SurfaceDim)
+                                .background(if (isSelected) colors.accentFill else colors.canvas)
+                                .then(if (!isSelected) Modifier.border(1.dp, colors.border, RoundedCornerShape(10.dp)) else Modifier)
                                 .clickable { selectedWeeks = weeks }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center

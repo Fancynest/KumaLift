@@ -74,14 +74,15 @@ actual fun ExerciseGifMedia(
 
 @Composable
 internal fun ThumbnailFallback(modifier: Modifier = Modifier) {
+    val colors = LocalKumaColors.current
     Box(
-        modifier = modifier.background(Color.White),
+        modifier = modifier.background(colors.mediaPlaceholder),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Default.FitnessCenter,
             contentDescription = null,
-            tint = LocalKumaColors.current.mediaPlaceholderIcon,
+            tint = colors.mediaPlaceholderIcon,
             modifier = Modifier.size(20.dp)
         )
     }

@@ -186,4 +186,37 @@ class ProgressionAdvisorTests {
             assertEquals(8, set.targetReps)
         }
     }
+
+    @Test
+    fun testRampedSetsProgressFromHeaviestWorkingSetAndBodyweightBaselineIsZero() {
+        val pullUp = Exercise(
+            id = "ex_pullup",
+            name = "Pull Up",
+            primaryMuscle = MuscleGroup.BACK,
+            movementType = MovementType.COMPOUND,
+            equipment = Equipment.BODYWEIGHT
+        )
+        val bwBaseline = ProgressionAdvisor.advise(
+            exercise = pullUp,
+            previousSets = emptyList(),
+            currentWeightKg = 0.0
+        )
+        assertTrue(bwBaseline is ProgressionAdvice.Baseline)
+        assertEquals(0.0, bwBaseline.suggestedWeightKg)
+
+        val rampedSets = listOf(
+            SetLog(id = "r1", setNumber = 1, weightKg = 60.0, reps = 10, rpe = 6.0, isCompleted = true),
+            SetLog(id = "r2", setNumber = 2, weightKg = 80.0, reps = 10, rpe = 7.0, isCompleted = true),
+            SetLog(id = "r3", setNumber = 3, weightKg = 100.0, reps = 10, rpe = 7.5, isCompleted = true)
+        )
+        val rampedAdvice = ProgressionAdvisor.advise(
+            exercise = benchPress,
+            previousSets = rampedSets,
+            currentWeightKg = 100.0,
+            trainingGoal = TrainingGoal.HYPERTROPHY
+        )
+        assertTrue(rampedAdvice is ProgressionAdvice.IncreaseWeight)
+        // Peak working weight is 100.0 kg + (2.5 * 1.5 compound easy-RPE bonus) = 103.75 kg (not 80 kg mean)
+        assertEquals(103.75, rampedAdvice.suggestedWeightKg)
+    }
 }

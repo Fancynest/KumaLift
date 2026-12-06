@@ -175,4 +175,50 @@ class MuscleVolumeIntelligenceTests {
         assertEquals(0, coreStats.weeklySets)
         assertEquals(MuscleVolumeStatus.RECOVERING, coreStats.status)
     }
+
+    @Test
+    fun testPrimaryMuscleNotDoubleCountedWhenListedInSecondaryMuscles() {
+        val now = 1700000000000L
+        val squatDuplicateSecondary = Exercise(
+            id = "ex_squat_dup",
+            name = "Barbell Squat",
+            primaryMuscle = MuscleGroup.LEGS,
+            secondaryMuscles = listOf(MuscleGroup.LEGS, MuscleGroup.LEGS, MuscleGroup.CORE),
+            movementType = MovementType.COMPOUND,
+            equipment = Equipment.BARBELL
+        )
+        val workout = Workout(
+            id = "w_dup",
+            title = "Legs",
+            startTimeEpochMs = now - 3600_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_dup",
+                    exercise = squatDuplicateSecondary,
+                    sets = listOf(
+                        SetLog("s1", 1, SetType.NORMAL, weightKg = 100.0, reps = 5, isCompleted = true),
+                        SetLog("s2", 2, SetType.NORMAL, weightKg = 100.0, reps = 5, isCompleted = true),
+                        SetLog("s3", 3, SetType.NORMAL, weightKg = 100.0, reps = 5, isCompleted = true),
+                        SetLog("s4", 4, SetType.NORMAL, weightKg = 100.0, reps = 5, isCompleted = true)
+                    )
+                )
+            )
+        )
+
+        val stats = MuscleVolumeCalculator.calculateWeeklyVolume(listOf(workout), currentEpochMs = now)
+        val legsStats = stats[MuscleGroup.LEGS]
+        assertNotNull(legsStats)
+        assertEquals(4, legsStats.directSets)
+        assertEquals(0, legsStats.indirectSets)
+        assertEquals(4, legsStats.weeklySets)
+
+        val coreStats = stats[MuscleGroup.CORE]
+        assertNotNull(coreStats)
+        assertEquals(2, coreStats.indirectSets)
+
+        val recovery = MuscleRecoveryTracker.calculateRecovery(listOf(workout), currentEpochMs = now)
+        assertEquals(4, recovery.first { it.muscleGroup == MuscleGroup.LEGS }.setsLast72h)
+        assertEquals(2, recovery.first { it.muscleGroup == MuscleGroup.CORE }.setsLast72h)
+    }
 }

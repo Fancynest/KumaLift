@@ -78,4 +78,24 @@ class NumberAndDateLocalizationTests {
         // English uses yyyy-MM-dd
         assertTrue("English date should contain '-' separators: $enDate", enDate.contains("-"))
     }
+
+    @Test
+    fun testWorkoutShareStatsSystemDateUsesResolvedLocale() {
+        val epochUtc = 1764288000000L // 2025-11-28 UTC
+        val tzUtc = kotlinx.datetime.TimeZone.UTC
+        val enSystem = com.bearbones.kumalift.domain.share.WorkoutShareStatsBuilder.formatWorkoutDate(
+            epochMs = epochUtc,
+            pref = com.bearbones.kumalift.domain.model.DateFormatPreference.SYSTEM,
+            language = AppLanguage.EN,
+            timeZone = tzUtc
+        )
+        val idSystem = com.bearbones.kumalift.domain.share.WorkoutShareStatsBuilder.formatWorkoutDate(
+            epochMs = epochUtc,
+            pref = com.bearbones.kumalift.domain.model.DateFormatPreference.SYSTEM,
+            language = AppLanguage.ID,
+            timeZone = tzUtc
+        )
+        assertEquals("11/28/2025", enSystem)
+        assertEquals("28/11/2025", idSystem)
+    }
 }

@@ -215,6 +215,7 @@ actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int)
 
 actual fun notifyRestTimerStopped() {
     val context = AndroidAppProvider.appContext ?: return
+    lastTargetElapsedMs = 0L
     clearPendingRestTimer(context)
     cancelRestTimerAlarm(context)
     RestTimerForegroundService.stop(context)
@@ -228,6 +229,7 @@ actual fun notifyRestTimerStopped() {
 
 actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
     val context = AndroidAppProvider.appContext ?: return
+    lastTargetElapsedMs = 0L
     clearPendingRestTimer(context)
     cancelRestTimerAlarm(context)
     RestTimerForegroundService.stop(context)
@@ -462,7 +464,11 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
             } else {
                 when (settings.notifications.soundProfile) {
                     com.bearbones.kumalift.domain.model.SoundProfile.KUMA ->
-                        PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_KUMA
+                        if (settings.notifications.soundVolume > 0) {
+                            PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_KUMA
+                        } else {
+                            PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_VIBRATE
+                        }
                     com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE ->
                         PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_VIBRATE
                     com.bearbones.kumalift.domain.model.SoundProfile.SILENT ->

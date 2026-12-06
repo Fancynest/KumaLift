@@ -227,23 +227,34 @@ fun GlassNavBar(
         val isGestureDriven = dragSlotFloat != null || externalScrollProgress != null
         val animatedSlot by animateFloatAsState(
             targetValue = targetSlot,
-            animationSpec = if (isGestureDriven) snap() else KumaMotion.expressiveSpatialSpring()
+            animationSpec = if (isGestureDriven) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = 0.001f
+                )
+            }
         )
+        val currentAnimatedSlot by rememberUpdatedState(animatedSlot)
         val travelDelta = abs(animatedSlot - targetSlot)
         val isExternalMoving = externalScrollProgress != null && abs(externalScrollProgress - selectedIdx.toFloat()) > 0.02f
         val motionTarget = if (isPointerDown || isDragging || isExternalMoving || travelDelta > 0.04f) 1f else 0f
         val motionProgress by animateFloatAsState(
             targetValue = motionTarget,
             animationSpec = spring(
-                dampingRatio = 0.65f,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 320f,
+                visibilityThreshold = 0.002f
             )
         )
         val travelStretch by animateFloatAsState(
-            targetValue = (travelDelta * 0.25f).coerceIn(0f, 0.20f),
+            targetValue = (travelDelta * 0.14f).coerceIn(0f, 0.10f),
             animationSpec = spring(
-                dampingRatio = 0.58f,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 320f,
+                visibilityThreshold = 0.002f
             )
         )
 
@@ -382,9 +393,10 @@ fun GlassNavBar(
                                     val slotPx = size.width.toFloat() / currentItems.size.coerceAtLeast(1)
                                     if (slotPx <= 0f) return@detectHorizontalDragGestures
                                     isDragging = true
-                                    val currentSlotCenterPx = (currentSelectedIdx + 0.5f) * slotPx
-                                    dragOffsetX = if (abs(startOffset.x - currentSlotCenterPx) <= slotPx * 0.65f) {
-                                        currentSelectedIdx * slotPx
+                                    val activeSlot = currentAnimatedSlot.coerceIn(0f, (currentItems.size - 1).toFloat())
+                                    val activeSlotCenterPx = (activeSlot + 0.5f) * slotPx
+                                    dragOffsetX = if (abs(startOffset.x - activeSlotCenterPx) <= slotPx * 0.75f) {
+                                        activeSlot * slotPx
                                     } else {
                                         (startOffset.x - slotPx * 0.5f)
                                             .coerceIn(0f, (currentItems.size - 1) * slotPx)
@@ -392,7 +404,11 @@ fun GlassNavBar(
                                     val startSlot = dragOffsetX / slotPx
                                     dragSlotFloat = startSlot
                                     currentOnDragSlotChanged?.invoke(startSlot)
-                                    lastHoveredIdx = currentSelectedIdx
+                                    val startIdx = startSlot.roundToInt().coerceIn(0, currentItems.lastIndex)
+                                    lastHoveredIdx = startIdx
+                                    if (startIdx != currentSelectedIdx) {
+                                        currentItems[startIdx].onClick()
+                                    }
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
                                     val slotPx = size.width.toFloat() / currentItems.size.coerceAtLeast(1)
@@ -464,8 +480,8 @@ fun GlassNavBar(
                 val baseTabHeightPx = if (rowHeightPx > 0) rowHeightPx.toFloat() else with(density) { 56.dp.toPx() }
                 val slotWidthPx = rowWidthPx.toFloat() / items.size
 
-                val pillWidthPx = slotWidthPx * (1.02f + 0.32f * motionProgress + travelStretch)
-                val pillHeightPx = baseTabHeightPx * (1.0f + 0.28f * motionProgress)
+                val pillWidthPx = slotWidthPx * (1.02f + 0.22f * motionProgress + travelStretch)
+                val pillHeightPx = baseTabHeightPx * (1.0f + 0.20f * motionProgress)
                 val centerX = padPx + (animatedSlot + 0.5f) * slotWidthPx
                 val centerY = padPx + baseTabHeightPx * 0.5f
                 val pillLeftPx = centerX - pillWidthPx * 0.5f
@@ -570,10 +586,11 @@ private fun GlassNavTabRow(
         items.forEach { dest ->
             val interactionSource = remember { MutableInteractionSource() }
             val iconScale by animateFloatAsState(
-                targetValue = if (dest.isSelected) 1.08f else 1f,
+                targetValue = if (dest.isSelected) 1.04f else 1f,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = 0.001f
                 )
             )
             Column(

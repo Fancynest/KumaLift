@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -50,6 +51,7 @@ import com.bearbones.kumalift.core.designsystem.LocalKumaBottomNavClearance
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
@@ -327,12 +329,16 @@ fun App() {
                         warmBeyondPageCount = Tab.entries.lastIndex
                     }
 
-                    LaunchedEffect(navbarDragSlot) {
-                        val slot = navbarDragSlot ?: return@LaunchedEffect
-                        val clamped = slot.coerceIn(0f, Tab.entries.lastIndex.toFloat())
-                        val page = clamped.roundToInt().coerceIn(0, Tab.entries.lastIndex)
-                        val fraction = (clamped - page).coerceIn(-0.5f, 0.5f)
-                        pagerState.scrollToPage(page, fraction)
+                    LaunchedEffect(pagerState) {
+                        snapshotFlow { navbarDragSlot }
+                            .collectLatest { slot ->
+                                if (slot != null) {
+                                    val clamped = slot.coerceIn(0f, Tab.entries.lastIndex.toFloat())
+                                    val page = clamped.roundToInt().coerceIn(0, Tab.entries.lastIndex)
+                                    val fraction = (clamped - page).coerceIn(-0.5f, 0.5f)
+                                    pagerState.scrollToPage(page, fraction)
+                                }
+                            }
                     }
 
                     LaunchedEffect(navigator.selectedTab, navbarDragSlot == null) {
@@ -346,7 +352,7 @@ fun App() {
                                 pagerState.animateScrollToPage(
                                     page = targetPage,
                                     animationSpec = spring(
-                                        dampingRatio = 0.88f,
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
                                 )
@@ -391,6 +397,13 @@ fun App() {
                             HorizontalPager(
                                 state = pagerState,
                                 beyondViewportPageCount = warmBeyondPageCount,
+                                flingBehavior = PagerDefaults.flingBehavior(
+                                    state = pagerState,
+                                    snapAnimationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ),
                                 userScrollEnabled = navigator.currentOverlay == null &&
                                     !isTabSubViewOpen &&
                                     navbarDragSlot == null,

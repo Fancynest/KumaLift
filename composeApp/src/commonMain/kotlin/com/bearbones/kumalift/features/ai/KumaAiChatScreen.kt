@@ -20,15 +20,12 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -158,18 +155,10 @@ import com.bearbones.kumalift.core.designsystem.KumaSwitch
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.kumaScale
-import com.bearbones.kumalift.core.designsystem.liquidGlassBackdropEffect
-import com.bearbones.kumalift.core.designsystem.rememberLiquidGlassLightDirection
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.softGlassShadow
-import dev.chrisbanes.haze.HazeDefaults
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
@@ -246,14 +235,6 @@ fun KumaAiChatScreen(
     var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     var inspectedProposalMsgId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-    val density = LocalDensity.current
-    val systemNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    var bottomOverlayHeightPx by remember { mutableStateOf(0) }
-    val chatBottomClearance = if (bottomOverlayHeightPx > 0) {
-        with(density) { bottomOverlayHeightPx.toDp() } + 16.dp
-    } else {
-        systemNavBottom + 190.dp
-    }
 
     KumaBackHandler(
         enabled = fullscreenPreviewState != null ||
@@ -379,17 +360,11 @@ fun KumaAiChatScreen(
             }
         }
     ) {
-        val chatHazeState = remember { HazeState() }
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.canvas)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = chatHazeState)
-            ) {
                 // Top App Bar (48dp touch targets, flush left without back arrow)
                 Row(
                     modifier = Modifier
@@ -523,7 +498,7 @@ fun KumaAiChatScreen(
                             .weight(1f)
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = chatBottomClearance),
+                            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 16.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Column(
@@ -649,7 +624,7 @@ fun KumaAiChatScreen(
                             .weight(1f)
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp),
-                        contentPadding = PaddingValues(top = 16.dp, bottom = chatBottomClearance),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                 if (!hasApiKey && messages.isEmpty()) {
@@ -771,20 +746,23 @@ fun KumaAiChatScreen(
                 }
             }
         }
-        }
 
-        // Floating Bottom Overlay: Disclaimer + Quick Actions + Liquid-Glass Input Pill
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { bottomOverlayHeightPx = it.height }
-                .fillMaxWidth()
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+            // Docked Opaque Bottom Composer Footer with Divider
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.canvas)
+            ) {
+                HairlineDivider(color = colors.border)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
             Text(
                 text = s.aiDisclaimerText,
                 textAlign = TextAlign.Center,
@@ -886,6 +864,7 @@ fun KumaAiChatScreen(
                             .height(40.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.surface)
+                            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                             .clickable(enabled = !isWorking) {
                                 composerText = chip
                             }
@@ -905,10 +884,9 @@ fun KumaAiChatScreen(
                 }
             }
 
-            // Floating Glass Input Pill (height 64dp, same glass treatment as GlassNavBar)
+            // Docked Opaque Input Pill (height 64dp with subtle bevel stroke and shadow)
             val remainingPhotoSlots = (MAX_AI_CHAT_IMAGES - attachedImagePaths.size).coerceAtLeast(0)
             val glass = remember(colors) { colors.toGlassPalette() }
-            val lightDir by rememberLiquidGlassLightDirection()
             val glassPillShape = RoundedCornerShape(32.dp)
             Box(
                 modifier = Modifier
@@ -981,27 +959,7 @@ fun KumaAiChatScreen(
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .liquidGlassBackdropEffect(
-                                cornerRadius = 32.dp,
-                                saturationBoost = 1.48f,
-                                lightOffsetX = lightDir.x,
-                                lightOffsetY = lightDir.y
-                            )
-                            .hazeEffect(
-                                state = chatHazeState,
-                                style = HazeStyle(
-                                    backgroundColor = glass.hazeBackground,
-                                    tints = listOf(
-                                        HazeTint(glass.baseVeil),
-                                        HazeTint(glass.tintFill)
-                                    ),
-                                    blurRadius = 13.dp,
-                                    noiseFactor = 0.025f,
-                                    fallbackTint = HazeTint(glass.fallbackScrim)
-                                )
-                            ) {
-                                blurEnabled = HazeDefaults.blurEnabled()
-                            }
+                            .background(colors.surface)
                     )
 
                     Row(
@@ -1177,7 +1135,8 @@ fun KumaAiChatScreen(
                     }
                 }
             }
-        }
+                }
+            }
         }
     }
 }

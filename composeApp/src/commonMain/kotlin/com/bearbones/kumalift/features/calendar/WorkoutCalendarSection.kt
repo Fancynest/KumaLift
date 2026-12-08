@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -523,11 +525,15 @@ private fun CalendarDayCell(
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier.padding(horizontal = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text(
+            KumaFitText(
                 text = "${cell.date.dayOfMonth}",
+                maxLines = 1,
+                minFontSize = 9.sp,
+                textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = if (cell.isSelected || cell.isToday) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 13.sp,
@@ -633,21 +639,24 @@ private fun StatItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(
+        KumaFitText(
             text = value,
             maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            minFontSize = 9.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.Bold,
                 color = colors.accentText
             )
         )
-        Text(
+        KumaFitText(
             text = label,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            minFontSize = 7.5.sp,
+            preventMidWordBreak = true,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 9.5.sp,
                 lineHeight = 12.sp,
@@ -715,12 +724,12 @@ private fun SelectedDayDetailCard(
         // Date Header + Today chip + Add Schedule action
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
@@ -730,8 +739,7 @@ private fun SelectedDayDetailCard(
                         color = colors.textPrimary
                     ),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 if (isToday) {
@@ -741,28 +749,27 @@ private fun SelectedDayDetailCard(
                             .background(colors.accentTint)
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
-                        Text(
+                        KumaFitText(
                             text = strings.todayLabel,
+                            maxLines = 1,
+                            minFontSize = 8.sp,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.accentTextOnTint,
                                 fontSize = 10.sp
-                            ),
-                            maxLines = 1,
-                            softWrap = false
+                            )
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
             Row(
                 modifier = Modifier
+                    .widthIn(max = 148.dp)
                     .clip(PillShape)
                     .background(colors.accentTint)
                     .clickable(onClick = onScheduleClick)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -772,15 +779,15 @@ private fun SelectedDayDetailCard(
                     tint = colors.accentTextOnTint,
                     modifier = Modifier.size(12.dp)
                 )
-                Text(
+                KumaFitText(
                     text = strings.addScheduleWorkout,
+                    maxLines = 1,
+                    minFontSize = 8.sp,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         color = colors.accentTextOnTint,
                         fontSize = 10.sp
-                    ),
-                    maxLines = 1,
-                    softWrap = false
+                    )
                 )
             }
         }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -76,6 +77,8 @@ import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
@@ -239,8 +242,11 @@ fun ProgressPhotosScreen(
                     ) {
                         Button(
                             onClick = { mediaLaunchers.launchCamera() },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accentFill,
                                 contentColor = colors.onAccentFill
@@ -251,31 +257,34 @@ fun ProgressPhotosScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
+                            Spacer(modifier = Modifier.width(6.dp))
+                            KumaFitText(
                                 text = s.takePhotoAction,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSize = 10.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
 
                         OutlinedButton(
                             onClick = { mediaLaunchers.launchGallery() },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PhotoLibrary,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
+                            Spacer(modifier = Modifier.width(6.dp))
+                            KumaFitText(
                                 text = s.chooseFromGalleryAction,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSize = 10.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -519,13 +528,14 @@ private fun ProgressTabPill(
             .clip(PillShape)
             .background(if (selected) colors.accentFill else KumaColors.SurfaceContainer)
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
+        KumaFitText(
             text = title,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            minFontSize = 9.5.sp,
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Bold,
                 color = if (selected) colors.onAccentFill else colors.textSecondary
@@ -862,11 +872,14 @@ private fun AddProgressPhotoDetailsDialog(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = s.addProgressPhotoDetailsTitle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             color = colors.textPrimary
@@ -931,31 +944,27 @@ private fun AddProgressPhotoDetailsDialog(
                     keyboardType = KeyboardType.Decimal
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NumericMetricInputField(
-                        label = "${s.waistMeasurementLabel} ($lengthLabel)",
-                        value = waistText,
-                        onValueChange = { waistText = it },
-                        modifier = Modifier.weight(1f),
-                        keyboardType = KeyboardType.Decimal
-                    )
-                    NumericMetricInputField(
-                        label = "${s.chestMeasurementLabel} ($lengthLabel)",
-                        value = chestText,
-                        onValueChange = { chestText = it },
-                        modifier = Modifier.weight(1f),
-                        keyboardType = KeyboardType.Decimal
-                    )
-                    NumericMetricInputField(
-                        label = "${s.armsMeasurementLabel} ($lengthLabel)",
-                        value = armsText,
-                        onValueChange = { armsText = it },
-                        modifier = Modifier.weight(1f),
-                        keyboardType = KeyboardType.Decimal
-                    )
+                val bodyFields = listOf(
+                    Triple("${s.waistMeasurementLabel} ($lengthLabel)", waistText) { v: String -> waistText = v },
+                    Triple("${s.chestMeasurementLabel} ($lengthLabel)", chestText) { v: String -> chestText = v },
+                    Triple("${s.armsMeasurementLabel} ($lengthLabel)", armsText) { v: String -> armsText = v }
+                )
+                val cols = if (KumaTheme.metrics.isCompactOrNarrower) 2 else 3
+                bodyFields.chunked(cols).forEach { rowFields ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowFields.forEach { (fieldLabel, fieldValue, onFieldChange) ->
+                            NumericMetricInputField(
+                                label = fieldLabel,
+                                value = fieldValue,
+                                onValueChange = onFieldChange,
+                                modifier = Modifier.weight(1f),
+                                keyboardType = KeyboardType.Decimal
+                            )
+                        }
+                    }
                 }
 
                 OutlinedTextField(
@@ -1210,8 +1219,11 @@ private fun ProgressPhotoDetailDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDeleteRequest,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
@@ -1220,7 +1232,15 @@ private fun ProgressPhotoDetailDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(s.delete, color = colors.error, fontWeight = FontWeight.Bold)
+                        KumaFitText(
+                            text = s.delete,
+                            maxLines = 1,
+                            minFontSize = 10.sp,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                color = colors.error,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
                     }
 
                     Button(
@@ -1242,8 +1262,11 @@ private fun ProgressPhotoDetailDialog(
                             }
                             shareProgressPhotoWithSummary(entry.imagePath, summary, s.progressPhotoShareAction)
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentFill,
                             contentColor = colors.onAccentFill
@@ -1255,7 +1278,12 @@ private fun ProgressPhotoDetailDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(s.progressPhotoShareAction, fontWeight = FontWeight.Bold)
+                        KumaFitText(
+                            text = s.progressPhotoShareAction,
+                            maxLines = 1,
+                            minFontSize = 10.sp,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
                     }
                 }
             }

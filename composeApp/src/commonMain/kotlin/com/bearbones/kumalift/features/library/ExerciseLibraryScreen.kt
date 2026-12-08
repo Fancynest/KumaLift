@@ -50,9 +50,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.DropdownChipShape
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -213,28 +215,29 @@ private fun ExerciseCatalogList(
     var showEquipmentMenu by remember { mutableStateOf(false) }
     var showTypeMenu by remember { mutableStateOf(false) }
 
+    val metrics = KumaTheme.metrics
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Editorial Header: 34sp Title + Create CTA (>= 48dp hit target)
+            // Editorial Header: Title + Create CTA (>= 48dp hit target)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = metrics.screenHorizontalPadding, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
+                KumaFitText(
                     text = s.exercisesTitle,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp),
+                        .padding(end = metrics.smallGap),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 18.sp,
                     style = MaterialTheme.typography.headlineLarge.copy(
                         color = colors.textPrimary
                     )
@@ -251,10 +254,10 @@ private fun ExerciseCatalogList(
                         .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    KumaFitText(
                         text = s.createExerciseButton,
                         maxLines = 1,
-                        softWrap = false,
+                        minFontSize = 11.sp,
                         style = MaterialTheme.typography.labelLarge.copy(
                             color = colors.accentText
                         )
@@ -265,16 +268,16 @@ private fun ExerciseCatalogList(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = metrics.screenHorizontalPadding)
             ) {
-                // Search Bar: surface (#1A1A18), radius 16dp, height 52dp, NO border
+                // Search Bar: surface (#1A1A18), radius 16dp, min height 52dp, NO border
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .clip(SearchFieldShape)
                         .background(colors.surface)
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = metrics.cardPadding, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -557,20 +560,22 @@ private fun CompactFilterDropdownButton(
             ),
         contentAlignment = Alignment.Center
     ) {
+        val metrics = KumaTheme.metrics
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .clip(DropdownChipShape)
                 .background(colors.surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (metrics.isUltraCompact) 8.dp else 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
+            KumaFitText(
                 text = label,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                minFontSize = 9.5.sp,
+                preventMidWordBreak = true,
                 modifier = Modifier.weight(1f).padding(end = 4.dp),
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
@@ -595,25 +600,26 @@ private fun ExerciseRowItem(
     onAddClick: () -> Unit
 ) {
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     HairlineRow(
-        minHeight = 76.dp,
+        minHeight = 72.dp,
         contentPadding = PaddingValues(vertical = 12.dp),
         onClick = onItemClick
     ) {
-        // 56dp square-rounded thumbnail (#F4F1EA backing so white dataset artwork stays crisp)
+        // Responsive square-rounded thumbnail (#F4F1EA backing so white dataset artwork stays crisp)
         ExerciseThumbnail(
             exercise = exercise,
-            size = 56.dp,
+            size = metrics.thumbnailSize,
             shape = ThumbnailSquareShape
         )
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(if (metrics.isUltraCompact) 10.dp else 14.dp))
 
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 10.dp),
+                .padding(end = metrics.smallGap),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
@@ -639,13 +645,13 @@ private fun ExerciseRowItem(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .clickable(onClick = onAddClick)
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = metrics.smallGap),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                KumaFitText(
                     text = s.addExerciseToWorkout,
                     maxLines = 1,
-                    softWrap = false,
+                    minFontSize = 10.sp,
                     style = MaterialTheme.typography.labelLarge.copy(
                         color = colors.accentText
                     )

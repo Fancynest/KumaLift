@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -132,8 +134,10 @@ import androidx.compose.ui.window.Dialog
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.ai.AiSecretStore
@@ -361,7 +365,7 @@ private fun SettingsMainMenu(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item { Spacer(modifier = Modifier.height(4.dp)) }
@@ -645,16 +649,17 @@ private fun ProfileSettingsPage(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Top Bar: Back, "Edit Profile", "Done"
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
                         .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(KumaColors.SurfaceContainer)
@@ -672,21 +677,19 @@ private fun ProfileSettingsPage(
                     )
                 }
 
-                Text(
+                KumaFitText(
                     text = s.editProfileTitle,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 13.sp,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
                     ),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 84.dp)
+                    modifier = Modifier.weight(1f)
                 )
 
                 Button(
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     onClick = {
                         val trimmedW = bwInput.trim()
                         val trimmedH = htInput.trim()
@@ -738,7 +741,12 @@ private fun ProfileSettingsPage(
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text(s.done, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    KumaFitText(
+                        text = s.done,
+                        maxLines = 1,
+                        minFontSize = 11.sp,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
                 }
             }
 
@@ -746,7 +754,7 @@ private fun ProfileSettingsPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .kumaKeyboardAvoidance()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item { Spacer(modifier = Modifier.height(10.dp)) }
@@ -1472,9 +1480,10 @@ private fun NotificationSettingsPage(
                                             }
                                         }
 
-                                        Row(
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
@@ -1489,7 +1498,7 @@ private fun NotificationSettingsPage(
                                                             SoundManager.previewCustomSound(customFilePath, settings.notifications.soundVolume)
                                                         }
                                                     }
-                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Row(
@@ -1502,8 +1511,10 @@ private fun NotificationSettingsPage(
                                                         tint = if (isCustomPreviewPlaying) colors.onAccentFill else colors.accentText,
                                                         modifier = Modifier.size(16.dp)
                                                     )
-                                                    Text(
+                                                    KumaFitText(
                                                         text = if (isCustomPreviewPlaying) s.customSoundPlaying else s.previewSoundsTitle,
+                                                        maxLines = 1,
+                                                        minFontSize = 10.sp,
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             color = if (isCustomPreviewPlaying) colors.onAccentFill else colors.textPrimary,
                                                             fontWeight = FontWeight.SemiBold
@@ -1521,7 +1532,7 @@ private fun NotificationSettingsPage(
                                                         isCustomPreviewPlaying = false
                                                         audioPickerLauncher()
                                                     }
-                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Row(
@@ -1534,8 +1545,10 @@ private fun NotificationSettingsPage(
                                                         tint = colors.textPrimary,
                                                         modifier = Modifier.size(16.dp)
                                                     )
-                                                    Text(
+                                                    KumaFitText(
                                                         text = s.replaceCustomSound,
+                                                        maxLines = 1,
+                                                        minFontSize = 10.sp,
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             color = colors.textPrimary,
                                                             fontWeight = FontWeight.SemiBold
@@ -2008,9 +2021,10 @@ private fun NotificationSettingsPage(
                                     }
                                     daysLabels.forEach { (dayInt, label) ->
                                         val isDayActive = settings.notifications.reminderDays.contains(dayInt)
+                                        val dayCircleSize = if (KumaTheme.metrics.isUltraCompact) 30.dp else 34.dp
                                         Box(
                                             modifier = Modifier
-                                                .size(34.dp)
+                                                .size(dayCircleSize)
                                                 .clip(CircleShape)
                                                 .background(
                                                     if (isDayActive) colors.accentFill else KumaColors.SurfaceContainer
@@ -2028,8 +2042,10 @@ private fun NotificationSettingsPage(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
+                                            KumaFitText(
                                                 text = label,
+                                                maxLines = 1,
+                                                minFontSize = 9.sp,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isDayActive) colors.onAccentFill else colors.textSecondary
@@ -2081,21 +2097,25 @@ private fun NotificationSettingsPage(
                 ) {
                     // Large Hours : Minutes Display matching contohtampilancustomreminder.jpg
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 228.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Hours Box
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable {
-                                isEditingHour = true
-                                hourInputBuffer = ""
-                            }
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    isEditingHour = true
+                                    hourInputBuffer = ""
+                                }
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(88.dp)
+                                    .fillMaxWidth()
                                     .height(72.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(if (isEditingHour) colors.accentFill.copy(alpha = 0.15f) else KumaColors.SurfaceContainer)
@@ -2106,8 +2126,10 @@ private fun NotificationSettingsPage(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                KumaFitText(
                                     text = selectedHour.toString().padStart(2, '0'),
+                                    maxLines = 1,
+                                    minFontSize = 24.sp,
                                     style = MaterialTheme.typography.headlineLarge.copy(
                                         fontSize = 38.sp,
                                         fontWeight = FontWeight.Bold,
@@ -2132,20 +2154,22 @@ private fun NotificationSettingsPage(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary
                             ),
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
+                            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 18.dp)
                         )
 
                         // Minutes Box
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable {
-                                isEditingHour = false
-                                minuteInputBuffer = ""
-                            }
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    isEditingHour = false
+                                    minuteInputBuffer = ""
+                                }
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(88.dp)
+                                    .fillMaxWidth()
                                     .height(72.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(if (!isEditingHour) colors.accentFill.copy(alpha = 0.15f) else KumaColors.SurfaceContainer)
@@ -2156,8 +2180,10 @@ private fun NotificationSettingsPage(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                KumaFitText(
                                     text = selectedMinute.toString().padStart(2, '0'),
+                                    maxLines = 1,
+                                    minFontSize = 24.sp,
                                     style = MaterialTheme.typography.headlineLarge.copy(
                                         fontSize = 38.sp,
                                         fontWeight = FontWeight.Bold,
@@ -2190,13 +2216,15 @@ private fun NotificationSettingsPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .widthIn(max = 260.dp)
                                 .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             row.forEach { key ->
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 76.dp, height = 48.dp)
+                                        .weight(1f)
+                                        .height(48.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(KumaColors.SurfaceContainer)
                                         .clickable {
@@ -2291,6 +2319,7 @@ private fun NotificationSettingsPage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkoutSettingsPage(
     settingsRepository: SettingsRepository,
@@ -2316,7 +2345,7 @@ private fun WorkoutSettingsPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item { Spacer(modifier = Modifier.height(4.dp)) }
@@ -2401,13 +2430,15 @@ private fun WorkoutSettingsPage(
                                                     it.copy(logging = it.logging.copy(restTimerDefaultSec = sec))
                                                 }
                                             }
-                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
+                                        KumaFitText(
                                             text = label,
                                             maxLines = 1,
-                                            softWrap = false,
+                                            minFontSize = 8.5.sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSelected) colors.onAccentFill else colors.textSecondary
@@ -2590,7 +2621,7 @@ private fun WorkoutSettingsPage(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(
                                     OneRepMaxFormula.EPLEY to "Epley",
@@ -2610,11 +2641,15 @@ private fun WorkoutSettingsPage(
                                                 }
                                                 workoutRepository?.recomputeDerivedStats()
                                             }
-                                            .padding(vertical = 8.dp),
+                                            .padding(horizontal = 4.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
+                                        KumaFitText(
                                             text = name,
+                                            maxLines = 1,
+                                            minFontSize = 8.5.sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSel) colors.onAccentFill else colors.textSecondary
@@ -2629,14 +2664,13 @@ private fun WorkoutSettingsPage(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             // Max Reps for 1RM Estimate
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = s.maxRepsFor1RmTitle,
-                                    modifier = Modifier.weight(1f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyLarge.copy(
@@ -2766,7 +2800,7 @@ private fun UnitsSettingsPage(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 // Weight (kg / lbs)
@@ -2852,10 +2886,13 @@ fun <T> UnitOptionGroup(
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    KumaFitText(
                         text = label,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
+                        minFontSize = 9.5.sp,
+                        preventMidWordBreak = true,
+                        modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 12.sp,
                             lineHeight = 15.sp,
@@ -3659,7 +3696,7 @@ private fun ExportImportDataPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding),
                 contentPadding = PaddingValues(top = 20.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -4448,7 +4485,7 @@ private fun AboutSettingsPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding),
                 contentPadding = PaddingValues(top = 20.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {

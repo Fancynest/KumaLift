@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +70,7 @@ import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaSwitch
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -81,6 +85,7 @@ import com.bearbones.kumalift.domain.ai.localizedSummary
 import com.bearbones.kumalift.domain.model.AiAutonomyMode
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiSettingsPage(
     settingsRepository: SettingsRepository,
@@ -140,6 +145,7 @@ fun AiSettingsPage(
     var expandedFree by remember { mutableStateOf(false) }
     var expandedPaid by remember { mutableStateOf(false) }
 
+    val layoutMetrics = KumaTheme.metrics
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -149,16 +155,16 @@ fun AiSettingsPage(
             title = s.aiSettingsTitle,
             backContentDescription = s.back,
             onNavigateBack = onNavigateBack,
-            horizontalPadding = 20.dp
+            horizontalPadding = layoutMetrics.screenHorizontalPadding
         )
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .kumaKeyboardAvoidance()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = layoutMetrics.screenHorizontalPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
-            verticalArrangement = Arrangement.spacedBy(26.dp)
+            verticalArrangement = Arrangement.spacedBy(layoutMetrics.sectionSpacing)
         ) {
             // Section: Gemini API Connection
             item {
@@ -313,19 +319,18 @@ fun AiSettingsPage(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(56.dp),
+                                .heightIn(min = 52.dp),
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accentFill,
                                 contentColor = colors.onAccentFill
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.aiSaveApiKeyAction,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                minFontSize = 10.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold
                                 )
@@ -369,14 +374,14 @@ fun AiSettingsPage(
                             enabled = !isTesting && apiKeyInput.isNotBlank(),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(56.dp),
+                                .heightIn(min = 52.dp),
                             shape = RoundedCornerShape(18.dp),
                             border = BorderStroke(1.dp, colors.borderStrong),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = Color.Transparent,
                                 contentColor = colors.textPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) {
                             if (isTesting) {
                                 CircularProgressIndicator(
@@ -385,11 +390,10 @@ fun AiSettingsPage(
                                     color = colors.accentText
                                 )
                             } else {
-                                Text(
+                                KumaFitText(
                                     text = s.aiTestConnectionAction,
                                     maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
+                                    minFontSize = 10.sp,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.textPrimary
@@ -475,17 +479,17 @@ fun AiSettingsPage(
             // Section: Model Selection
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         SectionLabel(text = s.aiSectionModel, color = colors.accentText)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
+                        KumaFitText(
                             text = s.aiActiveModelSummary(settings.ai.modelId),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            minFontSize = 9.5.sp,
+                            textAlign = TextAlign.End,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = colors.textSecondary,
                                 fontWeight = FontWeight.Medium
@@ -789,6 +793,9 @@ private fun ModelDropdownSection(
                 ) {
                     Text(
                         text = title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,

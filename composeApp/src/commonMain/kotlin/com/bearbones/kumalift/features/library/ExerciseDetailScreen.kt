@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -74,6 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -404,18 +409,20 @@ fun ExerciseDetailScreen(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(
+                                                        KumaFitText(
                                                             text = s.setColumnHeader,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            softWrap = false,
+                                                            minFontSize = 9.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = KumaColors.TextMuted
                                                         )
-                                                        Text(
+                                                        KumaFitText(
                                                             text = goalRec.setsRangeText,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            minFontSize = 9.5.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelMedium.copy(
                                                                 fontWeight = FontWeight.Bold,
@@ -435,18 +442,20 @@ fun ExerciseDetailScreen(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(
+                                                        KumaFitText(
                                                             text = s.repsColumnHeader,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            softWrap = false,
+                                                            minFontSize = 9.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = KumaColors.TextMuted
                                                         )
-                                                        Text(
+                                                        KumaFitText(
                                                             text = goalRec.repsRangeText,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            minFontSize = 9.5.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelMedium.copy(
                                                                 fontWeight = FontWeight.Bold,
@@ -473,19 +482,20 @@ fun ExerciseDetailScreen(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(
+                                                        KumaFitText(
                                                             text = s.targetRestStat,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            minFontSize = 9.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = KumaColors.TextMuted
                                                         )
-                                                        Text(
+                                                        KumaFitText(
                                                             text = goalRec.restRangeText,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            minFontSize = 9.5.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelMedium.copy(
                                                                 fontWeight = FontWeight.Bold,
@@ -505,19 +515,20 @@ fun ExerciseDetailScreen(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(
+                                                        KumaFitText(
                                                             text = s.targetLabel,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            minFontSize = 9.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = KumaColors.TextMuted
                                                         )
-                                                        Text(
+                                                        KumaFitText(
                                                             text = goalRec.targetRpe,
+                                                            modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
+                                                            minFontSize = 9.5.sp,
                                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                             style = MaterialTheme.typography.labelMedium.copy(
                                                                 fontWeight = FontWeight.Bold,
@@ -796,7 +807,7 @@ fun ExerciseDetailScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(46.dp)
+                                                .sizeIn(minWidth = 46.dp, minHeight = 46.dp)
                                                 .clip(CircleShape)
                                                 .background(
                                                     if (tierLabel != null) colors.accentFill.copy(alpha = 0.14f)
@@ -806,11 +817,14 @@ fun ExerciseDetailScreen(
                                                     2.dp,
                                                     if (tierLabel != null) colors.recoveryFresh else colors.accentText,
                                                     CircleShape
-                                                ),
+                                                )
+                                                .padding(horizontal = 6.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
+                                            KumaFitText(
                                                 text = badgeText,
+                                                maxLines = 1,
+                                                minFontSize = 9.sp,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (tierLabel != null) colors.recoveryFresh else colors.accentText
@@ -1376,17 +1390,22 @@ private fun PrMetricRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium.copy(
                 color = colors.textSecondary
             )
         )
-        Text(
+        KumaFitText(
             text = value,
+            maxLines = 1,
+            minFontSize = 11.sp,
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary

@@ -44,10 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
@@ -261,10 +263,12 @@ fun WorkoutScheduleModal(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = name.take(1),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                softWrap = false,
+                                minFontSize = 10.sp,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSelected) colors.onAccentFill else colors.textSecondary
@@ -272,10 +276,12 @@ fun WorkoutScheduleModal(
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
+                        KumaFitText(
                             text = shortName,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
-                            softWrap = false,
+                            minFontSize = 8.5.sp,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 letterSpacing = 0.sp,

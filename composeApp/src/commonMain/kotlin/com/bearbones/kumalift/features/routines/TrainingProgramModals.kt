@@ -60,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -335,13 +336,12 @@ private fun ProgramItemCard(
                                 .background(colors.accentFill.copy(alpha = 0.15f))
                                 .border(1.dp, colors.accentFill, PillShape)
                                 .clickable { onSelect() }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.useProgramButton,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                minFontSize = 9.5.sp,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.accentText
@@ -559,10 +559,13 @@ fun CreateEditProgramModal(
                         TextButton(
                             onClick = onDismiss,
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.cancel,
+                                maxLines = 1,
+                                minFontSize = 11.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = KumaColors.TextSecondary
@@ -579,14 +582,17 @@ fun CreateEditProgramModal(
                                 }
                             },
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accentFill,
                                 contentColor = colors.onAccentFill
                             )
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.save,
+                                maxLines = 1,
+                                minFontSize = 11.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.onAccentFill

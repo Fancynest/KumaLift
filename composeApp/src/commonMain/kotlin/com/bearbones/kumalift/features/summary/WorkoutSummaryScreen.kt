@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -49,6 +51,8 @@ import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -123,6 +127,7 @@ fun WorkoutSummaryScreen(
             .fillMaxSize()
             .background(KumaColors.CanvasLowest)
     ) {
+        val metrics = KumaTheme.metrics
         Column(modifier = Modifier.fillMaxSize()) {
             // Screen Top Header with statusBarsPadding
             Row(
@@ -130,12 +135,15 @@ fun WorkoutSummaryScreen(
                     .fillMaxWidth()
                     .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = metrics.screenHorizontalPadding, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(metrics.smallGap)
             ) {
-                Text(
+                KumaFitText(
                     text = s.workoutSummaryHeader,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    minFontSize = 14.sp,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
                         color = KumaColors.TextWhite
@@ -159,8 +167,8 @@ fun WorkoutSummaryScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp)
+                    .padding(horizontal = metrics.screenHorizontalPadding),
+                verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing)
             ) {
                 item {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -419,7 +427,8 @@ fun WorkoutSummaryScreen(
                     if (workout != null) {
                         OutlinedButton(
                             onClick = { showShareWorkoutDialog = true },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             shape = PillShape,
                             border = BorderStroke(1.dp, colors.accentText.copy(alpha = 0.65f))
                         ) {
@@ -430,8 +439,10 @@ fun WorkoutSummaryScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
+                            KumaFitText(
                                 text = s.shareWorkoutCardAction,
+                                maxLines = 1,
+                                minFontSize = 11.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     color = colors.accentText,
                                     fontWeight = FontWeight.Bold
@@ -465,17 +476,18 @@ fun SummaryMetricCard(
         backgroundColor = KumaColors.SurfaceContainerLow,
         cornerRadius = 16.dp
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(KumaTheme.metrics.cardPadding)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                KumaFitText(
                     text = label,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    maxLines = 2,
+                    minFontSize = 8.5.sp,
+                    preventMidWordBreak = true,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         color = KumaColors.TextMuted
@@ -489,8 +501,11 @@ fun SummaryMetricCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
+            KumaFitText(
                 text = value,
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 1,
+                minFontSize = 13.sp,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isAccent) LocalKumaColors.current.accentText else LocalKumaColors.current.textPrimary

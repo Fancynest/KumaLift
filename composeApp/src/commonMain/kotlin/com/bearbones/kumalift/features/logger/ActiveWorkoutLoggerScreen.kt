@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
@@ -113,6 +114,8 @@ import com.bearbones.kumalift.core.designsystem.KeepScreenOn
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.sound.SoundEvent
 import com.bearbones.kumalift.core.sound.SoundManager
 import com.bearbones.kumalift.core.notification.rememberNotificationPermissionLauncher
@@ -146,6 +149,7 @@ import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.WorkoutExercise
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActiveWorkoutLoggerScreen(
     workoutRepository: WorkoutRepository,
@@ -319,6 +323,7 @@ fun ActiveWorkoutLoggerScreen(
                 }
             }
         } else {
+            val metrics = KumaTheme.metrics
             Column(modifier = Modifier.fillMaxSize()) {
                 // Top App Bar with statusBarsPadding
                 Row(
@@ -326,12 +331,15 @@ fun ActiveWorkoutLoggerScreen(
                         .fillMaxWidth()
                         .background(KumaColors.SurfaceDim)
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(
+                            horizontal = metrics.screenHorizontalPadding,
+                            vertical = if (metrics.isUltraCompact) 10.dp else 14.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(metrics.smallGap)
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -354,15 +362,16 @@ fun ActiveWorkoutLoggerScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
+                        Spacer(modifier = Modifier.width(6.dp))
+                        KumaFitText(
                             text = s.workoutLogTitle,
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = KumaColors.TextWhite
                             ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            minFontSize = 13.sp
                         )
                     }
 
@@ -378,13 +387,13 @@ fun ActiveWorkoutLoggerScreen(
                                     doFinishWorkout()
                                 }
                             }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = if (metrics.isUltraCompact) 12.dp else 16.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
+                        KumaFitText(
                             text = s.finish,
                             maxLines = 1,
-                            softWrap = false,
+                            minFontSize = 11.sp,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = KumaColors.OnElectricLime
@@ -398,9 +407,9 @@ fun ActiveWorkoutLoggerScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .kumaKeyboardAvoidance()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = metrics.screenHorizontalPadding),
                     contentPadding = PaddingValues(bottom = loggerBottomClearance),
-                    verticalArrangement = Arrangement.spacedBy(22.dp)
+                    verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing)
                 ) {
                     item {
                         Spacer(modifier = Modifier.height(6.dp))
@@ -410,48 +419,11 @@ fun ActiveWorkoutLoggerScreen(
                             backgroundColor = KumaColors.SurfaceContainerLow,
                             cornerRadius = 18.dp
                         ) {
-                            Column(modifier = Modifier.padding(20.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = 12.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (LocalKumaColors.current.isDark) LocalKumaColors.current.accentFill else LocalKumaColors.current.accentChart)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = s.activeWorkoutBadge,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = LocalKumaColors.current.accentText,
-                                                    letterSpacing = 0.8.sp
-                                                )
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = workout.title,
-                                            style = MaterialTheme.typography.headlineSmall.copy(
-                                                fontSize = 22.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = LocalKumaColors.current.textPrimary
-                                            ),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                            Column(modifier = Modifier.padding(metrics.cardPadding)) {
+                                @Composable
+                                fun TelemetryPills() {
+                                    FlowRow(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         if (connectedBleDevice != null) {
@@ -538,24 +510,83 @@ fun ActiveWorkoutLoggerScreen(
                                     }
                                 }
 
+                                @Composable
+                                fun WorkoutTitleBlock(modifier: Modifier = Modifier) {
+                                    Column(modifier = modifier) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (LocalKumaColors.current.isDark) LocalKumaColors.current.accentFill else LocalKumaColors.current.accentChart)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = s.activeWorkoutBadge,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = LocalKumaColors.current.accentText,
+                                                    letterSpacing = 0.8.sp
+                                                )
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = workout.title,
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                fontSize = if (metrics.isUltraCompact) 19.sp else 22.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = LocalKumaColors.current.textPrimary
+                                            ),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                if (metrics.isCompactOrNarrower && connectedBleDevice != null) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        WorkoutTitleBlock(modifier = Modifier.fillMaxWidth())
+                                        TelemetryPills()
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        WorkoutTitleBlock(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 10.dp)
+                                        )
+                                        TelemetryPills()
+                                    }
+                                }
+
                                 Spacer(modifier = Modifier.height(18.dp))
 
                                 // Progress Bar
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = s.completedTargetLabel,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = KumaColors.TextSecondary
                                     )
-                                    Text(
+                                    KumaFitText(
                                         text = s.completedSetsProgress(
                                             workout.totalCompletedSets,
                                             workout.totalSets,
                                             (workout.progressFraction * 100).toInt()
                                         ),
+                                        maxLines = 1,
+                                        minFontSize = 9.5.sp,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = LocalKumaColors.current.accentText
@@ -805,15 +836,19 @@ fun ActiveWorkoutLoggerScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .heightIn(min = 52.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(KumaColors.SurfaceContainer)
                                     .border(1.dp, KumaColors.BorderDefault, RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onAddExerciseClick),
+                                    .clickable(onClick = onAddExerciseClick)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = s.addExerciseButton,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         color = LocalKumaColors.current.textPrimary,
                                         fontWeight = FontWeight.Bold
@@ -824,7 +859,7 @@ fun ActiveWorkoutLoggerScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .heightIn(min = 52.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(KumaColors.ElectricLime)
                                     .clickable {
@@ -833,11 +868,15 @@ fun ActiveWorkoutLoggerScreen(
                                         } else {
                                             doFinishWorkout()
                                         }
-                                    },
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = s.finishWorkoutButton,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         color = KumaColors.OnElectricLime,
                                         fontWeight = FontWeight.ExtraBold
@@ -848,15 +887,19 @@ fun ActiveWorkoutLoggerScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(KumaColors.SurfaceContainer)
                                     .border(1.dp, KumaColors.ErrorRed.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                                    .clickable { showCancelWorkoutDialog = true },
+                                    .clickable { showCancelWorkoutDialog = true }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = s.cancelWorkoutButton,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         color = KumaColors.ErrorRed,
                                         fontWeight = FontWeight.Bold
@@ -1494,76 +1537,75 @@ fun ExerciseLoggingCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Set Matrix Header with clean spacing and precise alignment
+            // Set Matrix Header with adaptive widths & typography
+            val matrixMetrics = KumaTheme.metrics
+            val rowPadH = if (matrixMetrics.isUltraCompact) 6.dp else 10.dp
+            val setColWidth = if (matrixMetrics.isUltraCompact) 30.dp else 36.dp
+            val checkColWidth = if (matrixMetrics.isUltraCompact) 40.dp else 48.dp
+            val colPadH = if (matrixMetrics.isUltraCompact) 2.dp else 4.dp
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = rowPadH, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                KumaFitText(
                     text = s.setColumnHeader,
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 8.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.width(36.dp)
+                    modifier = Modifier.width(setColWidth)
                 )
                 if (settings.logging.showPreviousColumn) {
-                    Text(
+                    KumaFitText(
                         text = s.prevColumnHeader,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1.1f)
+                        modifier = Modifier.weight(1.1f).padding(horizontal = 1.dp)
                     )
                 }
-                Text(
+                KumaFitText(
                     text = if (settings.units.weightUnit == WeightUnit.LB) s.unitLb.uppercase() else s.unitKg.uppercase(),
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 8.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1.2f).padding(horizontal = 4.dp)
+                    modifier = Modifier.weight(1.2f).padding(horizontal = colPadH)
                 )
-                Text(
+                KumaFitText(
                     text = s.repsColumnHeader,
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 8.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1.0f).padding(horizontal = 4.dp)
+                    modifier = Modifier.weight(1.0f).padding(horizontal = colPadH)
                 )
                 if (settings.logging.trackIntensity) {
-                    Text(
+                    KumaFitText(
                         text = if (settings.logging.intensityScale == IntensityScale.RIR) "RIR" else "RPE",
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(0.9f).padding(horizontal = 4.dp)
+                        modifier = Modifier.weight(0.9f).padding(horizontal = colPadH)
                     )
                 }
-                Text(
+                KumaFitText(
                     text = s.checkColumnHeader,
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 8.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.width(48.dp)
+                    modifier = Modifier.width(checkColWidth)
                 )
             }
 
@@ -1768,12 +1810,18 @@ fun SetRowItem(
         )
     }
 
+    val rowMetrics = KumaTheme.metrics
+    val rowPadH = if (rowMetrics.isUltraCompact) 6.dp else 10.dp
+    val setColWidth = if (rowMetrics.isUltraCompact) 30.dp else 36.dp
+    val checkColWidth = if (rowMetrics.isUltraCompact) 40.dp else 48.dp
+    val colPadH = if (rowMetrics.isUltraCompact) 2.dp else 4.dp
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = rowPadH, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SetTypeBadgeSelector(
@@ -1783,7 +1831,7 @@ fun SetRowItem(
             isCompleted = set.isCompleted,
             onSetTypeChange = onSetTypeChange,
             onOpenRestTimer = { showRestTimerDialog = true },
-            modifier = Modifier.width(36.dp)
+            modifier = Modifier.width(setColWidth)
         )
 
         // Previous & Set Heart Rate (respects showPreviousColumn)
@@ -1792,10 +1840,11 @@ fun SetRowItem(
                 modifier = Modifier
                     .weight(1.1f)
                     .padding(horizontal = 2.dp)
-                    .height(44.dp)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(KumaColors.SurfaceContainerHigh)
-                    .clickable { showPrevDialog = true },
+                    .clickable { showPrevDialog = true }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val prevText = if (set.previousWeightKg != null && set.previousReps != null) {
@@ -1808,10 +1857,11 @@ fun SetRowItem(
                     "$prevDisp × ${set.previousReps}"
                 } else "-"
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
+                    KumaFitText(
                         text = prevText,
+                        modifier = Modifier.fillMaxWidth(),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = if (prevText == "-") KumaColors.TextMuted else KumaColors.TextWhite,
                             fontSize = 12.sp,
@@ -1846,22 +1896,25 @@ fun SetRowItem(
         Box(
             modifier = Modifier
                 .weight(1.2f)
-                .padding(horizontal = 4.dp)
-                .height(44.dp)
+                .padding(horizontal = colPadH)
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(KumaColors.SurfaceContainerHigh)
-                .clickable { showWeightDialog = true },
+                .clickable { showWeightDialog = true }
+                .padding(horizontal = 2.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+            KumaFitText(
                 text = NumberFormatUtils.formatDecimal(
                     displayWeight,
                     settings.appearance.language,
                     decimals = 2,
                     trimTrailingZeros = true
                 ),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                minFontSize = 9.5.sp,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     color = KumaColors.TextWhite
@@ -1873,17 +1926,20 @@ fun SetRowItem(
         Box(
             modifier = Modifier
                 .weight(1.0f)
-                .padding(horizontal = 4.dp)
-                .height(44.dp)
+                .padding(horizontal = colPadH)
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(KumaColors.SurfaceContainerHigh)
-                .clickable { showRepsDialog = true },
+                .clickable { showRepsDialog = true }
+                .padding(horizontal = 2.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+            KumaFitText(
                 text = "${set.reps}",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                minFontSize = 9.5.sp,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     color = KumaColors.TextWhite
@@ -1908,17 +1964,20 @@ fun SetRowItem(
             Box(
                 modifier = Modifier
                     .weight(0.9f)
-                    .padding(horizontal = 4.dp)
-                    .height(44.dp)
+                    .padding(horizontal = colPadH)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(KumaColors.SurfaceContainerHigh)
-                    .clickable { showRpeDialog = true },
+                    .clickable { showRpeDialog = true }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                KumaFitText(
                     text = intensityText,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 9.5.sp,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.Bold,
                         color = if (intensityText == "—") KumaColors.TextMuted else LocalKumaColors.current.accentText
@@ -1927,9 +1986,9 @@ fun SetRowItem(
             }
         }
 
-        // Complete Checkbox (48x48 hit area, centered with check column)
+        // Complete Checkbox
         Box(
-            modifier = Modifier.width(48.dp),
+            modifier = Modifier.width(checkColWidth),
             contentAlignment = Alignment.Center
         ) {
             KumaSetCheckbox(
@@ -1953,6 +2012,7 @@ private fun LoggerToolbarPill(
     fontWeight: FontWeight = FontWeight.SemiBold
 ) {
     val haptic = LocalHapticFeedback.current
+    val metrics = KumaTheme.metrics
     val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.93f)
     Row(
         modifier = modifier
@@ -1966,7 +2026,7 @@ private fun LoggerToolbarPill(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = if (metrics.isUltraCompact) 8.dp else 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -1976,11 +2036,10 @@ private fun LoggerToolbarPill(
             tint = contentColor,
             modifier = Modifier.size(17.dp)
         )
-        Text(
+        KumaFitText(
             text = label,
             maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            minFontSize = 7.5.sp,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = fontWeight,
                 color = labelColor
@@ -2094,10 +2153,10 @@ fun FloatingRestTimerCard(
                     fontWeight = if (isCompleted) FontWeight.Bold else FontWeight.Normal
                 )
             )
-            Text(
+            KumaFitText(
                 text = displayState.formattedTime,
                 maxLines = 1,
-                softWrap = false,
+                minFontSize = 13.sp,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.ExtraBold,
                     color = overtimeOrAccentText

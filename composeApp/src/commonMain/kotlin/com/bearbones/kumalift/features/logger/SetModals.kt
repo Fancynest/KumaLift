@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
@@ -190,6 +191,7 @@ fun WeightInputDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
@@ -197,11 +199,13 @@ fun WeightInputDialog(
                                     val updated = maxOf(0.0, current + delta)
                                     textValue = if (updated == updated.toLong().toDouble()) updated.toLong().toString() else updated.toString()
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = (if (delta > 0) "+$delta" else "$delta").removeSuffix(".0"),
+                                maxLines = 1,
+                                minFontSize = 9.sp,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (delta > 0) colors.accentText else colors.textPrimary
@@ -334,6 +338,7 @@ fun RepsInputDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
@@ -341,11 +346,13 @@ fun RepsInputDialog(
                                     val updated = maxOf(0, current + delta)
                                     textValue = updated.toString()
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = if (delta > 0) "+$delta" else "$delta",
+                                maxLines = 1,
+                                minFontSize = 9.sp,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (delta > 0) colors.accentText else colors.textPrimary
@@ -1140,13 +1147,13 @@ fun ExerciseRestTimerDialog(
                                     .clickable { activeEditingSetId = setId }
                                     .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.padding(end = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -1167,7 +1174,7 @@ fun ExerciseRestTimerDialog(
                                         }
                                         Text(
                                             text = s.setRepsTimerLabel(setNum, reps),
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontWeight = FontWeight.SemiBold,
@@ -1178,12 +1185,12 @@ fun ExerciseRestTimerDialog(
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         // -15s
                                         Box(
                                             modifier = Modifier
-                                                .size(48.dp)
+                                                .size(40.dp)
                                                 .clip(CircleShape)
                                                 .clickable {
                                                     val newSec = (currentSec - 15).coerceAtLeast(15)
@@ -1215,7 +1222,7 @@ fun ExerciseRestTimerDialog(
                                             modifier = Modifier
                                                 .clip(PillShape)
                                                 .background(if (isEditingThis) colors.accentTint else KumaColors.SurfaceContainerHigh)
-                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Row(
@@ -1243,7 +1250,7 @@ fun ExerciseRestTimerDialog(
                                         // +15s
                                         Box(
                                             modifier = Modifier
-                                                .size(48.dp)
+                                                .size(40.dp)
                                                 .clip(CircleShape)
                                                 .clickable {
                                                     val newSec = (currentSec + 15).coerceAtMost(600)
@@ -1504,17 +1511,24 @@ fun SetTypeBadgeSelector(
             .clickable { showTypeMenu = true },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
+        Column(
+            modifier = Modifier.padding(horizontal = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            KumaFitText(
                 text = label,
+                maxLines = 1,
+                minFontSize = 11.sp,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.ExtraBold,
                     color = typeColor
                 )
             )
             if (restTimerSeconds != null) {
-                Text(
+                KumaFitText(
                     text = s.timerBadgeSeconds(restTimerSeconds),
+                    maxLines = 1,
+                    minFontSize = 7.sp,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 8.sp,
                         fontWeight = FontWeight.SemiBold,

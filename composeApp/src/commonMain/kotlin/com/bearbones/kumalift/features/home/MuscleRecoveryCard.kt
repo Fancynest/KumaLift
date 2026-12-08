@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
@@ -125,22 +126,23 @@ fun MuscleRecoveryCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (KumaTheme.metrics.isUltraCompact) 8.dp else 12.dp)
                 ) {
-                    Text(
+                    KumaFitText(
                         text = state.muscleGroup.label(s),
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 10.sp,
+                        preventMidWordBreak = true,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.Medium
                         ),
-                        modifier = Modifier.width(92.dp)
+                        modifier = Modifier.weight(0.34f)
                     )
 
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.46f)
                             .height(8.dp)
                             .clip(PillShape)
                             .background(colors.border)
@@ -156,17 +158,17 @@ fun MuscleRecoveryCard(
                         }
                     }
 
-                    Text(
+                    KumaFitText(
                         text = "${state.readinessPercentage}%",
                         maxLines = 1,
-                        softWrap = false,
+                        minFontSize = 9.5.sp,
                         textAlign = TextAlign.End,
                         style = KumaTheme.typography.statUnit.copy(
                             color = pctColor,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         ),
-                        modifier = Modifier.width(44.dp)
+                        modifier = Modifier.weight(0.20f)
                     )
                 }
             }
@@ -260,11 +262,11 @@ fun MuscleRecoveryDetailDialog(
                                             color = colors.textPrimary
                                         )
                                     )
-                                    Text(
+                                    KumaFitText(
                                         text = s.recoveryStatusFormat(statusText, state.readinessPercentage),
                                         maxLines = 2,
+                                        minFontSize = 9.sp,
                                         textAlign = TextAlign.End,
-                                        overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = if (state.readinessPercentage < 45) colors.accentText else colors.textSecondary
                                         )

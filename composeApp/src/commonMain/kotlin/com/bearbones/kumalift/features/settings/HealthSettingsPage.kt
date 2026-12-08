@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -46,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
@@ -146,7 +149,7 @@ fun HealthSettingsPage(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Platform Status Card
@@ -241,10 +244,11 @@ fun HealthSettingsPage(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(colors.accentFill)
                                     .clickable { requestAllHealthPermissions() }
-                                    .padding(vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
@@ -257,8 +261,10 @@ fun HealthSettingsPage(
                                         tint = colors.onAccentFill,
                                         modifier = Modifier.size(16.dp)
                                     )
-                                    Text(
+                                    KumaFitText(
                                         text = s.requestHealthPermissionButton,
+                                        maxLines = 1,
+                                        minFontSize = 9.5.sp,
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = colors.onAccentFill

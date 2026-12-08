@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -117,6 +119,7 @@ fun GlassNavBar(
     onDragSlotChanged: ((Float?) -> Unit)? = null
 ) {
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val glass = remember(colors) { colors.toGlassPalette() }
     val haptic = LocalHapticFeedback.current
     val lightDir by rememberLiquidGlassLightDirection()
@@ -126,7 +129,11 @@ fun GlassNavBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            .padding(
+                start = metrics.navBarOuterHorizontalPadding,
+                end = metrics.navBarOuterHorizontalPadding,
+                bottom = if (metrics.isUltraCompact) 12.dp else 16.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -144,7 +151,7 @@ fun GlassNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .kumaScale(activeScale)
                     .clip(PillShape)
                     .background(colors.accentFill)
@@ -155,7 +162,7 @@ fun GlassNavBar(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onActiveLoggerClick()
                     }
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = if (metrics.isUltraCompact) 14.dp else 18.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -173,14 +180,14 @@ fun GlassNavBar(
                             .clip(CircleShape)
                             .background(colors.onAccentFill)
                     )
-                    Text(
+                    KumaFitText(
                         text = activeWorkoutText,
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 9.sp,
                         style = KumaTheme.typography.sectionLabel.copy(
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.08.em,
+                            letterSpacing = 0.06.em,
                             color = colors.onAccentFill
                         )
                     )
@@ -189,13 +196,13 @@ fun GlassNavBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
+                    KumaFitText(
                         text = resumeText,
                         maxLines = 1,
-                        softWrap = false,
+                        minFontSize = 9.sp,
                         style = KumaTheme.typography.sectionLabel.copy(
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.08.em,
+                            letterSpacing = 0.06.em,
                             color = colors.onAccentFill
                         )
                     )
@@ -597,7 +604,7 @@ private fun GlassNavTabRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 56.dp)
-                    .clip(GlassActivePillShape)
+                    .clip(RoundedCornerShape(16.dp))
                     .then(
                         if (interactive) {
                             Modifier.clickable(
@@ -611,7 +618,7 @@ private fun GlassNavTabRow(
                             Modifier
                         }
                     )
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .padding(horizontal = 1.5.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
             ) {
@@ -621,14 +628,14 @@ private fun GlassNavTabRow(
                     tint = iconColor,
                     modifier = Modifier
                         .size(22.dp)
-                        .then(if (dest.isSelected) Modifier else Modifier)
                         .kumaScale(iconScale)
                 )
-                Text(
+                KumaFitText(
                     text = dest.label,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 6.5.sp,
                     style = KumaTheme.typography.navLabel.copy(
                         fontWeight = labelFontWeight,
                         color = labelColor

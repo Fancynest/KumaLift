@@ -79,6 +79,7 @@ fun KumaSessionBarChart(
     val gridColor = colors.border
     val avgLineColor = colors.accentText.copy(alpha = 0.72f)
     val zeroLabel = NumberFormatUtils.formatIntegerWithSeparators(0L, language)
+    val yAxisWidth = if (KumaTheme.metrics.isUltraCompact) 38.dp else 44.dp
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -89,7 +90,7 @@ fun KumaSessionBarChart(
         ) {
             Column(
                 modifier = Modifier
-                    .width(42.dp)
+                    .width(yAxisWidth)
                     .fillMaxHeight()
                     .padding(top = topLabelArea - 8.dp, bottom = bottomBaselinePad - 2.dp, end = 6.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -173,11 +174,12 @@ fun KumaSessionBarChart(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Bottom
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = item.compactValueLabel,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
+                                minFontSize = 7.5.sp,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     fontFeatureSettings = "tnum",
@@ -204,7 +206,7 @@ fun KumaSessionBarChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 42.dp + horizontalSlotPadding, end = horizontalSlotPadding)
+                .padding(start = yAxisWidth + horizontalSlotPadding, end = horizontalSlotPadding)
         ) {
             bars.forEachIndexed { idx, item ->
                 val active = idx == selectedIndex
@@ -215,11 +217,13 @@ fun KumaSessionBarChart(
                         .clickable { onSelectBar(idx) },
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Text(
+                    KumaFitText(
                         text = item.xLabel,
+                        modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
+                        preventMidWordBreak = true,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
@@ -236,10 +240,12 @@ fun KumaSessionBarChart(
 
 @Composable
 fun ChartAxisTickText(label: String) {
-    Text(
+    KumaFitText(
         text = label,
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = TextAlign.End,
         maxLines = 1,
-        softWrap = false,
+        minFontSize = 7.5.sp,
         style = MaterialTheme.typography.labelSmall.copy(
             fontSize = 10.sp,
             fontFeatureSettings = "tnum",

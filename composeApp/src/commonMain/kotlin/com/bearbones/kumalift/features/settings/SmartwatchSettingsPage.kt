@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,7 +58,9 @@ import com.bearbones.kumalift.core.bluetooth.BleHeartRateManager
 import com.bearbones.kumalift.core.bluetooth.rememberBluetoothPermissionLauncher
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
@@ -127,7 +130,7 @@ fun SmartwatchSettingsPage(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // 1. Smartband & Watch Sync Preferences + Notification Bridge Card (Works with Huawei Band 6, Mi Band, Amazfit & Wear OS)
@@ -323,6 +326,7 @@ fun SmartwatchSettingsPage(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (isCompanionOn) colors.accentFill else colors.surfaceVariant)
                                 .clickable(enabled = isCompanionOn) {
@@ -332,11 +336,13 @@ fun SmartwatchSettingsPage(
                                     )
                                     testAlertFeedback = if (sent) s.smartwatchTestAlertSent else s.notificationPermissionRequiredTitle
                                 }
-                                .padding(vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.smartwatchTestAlertAction,
+                                maxLines = 1,
+                                minFontSize = 9.5.sp,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (isCompanionOn) colors.onAccentFill else colors.textSecondary
@@ -801,13 +807,13 @@ fun SmartwatchSettingsPage(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(colors.accentFill)
-                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Text(
+                                                KumaFitText(
                                                     text = s.smartwatchConnectAction,
                                                     maxLines = 1,
-                                                    softWrap = false,
+                                                    minFontSize = 9.5.sp,
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontWeight = FontWeight.Bold,
                                                         color = colors.onAccentFill

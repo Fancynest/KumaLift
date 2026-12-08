@@ -1,12 +1,15 @@
 package com.bearbones.kumalift.core.designsystem
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.bearbones.kumalift.domain.model.AppTheme
 
@@ -18,6 +21,10 @@ object KumaTheme {
     val typography: KumaCustomTypography
         @Composable
         get() = LocalKumaCustomTypography.current
+
+    val metrics: KumaLayoutMetrics
+        @Composable
+        get() = LocalKumaLayoutMetrics.current
 }
 
 private fun KumaColors.toMaterialColorScheme() = if (isDark) {
@@ -105,24 +112,35 @@ fun KumaLiftTheme(
 
     val spaceGrotesk = rememberSpaceGroteskFontFamily()
     val inter = rememberInterFontFamily()
-    val typography = remember(spaceGrotesk, inter) {
+    val baseTypography = remember(spaceGrotesk, inter) {
         createKumaTypography(spaceGrotesk, inter)
     }
-    val customTypography = remember(spaceGrotesk, inter) {
+    val baseCustomTypography = remember(spaceGrotesk, inter) {
         createKumaCustomTypography(spaceGrotesk, inter)
     }
 
-    CompositionLocalProvider(
-        LocalKumaColors provides resolvedColors,
-        LocalKumaCustomTypography provides customTypography
-    ) {
-        MaterialTheme(
-            colorScheme = materialScheme,
-            typography = typography,
-            shapes = KumaShapes
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val layoutMetrics = remember(maxWidth) { KumaLayoutMetrics.forWidth(maxWidth) }
+        val typography = remember(baseTypography, layoutMetrics) {
+            baseTypography.scaleForMetrics(layoutMetrics)
+        }
+        val customTypography = remember(baseCustomTypography, layoutMetrics) {
+            baseCustomTypography.scaleForMetrics(layoutMetrics)
+        }
+
+        CompositionLocalProvider(
+            LocalKumaColors provides resolvedColors,
+            LocalKumaCustomTypography provides customTypography,
+            LocalKumaLayoutMetrics provides layoutMetrics
         ) {
-            androidx.compose.material3.ProvideTextStyle(value = typography.bodyMedium) {
-                content()
+            MaterialTheme(
+                colorScheme = materialScheme,
+                typography = typography,
+                shapes = KumaShapes
+            ) {
+                androidx.compose.material3.ProvideTextStyle(value = typography.bodyMedium) {
+                    content()
+                }
             }
         }
     }

@@ -59,6 +59,7 @@ import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
@@ -285,26 +286,30 @@ fun RoutinesScreen(
         }
     }
 
+    val metrics = KumaTheme.metrics
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Editorial Top Header: 34sp title + two 48dp circular icon buttons
+            // Editorial Top Header: headline title + two 48dp circular icon buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(
+                        horizontal = metrics.screenHorizontalPadding,
+                        vertical = if (metrics.isUltraCompact) 10.dp else 14.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(metrics.smallGap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                KumaFitText(
                     text = s.workoutRoutinesTitle,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 18.sp,
                     style = MaterialTheme.typography.headlineLarge.copy(
                         color = colors.textPrimary
                     )
@@ -347,7 +352,7 @@ fun RoutinesScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = metrics.screenHorizontalPadding),
                 contentPadding = PaddingValues(top = 6.dp, bottom = rememberKumaBottomScrollClearance(20.dp)),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
@@ -502,7 +507,7 @@ fun RoutinesScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 36.dp, horizontal = 20.dp),
+                                .padding(vertical = 36.dp, horizontal = metrics.cardPadding),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
@@ -530,7 +535,7 @@ fun RoutinesScreen(
                             KumaPrimaryButton(
                                 text = s.createRoutineButton,
                                 onClick = { showCreateRoutineScreen = true },
-                                modifier = Modifier.fillMaxWidth(0.7f)
+                                modifier = Modifier.fillMaxWidth(if (metrics.isCompactOrNarrower) 0.9f else 0.72f)
                             )
                         }
                     }
@@ -892,6 +897,7 @@ fun RoutineCardItem(
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     var showOverflowMenu by remember { mutableStateOf(false) }
 
     val dayText = when {
@@ -918,8 +924,11 @@ fun RoutineCardItem(
         // Left day column
         Column(
             modifier = Modifier
-                .widthIn(min = 84.dp, max = 112.dp)
-                .padding(end = 10.dp),
+                .widthIn(
+                    min = if (metrics.isUltraCompact) 62.dp else 74.dp,
+                    max = if (metrics.isUltraCompact) 82.dp else 104.dp
+                )
+                .padding(end = metrics.smallGap),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             SectionLabel(
@@ -929,11 +938,11 @@ fun RoutineCardItem(
             )
         }
 
-        // Center: 24sp bold routine name + meta + 2-exercise preview
+        // Center: bold routine name + meta + 2-exercise preview
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 10.dp),
+                .padding(end = metrics.smallGap),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(

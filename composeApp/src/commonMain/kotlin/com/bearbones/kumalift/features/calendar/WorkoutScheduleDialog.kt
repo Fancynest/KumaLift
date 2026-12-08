@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
@@ -387,12 +388,11 @@ fun WorkoutScheduleDialog(
                             ),
                             shape = PillShape
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.restoreSchedule,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSize = 10.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     } else if (existingEvent.isPlanned) {
@@ -411,12 +411,11 @@ fun WorkoutScheduleDialog(
                             ),
                             shape = PillShape
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.cancelSchedule,
-                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSize = 10.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                             )
                         }
                     }
@@ -455,12 +454,11 @@ fun WorkoutScheduleDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.size(4.dp))
-                            Text(
+                            KumaFitText(
                                 text = s.deleteSchedule,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSize = 10.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }

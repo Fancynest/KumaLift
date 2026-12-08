@@ -2,10 +2,12 @@ package com.bearbones.kumalift.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -24,10 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.health.HealthSyncManager
 import com.bearbones.kumalift.core.health.rememberHealthPermissionLauncher
@@ -405,31 +409,35 @@ private fun ConflictChoiceCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
-                onClick = { onSelect(HealthBodyMetricResolutionChoice.KEEP_KUMALIFT) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (selectedChoice == HealthBodyMetricResolutionChoice.KEEP_KUMALIFT) {
-                        colors.accentFill.copy(alpha = 0.16f)
-                    } else {
-                        KumaColors.SurfaceDim
-                    }
-                )
-            ) {
-                Text(keepKumaLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = { onSelect(HealthBodyMetricResolutionChoice.USE_HEALTH_CONNECT) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (selectedChoice == HealthBodyMetricResolutionChoice.USE_HEALTH_CONNECT) {
-                        colors.accentFill.copy(alpha = 0.16f)
-                    } else {
-                        KumaColors.SurfaceDim
-                    }
-                )
-            ) {
-                Text(useHealthLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            listOf(
+                HealthBodyMetricResolutionChoice.KEEP_KUMALIFT to keepKumaLabel,
+                HealthBodyMetricResolutionChoice.USE_HEALTH_CONNECT to useHealthLabel
+            ).forEach { (choice, choiceLabel) ->
+                OutlinedButton(
+                    onClick = { onSelect(choice) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (selectedChoice == choice) {
+                            colors.accentFill.copy(alpha = 0.16f)
+                        } else {
+                            KumaColors.SurfaceDim
+                        }
+                    )
+                ) {
+                    KumaFitText(
+                        text = choiceLabel,
+                        maxLines = 1,
+                        minFontSize = 9.sp,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
             }
         }
     }

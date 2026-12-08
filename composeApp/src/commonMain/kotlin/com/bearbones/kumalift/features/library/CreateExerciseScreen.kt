@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
@@ -136,10 +138,10 @@ fun CreateExerciseScreen(
                     )
                 }
 
-                Text(
+                KumaFitText(
                     text = s.createExerciseTitle,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    maxLines = 2,
+                    minFontSize = 13.sp,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
@@ -203,7 +205,7 @@ fun CreateExerciseScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .border(
@@ -211,7 +213,7 @@ fun CreateExerciseScreen(
                                     color = if (hasAttemptedSubmit && !isNameValid) colors.error else colors.border,
                                     shape = RoundedCornerShape(12.dp)
                                 )
-                                .padding(horizontal = 14.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (nameInput.isEmpty()) {
@@ -501,10 +503,12 @@ fun CreateExerciseScreen(
                                         .padding(12.dp)
                                 ) {
                                     Column {
-                                        Text(
+                                        KumaFitText(
                                             text = type.label,
+                                            modifier = Modifier.fillMaxWidth(),
                                             maxLines = 2,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            minFontSize = 11.sp,
+                                            preventMidWordBreak = true,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (isSelected) colors.onAccentFill else colors.textPrimary

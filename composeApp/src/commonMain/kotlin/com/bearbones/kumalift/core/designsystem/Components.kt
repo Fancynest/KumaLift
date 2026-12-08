@@ -196,6 +196,7 @@ fun KumaPrimaryButton(
     enabled: Boolean = true
 ) {
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val haptic = LocalHapticFeedback.current
     val (interactionSource, pressScale) = rememberKumaPressScale(
         enabled = enabled,
@@ -205,7 +206,7 @@ fun KumaPrimaryButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .kumaScale(pressScale)
             .clip(PillShape)
             .background(if (enabled) colors.accentFill else colors.surfaceBright)
@@ -222,17 +223,19 @@ fun KumaPrimaryButton(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = metrics.cardPadding, vertical = 10.dp)
         ) {
             Text(
                 text = text,
-                maxLines = 1,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.ExtraBold,
                     color = if (enabled) colors.onAccentFill else colors.textSubtle,
-                    letterSpacing = 0.5.sp
+                    letterSpacing = if (metrics.isUltraCompact) 0.2.sp else 0.5.sp
                 )
             )
             if (icon != null) {
@@ -354,12 +357,13 @@ fun KumaBadge(
         if (colors.isDark) colors.accentText else colors.accentTextOnTint
     } else colors.textPrimary
 
+    val metrics = KumaTheme.metrics
     Row(
         modifier = modifier
             .clip(PillShape)
             .background(bg)
             .border(1.dp, border, PillShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = if (metrics.isUltraCompact) 8.dp else 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
@@ -367,16 +371,14 @@ fun KumaBadge(
                 imageVector = icon,
                 contentDescription = null,
                 tint = textColor,
-                modifier = Modifier
-                    .size(14.dp)
-                    .padding(end = 4.dp)
+                modifier = Modifier.size(14.dp)
             )
+            Spacer(modifier = Modifier.width(4.dp))
         }
-        Text(
+        KumaFitText(
             text = text,
             maxLines = 1,
-            softWrap = false,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            minFontSize = 9.sp,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 color = textColor
@@ -536,16 +538,17 @@ fun KumaPageTopBar(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
-    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+    horizontalPadding: androidx.compose.ui.unit.Dp = KumaTheme.metrics.screenHorizontalPadding,
     trailingContent: @Composable RowScope.() -> Unit = {}
 ) {
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(KumaColors.SurfaceDim)
             .statusBarsPadding()
-            .padding(horizontal = horizontalPadding, vertical = 14.dp),
+            .padding(horizontal = horizontalPadding, vertical = if (metrics.isUltraCompact) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -570,12 +573,12 @@ fun KumaPageTopBar(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(
+        Spacer(modifier = Modifier.width(if (metrics.isUltraCompact) 8.dp else 12.dp))
+        KumaFitText(
             text = title,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
+            minFontSize = 13.sp,
             style = titleStyle.copy(
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
@@ -713,39 +716,35 @@ fun BigStat(
     labelColor: Color = LocalKumaColors.current.textSecondary,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start
 ) {
+    val labelAlign = when (horizontalAlignment) {
+        Alignment.CenterHorizontally -> TextAlign.Center
+        Alignment.End -> TextAlign.End
+        else -> TextAlign.Start
+    }
     Column(
         modifier = modifier,
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = value,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                style = valueStyle.copy(color = valueColor)
-            )
-            if (!unit.isNullOrBlank()) {
-                Text(
-                    text = unit,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(bottom = 3.dp),
-                    style = KumaTheme.typography.statUnit.copy(color = labelColor)
-                )
-            }
-        }
-        Text(
+        KumaFitText(
+            text = value,
+            trailingText = unit?.takeIf { it.isNotBlank() },
+            trailingStyle = KumaTheme.typography.statUnit.copy(color = labelColor),
+            textAlign = labelAlign,
+            maxLines = 1,
+            minFontSize = 11.sp,
+            style = valueStyle.copy(color = valueColor)
+        )
+        KumaFitText(
             text = label.uppercase(),
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = labelAlign,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            minFontSize = 8.sp,
+            preventMidWordBreak = true,
             style = KumaTheme.typography.sectionLabel.copy(
                 color = labelColor,
-                letterSpacing = 0.08.em
+                letterSpacing = minOf(KumaTheme.metrics.sectionLetterSpacingEm, 0.08f).em
             )
         )
     }
@@ -841,14 +840,16 @@ fun KumaUnderlineTabRow(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = LocalIndication.current
                                     ) { onSelect(idx) }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    .padding(horizontal = 3.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                KumaFitText(
                                     text = label,
+                                    modifier = Modifier.fillMaxWidth(),
                                     maxLines = 2,
+                                    minFontSize = 9.5.sp,
+                                    preventMidWordBreak = true,
                                     textAlign = TextAlign.Center,
-                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = textColor

@@ -62,6 +62,7 @@ import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.HeroButtonShape
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -310,6 +311,7 @@ fun HomeScreen(
         }
     }
 
+    val metrics = KumaTheme.metrics
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -319,9 +321,9 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = metrics.screenHorizontalPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = rememberKumaBottomScrollClearance(20.dp)),
-            verticalArrangement = Arrangement.spacedBy(26.dp)
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing)
         ) {
             // 1. Editorial Header: Date left, Phase right (accent), greeting 20sp secondary below
             item {
@@ -371,7 +373,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                SectionLabel(text = s.backupReminderTitle, color = colors.accentText)
+                                SectionLabel(text = s.backupReminderTitle, color = colors.accentText, maxLines = 2)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = s.backupReminderBody,
@@ -388,11 +390,13 @@ fun HomeScreen(
                                         }
                                         onOpenSettings()
                                     }
-                                    .padding(horizontal = 10.dp),
+                                    .padding(horizontal = metrics.smallGap),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                KumaFitText(
                                     text = s.backupButton,
+                                    maxLines = 1,
+                                    minFontSize = 11.sp,
                                     style = MaterialTheme.typography.labelLarge.copy(color = colors.accentText)
                                 )
                             }
@@ -446,7 +450,8 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     style = adaptiveHeroTitleStyle(
                                         baseStyle = KumaTheme.typography.displayHero,
-                                        title = heroTitle
+                                        title = heroTitle,
+                                        largeTypeScale = metrics.largeTypeScale
                                     ).copy(color = colors.textPrimary)
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -506,7 +511,8 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis,
                             style = adaptiveHeroTitleStyle(
                                 baseStyle = KumaTheme.typography.displayHero,
-                                title = s.restDayTitle
+                                title = s.restDayTitle,
+                                largeTypeScale = metrics.largeTypeScale
                             ).copy(color = colors.textPrimary)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -605,10 +611,12 @@ fun HomeScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
+                                    KumaFitText(
                                         text = dayLabels[idx],
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1,
-                                        softWrap = false,
+                                        minFontSize = 9.sp,
                                         style = KumaTheme.typography.sectionLabel.copy(
                                             color = if (dayNum == todayDayOfWeek) colors.accentText else colors.textSecondary
                                         )
@@ -676,12 +684,13 @@ fun HomeScreen(
                 item {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HairlineDivider()
+                        val statGap = if (metrics.isCompactOrNarrower) 8.dp else 12.dp
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Max)
                                 .padding(vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
                             BigStat(
                                 value = weekVolStatValue,
@@ -690,7 +699,7 @@ fun HomeScreen(
                                 valueStyle = KumaTheme.typography.statNumber30,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 10.dp)
+                                    .padding(end = statGap)
                             )
                             Box(
                                 modifier = Modifier
@@ -704,7 +713,7 @@ fun HomeScreen(
                                 valueStyle = KumaTheme.typography.statNumber30,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = statGap)
                             )
                             Box(
                                 modifier = Modifier
@@ -719,7 +728,7 @@ fun HomeScreen(
                                 valueColor = colors.accentText,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(start = 12.dp)
+                                    .padding(start = statGap)
                             )
                         }
                         HairlineDivider()
@@ -979,7 +988,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                             .clip(HeroButtonShape)
                             .background(colors.surface)
                             .clickable(
@@ -997,7 +1006,7 @@ fun HomeScreen(
                                     launchAction()
                                 }
                             }
-                            .padding(horizontal = 20.dp),
+                            .padding(horizontal = metrics.cardPadding, vertical = 12.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Row(
@@ -1094,12 +1103,20 @@ fun HomeScreen(
 
 private fun adaptiveHeroTitleStyle(
     baseStyle: TextStyle,
-    title: String
-): TextStyle = when {
-    title.length > 26 -> baseStyle.copy(fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.03).em)
-    title.length > 16 -> baseStyle.copy(fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-0.03).em)
-    title.length > 11 -> baseStyle.copy(fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = (-0.035).em)
-    else -> baseStyle.copy(fontSize = 62.sp, lineHeight = 64.sp)
+    title: String,
+    largeTypeScale: Float = 1.0f
+): TextStyle {
+    val (sizeSp, lineSp, track) = when {
+        title.length > 26 -> Triple(36f, 40f, (-0.03).em)
+        title.length > 16 -> Triple(44f, 48f, (-0.03).em)
+        title.length > 11 -> Triple(52f, 56f, (-0.035).em)
+        else -> Triple(62f, 64f, baseStyle.letterSpacing)
+    }
+    return baseStyle.copy(
+        fontSize = (sizeSp * largeTypeScale).sp,
+        lineHeight = (lineSp * largeTypeScale).sp,
+        letterSpacing = track
+    )
 }
 
 @Composable
@@ -1108,12 +1125,13 @@ private fun HeroStartButton(
     onClick: () -> Unit
 ) {
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val haptic = LocalHapticFeedback.current
     val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.98f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .heightIn(min = 58.dp)
             .kumaScale(pressScale)
             .clip(HeroButtonShape)
             .background(colors.accentFill)
@@ -1124,13 +1142,13 @@ private fun HeroStartButton(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = if (metrics.isUltraCompact) 16.dp else 22.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = text,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(end = 12.dp),
             style = KumaTheme.typography.ctaButton.copy(color = colors.onAccentFill)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -29,6 +30,13 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.bearbones.kumalift.core.designsystem.KumaLayoutMetrics
+import com.bearbones.kumalift.core.designsystem.LocalKumaCustomTypography
+import com.bearbones.kumalift.core.designsystem.LocalKumaLayoutMetrics
+import com.bearbones.kumalift.core.designsystem.createKumaCustomTypography
+import com.bearbones.kumalift.core.designsystem.createKumaTypography
+import com.bearbones.kumalift.core.designsystem.rememberInterFontFamily
+import com.bearbones.kumalift.core.designsystem.rememberSpaceGroteskFontFamily
 import com.bearbones.kumalift.domain.share.SHARE_CANONICAL_DENSITY
 import com.bearbones.kumalift.domain.share.SHARE_EXPORT_WIDTH_PX
 import com.bearbones.kumalift.domain.share.SHARE_MAX_HEIGHT_PX
@@ -96,6 +104,15 @@ fun SharePreviewStage(
 ) {
     val hostDensity = LocalDensity.current
     val canonicalDensity = remember { Density(density = SHARE_CANONICAL_DENSITY, fontScale = 1f) }
+    val canonicalMetrics = remember { KumaLayoutMetrics.forWidth(400.dp) }
+    val shareSpaceGrotesk = rememberSpaceGroteskFontFamily()
+    val shareInter = rememberInterFontFamily()
+    val canonicalTypography = remember(shareSpaceGrotesk, shareInter) {
+        createKumaTypography(shareSpaceGrotesk, shareInter)
+    }
+    val canonicalCustomTypography = remember(shareSpaceGrotesk, shareInter) {
+        createKumaCustomTypography(shareSpaceGrotesk, shareInter)
+    }
     val transparentOverlay = controller.forceTransparentOverlay
 
     BoxWithConstraints(
@@ -126,44 +143,54 @@ fun SharePreviewStage(
 
         Layout(
             content = {
-                CompositionLocalProvider(LocalDensity provides canonicalDensity) {
-                    val cardSizeModifier = if (fixedHeightPx != null) {
-                        Modifier
-                            .width((SHARE_EXPORT_WIDTH_PX / SHARE_CANONICAL_DENSITY).dp)
-                            .height((fixedHeightPx / SHARE_CANONICAL_DENSITY).dp)
-                    } else {
-                        Modifier.width((SHARE_EXPORT_WIDTH_PX / SHARE_CANONICAL_DENSITY).dp)
-                    }
-                    Box(
-                        modifier = cardSizeModifier.drawWithContent {
-                            val naturalW = size.width.roundToInt().coerceAtLeast(1)
-                            val naturalH = size.height.roundToInt().coerceAtLeast(1)
-                            val capped = calculateCappedExportDimensions(
-                                naturalWidthPx = naturalW,
-                                naturalHeightPx = naturalH,
-                                maxWidthPx = SHARE_EXPORT_WIDTH_PX,
-                                maxHeightPx = SHARE_MAX_HEIGHT_PX
-                            )
-                            controller.lastCalculatedDimensions = capped
-                            controller.graphicsLayer.record(
-                                size = IntSize(capped.widthPx, capped.heightPx)
-                            ) {
-                                if (capped.isCapped && capped.scaleFactor < 1f) {
-                                    scale(
-                                        scaleX = capped.scaleFactor,
-                                        scaleY = capped.scaleFactor,
-                                        pivot = Offset.Zero
-                                    ) {
+                CompositionLocalProvider(
+                    LocalDensity provides canonicalDensity,
+                    LocalKumaLayoutMetrics provides canonicalMetrics,
+                    LocalKumaCustomTypography provides canonicalCustomTypography
+                ) {
+                    MaterialTheme(
+                        colorScheme = MaterialTheme.colorScheme,
+                        typography = canonicalTypography,
+                        shapes = MaterialTheme.shapes
+                    ) {
+                        val cardSizeModifier = if (fixedHeightPx != null) {
+                            Modifier
+                                .width((SHARE_EXPORT_WIDTH_PX / SHARE_CANONICAL_DENSITY).dp)
+                                .height((fixedHeightPx / SHARE_CANONICAL_DENSITY).dp)
+                        } else {
+                            Modifier.width((SHARE_EXPORT_WIDTH_PX / SHARE_CANONICAL_DENSITY).dp)
+                        }
+                        Box(
+                            modifier = cardSizeModifier.drawWithContent {
+                                val naturalW = size.width.roundToInt().coerceAtLeast(1)
+                                val naturalH = size.height.roundToInt().coerceAtLeast(1)
+                                val capped = calculateCappedExportDimensions(
+                                    naturalWidthPx = naturalW,
+                                    naturalHeightPx = naturalH,
+                                    maxWidthPx = SHARE_EXPORT_WIDTH_PX,
+                                    maxHeightPx = SHARE_MAX_HEIGHT_PX
+                                )
+                                controller.lastCalculatedDimensions = capped
+                                controller.graphicsLayer.record(
+                                    size = IntSize(capped.widthPx, capped.heightPx)
+                                ) {
+                                    if (capped.isCapped && capped.scaleFactor < 1f) {
+                                        scale(
+                                            scaleX = capped.scaleFactor,
+                                            scaleY = capped.scaleFactor,
+                                            pivot = Offset.Zero
+                                        ) {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                    } else {
                                         this@drawWithContent.drawContent()
                                     }
-                                } else {
-                                    this@drawWithContent.drawContent()
                                 }
+                                drawLayer(controller.graphicsLayer)
                             }
-                            drawLayer(controller.graphicsLayer)
+                        ) {
+                            content(transparentOverlay)
                         }
-                    ) {
-                        content(transparentOverlay)
                     }
                 }
             }

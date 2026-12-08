@@ -70,6 +70,7 @@ import com.bearbones.kumalift.core.designsystem.BigStat
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarChart
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarItem
 import com.bearbones.kumalift.core.designsystem.KumaTheme
@@ -135,6 +136,7 @@ fun MeScreen(
     val settings by settingsRepository.settings.collectAsState()
     val completedWorkouts by workoutRepository.completedWorkouts.collectAsState()
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     val language = settings.appearance.language
     val dateFormat = settings.units.dateFormat
@@ -182,9 +184,9 @@ fun MeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = metrics.screenHorizontalPadding),
             contentPadding = PaddingValues(bottom = rememberKumaBottomScrollClearance(20.dp)),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing)
         ) {
             // Top App Bar: Name/Username left, round 48dp Edit and Settings buttons right
             item {
@@ -210,7 +212,7 @@ fun MeScreen(
                     )
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(metrics.smallGap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -248,7 +250,7 @@ fun MeScreen(
                 }
             }
 
-            // Athlete Profile Header: 84dp round avatar (2dp accent outline) + 3 stats + 22sp bold full name + bio
+            // Athlete Profile Header: responsive round avatar (2dp accent outline) + 3 stats + full name + bio
             item {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -257,7 +259,7 @@ fun MeScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(84.dp)
+                                .size(metrics.avatarSizeLarge)
                                 .clip(CircleShape)
                                 .background(colors.surface)
                                 .border(2.dp, colors.accentFill, CircleShape)
@@ -271,39 +273,34 @@ fun MeScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(18.dp))
+                        Spacer(modifier = Modifier.width(metrics.mediumGap))
 
+                        val statNumStyle = KumaTheme.typography.statNumberMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (24f * metrics.largeTypeScale).sp
+                        )
                         Row(
                             modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(metrics.smallGap),
+                            verticalAlignment = Alignment.Top
                         ) {
                             BigStat(
                                 value = "$workoutCount",
                                 label = s.tabWorkouts,
-                                valueStyle = KumaTheme.typography.statNumberMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 24.sp
-                                ),
+                                valueStyle = statNumStyle,
                                 modifier = Modifier.weight(1f)
                             )
                             BigStat(
                                 value = "$prCount",
                                 label = s.prRecordsStatLabel,
-                                valueStyle = KumaTheme.typography.statNumberMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 24.sp
-                                ),
+                                valueStyle = statNumStyle,
                                 valueColor = colors.accentText,
                                 modifier = Modifier.weight(1f)
                             )
                             BigStat(
                                 value = totalVolumeFormatted,
                                 label = s.volumeStatLabel(unitSuffix),
-                                valueStyle = KumaTheme.typography.statNumberMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 24.sp
-                                ),
+                                valueStyle = statNumStyle,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -567,7 +564,10 @@ fun MeScreen(
                     ) {
                         SectionLabel(
                             text = s.allWorkoutsHeader,
-                            modifier = Modifier.weight(1f)
+                            maxLines = 2,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         )
                         Box(
                             modifier = Modifier
@@ -576,10 +576,10 @@ fun MeScreen(
                                 .padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.viewAllButton,
                                 maxLines = 1,
-                                softWrap = false,
+                                minFontSize = 11.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     color = colors.accentText
                                 )
@@ -1054,6 +1054,7 @@ private fun EditProfileModal(
 ) {
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -1368,6 +1369,7 @@ private fun MeasuresModal(
 ) {
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val healthSyncController = com.bearbones.kumalift.features.settings.rememberHealthBodyMetricsSyncController(

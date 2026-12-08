@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
@@ -81,6 +84,7 @@ fun RoutineDetailScreen(
     onShareRoutine: ((RoutineBlueprint) -> Unit)? = null
 ) {
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -98,8 +102,11 @@ fun RoutineDetailScreen(
                     .fillMaxWidth()
                     .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(
+                        horizontal = metrics.screenHorizontalPadding,
+                        vertical = if (metrics.isUltraCompact) 10.dp else 14.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(metrics.smallGap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
@@ -122,13 +129,13 @@ fun RoutineDetailScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(if (metrics.isUltraCompact) 8.dp else 12.dp))
 
-                    Text(
+                    KumaFitText(
                         text = s.routineDetailTitle,
                         modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        minFontSize = 12.sp,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -136,7 +143,10 @@ fun RoutineDetailScreen(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(if (metrics.isUltraCompact) 6.dp else 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (onShareRoutine != null) {
                         Box(
                             modifier = Modifier
@@ -161,7 +171,10 @@ fun RoutineDetailScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.accentFill)
                             .clickable { onEditRoutine(routine) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(
+                                horizontal = if (metrics.isUltraCompact) 8.dp else 12.dp,
+                                vertical = 8.dp
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,16 +184,18 @@ fun RoutineDetailScreen(
                                 tint = colors.onAccentFill,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = s.editRoutineButton,
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onAccentFill
+                            if (!metrics.isUltraCompact) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = s.editRoutineButton,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.onAccentFill
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
 
@@ -207,7 +222,7 @@ fun RoutineDetailScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = metrics.screenHorizontalPadding),
                 contentPadding = PaddingValues(bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -220,40 +235,33 @@ fun RoutineDetailScreen(
                         backgroundColor = KumaColors.SurfaceContainerLow,
                         cornerRadius = 18.dp
                     ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Row(
+                        Column(modifier = Modifier.padding(metrics.cardPadding)) {
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    KumaBadge(text = routine.localizedSplitCategory(s))
-                                    routine.sharedByCreator?.takeIf { it.isNotBlank() }?.let { creator ->
-                                        KumaBadge(text = s.sharedByCreatorBadge(creator), isPr = false)
-                                    }
-                                    if (routine.scheduledDays.isNotEmpty()) {
-                                        val dayLabels = routine.scheduledDays.mapNotNull { s.dayNamesShort.getOrNull(it - 1) }.joinToString(", ")
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f, fill = false)
-                                                .clip(PillShape)
-                                                .background(LocalKumaColors.current.accentTint)
-                                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                text = dayLabels,
-                                                maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = LocalKumaColors.current.accentTextOnTint
-                                                )
+                                KumaBadge(text = routine.localizedSplitCategory(s))
+                                routine.sharedByCreator?.takeIf { it.isNotBlank() }?.let { creator ->
+                                    KumaBadge(text = s.sharedByCreatorBadge(creator), isPr = false)
+                                }
+                                if (routine.scheduledDays.isNotEmpty()) {
+                                    val dayLabels = routine.scheduledDays.mapNotNull { s.dayNamesShort.getOrNull(it - 1) }.joinToString(", ")
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(PillShape)
+                                            .background(LocalKumaColors.current.accentTint)
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = dayLabels,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = LocalKumaColors.current.accentTextOnTint
                                             )
-                                        }
+                                        )
                                     }
                                 }
                                 routine.lastPerformedDaysAgo?.let { days ->
@@ -261,6 +269,7 @@ fun RoutineDetailScreen(
                                         text = s.lastPerformedDaysAgo(days),
                                         maxLines = 1,
                                         softWrap = false,
+                                        modifier = Modifier.align(Alignment.CenterVertically),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = KumaColors.TextMuted
                                     )
@@ -295,7 +304,8 @@ fun RoutineDetailScreen(
                                 onClick = { onStartWorkout(routine) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp),
+                                    .heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = KumaColors.ElectricLime,
                                     contentColor = KumaColors.OnElectricLime
@@ -309,8 +319,10 @@ fun RoutineDetailScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
+                                    KumaFitText(
                                         text = s.startRoutineButton,
+                                        maxLines = 1,
+                                        minFontSize = 12.sp,
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.ExtraBold
                                         )
@@ -523,10 +535,10 @@ private fun ConfigBadge(
             .background(containerColor)
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
-        Text(
+        KumaFitText(
             text = label,
             maxLines = 1,
-            softWrap = false,
+            minFontSize = 9.sp,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary,

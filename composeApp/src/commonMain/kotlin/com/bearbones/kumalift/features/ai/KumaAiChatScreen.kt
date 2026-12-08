@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -147,6 +148,7 @@ import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.toGlassPalette
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedIcon
@@ -326,7 +328,9 @@ fun KumaAiChatScreen(
                 drawerContainerColor = colors.surface,
                 drawerContentColor = colors.textPrimary,
                 drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                modifier = Modifier.width(320.dp)
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .widthIn(max = 320.dp)
             ) {
                 AiHistorySidebarContent(
                     threads = threads,
@@ -861,14 +865,14 @@ fun KumaAiChatScreen(
                 ).forEach { chip ->
                     Box(
                         modifier = Modifier
-                            .height(40.dp)
+                            .heightIn(min = 40.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.surface)
                             .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                             .clickable(enabled = !isWorking) {
                                 composerText = chip
                             }
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1606,18 +1610,28 @@ private fun ChatMessageMediaGallery(
                 .clickable { onImageClick(images, 0) }
         )
     } else if (images.size > 1) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             images.chunked(3).forEachIndexed { rowIdx, rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     rowItems.forEachIndexed { colIdx, path ->
                         val globalIdx = rowIdx * 3 + colIdx
                         AiChatImageThumbnail(
                             imagePath = path,
                             contentDescription = null,
                             modifier = Modifier
-                                .size(92.dp)
+                                .weight(1f)
+                                .aspectRatio(1f)
                                 .clickable { onImageClick(images, globalIdx) }
                         )
+                    }
+                    repeat(3 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -2031,25 +2045,27 @@ private fun MacroTile(
             .clip(RoundedCornerShape(12.dp))
             .background(KumaColors.SurfaceContainerHigh)
             .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
+        KumaFitText(
             text = value,
             maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            minFontSize = 9.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.ExtraBold,
                 color = colors.textPrimary
             )
         )
-        Text(
+        KumaFitText(
             text = label,
             maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            minFontSize = 8.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.labelSmall.copy(
                 color = colors.textSecondary
             )
@@ -2085,21 +2101,25 @@ private fun ProposalReviewCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            KumaBadge(
-                text = badgeText,
-                backgroundColor = badgeBg,
-                contentColor = badgeFg
-            )
+            Box(modifier = Modifier.weight(1f, fill = false)) {
+                KumaBadge(
+                    text = badgeText,
+                    backgroundColor = badgeBg,
+                    contentColor = badgeFg
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
+                KumaFitText(
                     text = s.aiPreviewInspectHint,
                     maxLines = 1,
+                    minFontSize = 8.5.sp,
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = colors.textSubtle,
                         fontSize = 11.sp
@@ -2214,15 +2234,16 @@ private fun ProposalReviewCard(
                         .weight(0.85f)
                         .heightIn(min = 44.dp),
                     shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    Text(
+                    KumaFitText(
                         text = s.aiProposalCancelAction,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        color = colors.textPrimary,
-                        fontWeight = FontWeight.SemiBold
+                        minFontSize = 10.sp,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     )
                 }
 
@@ -2232,7 +2253,7 @@ private fun ProposalReviewCard(
                         .weight(1.15f)
                         .heightIn(min = 44.dp),
                     shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentFill,
                         contentColor = colors.onAccentFill
@@ -2244,12 +2265,11 @@ private fun ProposalReviewCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    KumaFitText(
                         text = s.aiProposalApproveAction,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Bold
+                        minFontSize = 10.sp,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -2385,14 +2405,17 @@ private fun ProposalDetailDialog(
                             modifier = Modifier
                                 .weight(0.85f)
                                 .heightIn(min = 44.dp),
-                            shape = PillShape
+                            shape = PillShape,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.aiProposalCancelAction,
                                 maxLines = 1,
-                                softWrap = false,
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.SemiBold
+                                minFontSize = 10.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             )
                         }
                         Button(
@@ -2401,6 +2424,7 @@ private fun ProposalDetailDialog(
                                 .weight(1.15f)
                                 .heightIn(min = 44.dp),
                             shape = PillShape,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accentFill,
                                 contentColor = colors.onAccentFill
@@ -2412,11 +2436,11 @@ private fun ProposalDetailDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
+                            KumaFitText(
                                 text = s.aiProposalApproveAction,
                                 maxLines = 1,
-                                softWrap = false,
-                                fontWeight = FontWeight.Bold
+                                minFontSize = 10.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }

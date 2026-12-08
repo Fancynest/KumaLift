@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -83,6 +85,8 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -116,7 +120,6 @@ import com.bearbones.kumalift.features.logger.RpePickerDialog
 import com.bearbones.kumalift.features.logger.SetTypeBadgeSelector
 import com.bearbones.kumalift.features.logger.SmartAlternativeDialog
 import com.bearbones.kumalift.features.logger.WeightInputDialog
-import androidx.compose.ui.text.style.TextAlign
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -231,13 +234,13 @@ fun CreateRoutineScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(if (KumaTheme.metrics.isUltraCompact) 8.dp else 12.dp))
 
-                    Text(
+                    KumaFitText(
                         text = screenTitle,
                         modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        minFontSize = 13.sp,
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -509,13 +512,15 @@ fun CreateRoutineScreen(
                                             (selectedDays + dayNum).sorted()
                                         }
                                     }
-                                    .padding(vertical = 10.dp),
+                                    .padding(horizontal = 2.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                KumaFitText(
                                     text = dayLabel,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    minFontSize = 8.5.sp,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSelected) colors.onAccentFill else KumaColors.TextWhite,
@@ -553,13 +558,15 @@ fun CreateRoutineScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
                                     .clickable { selectedDurationMinutes = mins }
-                                    .padding(vertical = 10.dp),
+                                    .padding(horizontal = 2.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                KumaFitText(
                                     text = "$mins ${s.minAbbrev}",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    minFontSize = 8.5.sp,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) colors.onAccentFill else colors.textSecondary
@@ -845,6 +852,7 @@ fun CreateRoutineScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SelectedExerciseRow(
     index: Int,
@@ -1108,6 +1116,11 @@ private fun SelectedExerciseRow(
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 // Exercise Header Row
+                val metrics = KumaTheme.metrics
+                val showHeaderSuperset = !metrics.isCompactOrNarrower
+                val dragBoxSize = if (metrics.isUltraCompact) 28.dp else 34.dp
+                val indexBadgeSize = if (metrics.isUltraCompact) 22.dp else 26.dp
+                val thumbSize = if (metrics.isUltraCompact) 36.dp else 44.dp
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -1120,7 +1133,7 @@ private fun SelectedExerciseRow(
                     // Drag handle for smooth touch drag reordering
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(dragBoxSize)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isDragging) colors.accentFill.copy(alpha = 0.2f) else Color.Transparent)
                             .pointerInput(Unit) {
@@ -1140,16 +1153,16 @@ private fun SelectedExerciseRow(
                             imageVector = Icons.Default.SwapVert,
                             contentDescription = s.dragToReorder,
                             tint = if (isDragging) colors.accentFill else colors.textSecondary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(if (metrics.isUltraCompact) 18.dp else 22.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(if (metrics.isUltraCompact) 2.dp else 4.dp))
 
                     // Index number badge
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(indexBadgeSize)
                             .clip(CircleShape)
                             .background(colors.accentFill),
                         contentAlignment = Alignment.Center
@@ -1163,12 +1176,12 @@ private fun SelectedExerciseRow(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(if (metrics.isUltraCompact) 6.dp else 10.dp))
 
                     // Thumbnail
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(thumbSize)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.mediaPlaceholder)
                     ) {
@@ -1179,7 +1192,7 @@ private fun SelectedExerciseRow(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(if (metrics.isUltraCompact) 8.dp else 10.dp))
 
                     // Title, Muscle
                     Column(modifier = Modifier.weight(1f)) {
@@ -1188,8 +1201,8 @@ private fun SelectedExerciseRow(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary,
-                                fontSize = 15.sp,
-                                lineHeight = 18.sp
+                                fontSize = if (metrics.isUltraCompact) 14.sp else 15.sp,
+                                lineHeight = if (metrics.isUltraCompact) 17.sp else 18.sp
                             ),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -1205,39 +1218,41 @@ private fun SelectedExerciseRow(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (metrics.isUltraCompact) 2.dp else 4.dp)
                     ) {
-                        // Superset Pill Toggle
-                        Box(
-                            modifier = Modifier
-                                .clip(PillShape)
-                                .background(
-                                    if (config.supersetGroupId != null) colors.supersetBadgeTint
-                                    else KumaColors.SurfaceContainer
-                                )
-                                .clickable {
-                                    val nextSs = when (config.supersetGroupId) {
-                                        null -> "A"
-                                        "A" -> "B"
-                                        "B" -> null
-                                        else -> null
+                        if (showHeaderSuperset) {
+                            // Superset Pill Toggle
+                            Box(
+                                modifier = Modifier
+                                    .clip(PillShape)
+                                    .background(
+                                        if (config.supersetGroupId != null) colors.supersetBadgeTint
+                                        else KumaColors.SurfaceContainer
+                                    )
+                                    .clickable {
+                                        val nextSs = when (config.supersetGroupId) {
+                                            null -> "A"
+                                            "A" -> "B"
+                                            "B" -> null
+                                            else -> null
+                                        }
+                                        onSupersetChange(nextSs)
                                     }
-                                    onSupersetChange(nextSs)
-                                }
-                                .padding(horizontal = 7.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = if (config.supersetGroupId != null) "SS ${config.supersetGroupId}" else "+ SS",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (config.supersetGroupId != null) colors.supersetBadge else KumaColors.TextMuted
+                                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (config.supersetGroupId != null) "SS ${config.supersetGroupId}" else "+ SS",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (config.supersetGroupId != null) colors.supersetBadge else KumaColors.TextMuted
+                                    )
                                 )
-                            )
+                            }
                         }
 
                         ExerciseOptionsMenuButton(
@@ -1298,63 +1313,60 @@ private fun SelectedExerciseRow(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Sets Table Header
+                val setColWidth = if (metrics.isUltraCompact) 32.dp else 36.dp
+                val delColWidth = if (metrics.isUltraCompact) 28.dp else 32.dp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
+                    KumaFitText(
                         text = s.setColumnHeader,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.width(36.dp)
+                        modifier = Modifier.width(setColWidth)
                     )
-                    Text(
+                    KumaFitText(
                         text = s.prevColumnHeader,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1.1f).padding(horizontal = 2.dp)
                     )
-                    Text(
+                    KumaFitText(
                         text = if (unit == WeightUnit.LB) s.unitLb.uppercase() else s.unitKg.uppercase(),
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1.1f).padding(horizontal = 2.dp)
                     )
-                    Text(
+                    KumaFitText(
                         text = s.repsColumnHeader,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1.0f).padding(horizontal = 2.dp)
                     )
-                    Text(
+                    KumaFitText(
                         text = s.rpeColumnHeader,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(0.9f).padding(horizontal = 2.dp)
                     )
-                    Spacer(modifier = Modifier.width(32.dp))
+                    Spacer(modifier = Modifier.width(delColWidth))
                 }
 
                 Spacer(modifier = Modifier.height(2.dp))
@@ -1393,7 +1405,7 @@ private fun SelectedExerciseRow(
                                 activeDialogSetIndex = sIndex
                                 showSetRestTimerDialog = true
                             },
-                            modifier = Modifier.width(36.dp)
+                            modifier = Modifier.width(setColWidth)
                         )
 
                         // PREV Cell
@@ -1401,17 +1413,19 @@ private fun SelectedExerciseRow(
                             modifier = Modifier
                                 .weight(1.1f)
                                 .padding(horizontal = 2.dp)
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
                                     activeDialogSetIndex = sIndex
                                     showPrevDialogForSet = true
-                                },
+                                }
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = prevDisplay,
+                                modifier = Modifier.fillMaxWidth(),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 11.sp,
                                     fontWeight = if (prevDisplay == "—") FontWeight.Normal else FontWeight.SemiBold,
@@ -1419,7 +1433,7 @@ private fun SelectedExerciseRow(
                                 ),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSize = 8.sp
                             )
                         }
 
@@ -1428,19 +1442,22 @@ private fun SelectedExerciseRow(
                             modifier = Modifier
                                 .weight(1.1f)
                                 .padding(horizontal = 2.dp)
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
                                     activeDialogSetIndex = sIndex
                                     showWeightDialogForSet = true
-                                },
+                                }
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = weightDisplay,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                minFontSize = 9.5.sp,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (weightDisplay == "—") KumaColors.TextMuted else colors.textPrimary
@@ -1453,19 +1470,22 @@ private fun SelectedExerciseRow(
                             modifier = Modifier
                                 .weight(1.0f)
                                 .padding(horizontal = 2.dp)
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
                                     activeDialogSetIndex = sIndex
                                     showRepsDialogForSet = true
-                                },
+                                }
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = "${setCfg.targetReps}",
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                minFontSize = 9.5.sp,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
@@ -1478,19 +1498,22 @@ private fun SelectedExerciseRow(
                             modifier = Modifier
                                 .weight(0.9f)
                                 .padding(horizontal = 2.dp)
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
                                     activeDialogSetIndex = sIndex
                                     showRpeDialogForSet = true
-                                },
+                                }
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = rpeDisplay,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                minFontSize = 9.5.sp,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (rpeDisplay == "—") KumaColors.TextMuted else colors.accentText
@@ -1521,7 +1544,7 @@ private fun SelectedExerciseRow(
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(delColWidth)
                                     .clip(CircleShape)
                                     .clickable { pendingDeleteSetIndex = sIndex },
                                 contentAlignment = Alignment.Center
@@ -1534,23 +1557,22 @@ private fun SelectedExerciseRow(
                                 )
                             }
                         } else {
-                            Spacer(modifier = Modifier.width(32.dp))
+                            Spacer(modifier = Modifier.width(delColWidth))
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Bottom actions: Add Set & Custom Rest Timer
-                Row(
+                // Bottom actions: Add Set, optional compact Superset pill, & Custom Rest Timer
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     // + Add Set Button
                     Box(
                         modifier = Modifier
-                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(8.dp))
                             .background(KumaColors.SurfaceContainer)
                             .border(1.dp, colors.accentFill.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
@@ -1596,7 +1618,37 @@ private fun SelectedExerciseRow(
                         }
                     }
 
-                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                    if (!showHeaderSuperset) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (config.supersetGroupId != null) colors.supersetBadgeTint
+                                    else KumaColors.SurfaceContainer
+                                )
+                                .clickable {
+                                    val nextSs = when (config.supersetGroupId) {
+                                        null -> "A"
+                                        "A" -> "B"
+                                        "B" -> null
+                                        else -> null
+                                    }
+                                    onSupersetChange(nextSs)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (config.supersetGroupId != null) "SS ${config.supersetGroupId}" else "+ SS",
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (config.supersetGroupId != null) colors.supersetBadge else KumaColors.TextMuted
+                                )
+                            )
+                        }
+                    }
 
                     // Custom Rest Timer Button
                     Box(

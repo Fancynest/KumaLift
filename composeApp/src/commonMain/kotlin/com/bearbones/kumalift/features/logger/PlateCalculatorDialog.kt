@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -164,6 +166,7 @@ fun PlateCalculatorDialog(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -174,8 +177,12 @@ fun PlateCalculatorDialog(
                                 Icon(Icons.Default.Remove, contentDescription = "-${formatWeightDisplay(stepIncrement, language)}", tint = colors.textPrimary)
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
+                            KumaFitText(
                                 text = "${formatWeightDisplay(targetWeight, language)} $unitLabel",
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                minFontSize = 15.sp,
+                                textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = colors.accentText
@@ -211,10 +218,12 @@ fun PlateCalculatorDialog(
                                         .padding(vertical = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
+                                    KumaFitText(
                                         text = label,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1,
-                                        softWrap = false,
+                                        minFontSize = 8.5.sp,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             color = colors.textPrimary
@@ -253,10 +262,12 @@ fun PlateCalculatorDialog(
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                KumaFitText(
                                     text = "${barWeight.toInt()} $unitLabel",
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    softWrap = false,
+                                    minFontSize = 8.5.sp,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSelected) colors.onAccentFill else colors.textPrimary
@@ -367,17 +378,18 @@ fun PlateCalculatorDialog(
                                         val plateHeight = (80 * plateCount.heightFraction).dp
                                         Box(
                                             modifier = Modifier
-                                                .width(16.dp)
+                                                .widthIn(min = 20.dp)
                                                 .height(plateHeight)
                                                 .clip(RoundedCornerShape(3.dp))
                                                 .background(plateColor)
-                                                .border(1.dp, colors.borderStrong.copy(alpha = 0.3f), RoundedCornerShape(3.dp)),
+                                                .border(1.dp, colors.borderStrong.copy(alpha = 0.3f), RoundedCornerShape(3.dp))
+                                                .padding(horizontal = 2.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
+                                            KumaFitText(
                                                 text = formatWeightDisplay(plateCount.weightKg, language),
                                                 maxLines = 1,
-                                                softWrap = false,
+                                                minFontSize = 7.sp,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     color = onPlateColor,
                                                     fontSize = 9.sp,

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.ChartAxisTickText
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarChart
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarItem
 import com.bearbones.kumalift.core.designsystem.KumaTheme
@@ -92,6 +93,7 @@ fun ProgressAnalyticsScreen(
 ) {
     val settings = settingsRepository?.settings?.collectAsState()?.value
     val colors = LocalKumaColors.current
+    val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     val language = settings?.appearance?.language ?: AppLanguage.SYSTEM
     val dateFormat = settings?.units?.dateFormat ?: DateFormatPreference.SYSTEM
@@ -145,16 +147,16 @@ fun ProgressAnalyticsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = metrics.screenHorizontalPadding, vertical = 14.dp)
             )
 
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = metrics.screenHorizontalPadding),
                 contentPadding = PaddingValues(top = 4.dp, bottom = rememberKumaBottomScrollClearance(20.dp)),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing)
             ) {
                 // Underlined Accent Timeframe Tabs (1M, 3M, 6M, 1Y, All)
                 item {
@@ -220,21 +222,26 @@ fun ProgressAnalyticsScreen(
                                 verticalAlignment = Alignment.Bottom
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(end = 12.dp),
+                                    modifier = Modifier
+                                        .weight(1.25f)
+                                        .padding(end = metrics.smallGap),
                                     verticalAlignment = Alignment.Bottom,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
+                                    KumaFitText(
                                         text = heroNumberText,
+                                        modifier = Modifier.weight(1f, fill = false),
                                         maxLines = 1,
-                                        softWrap = false,
+                                        minFontSize = 28.sp,
                                         style = KumaTheme.typography.statNumber64.copy(
                                             color = colors.textPrimary
                                         )
                                     )
                                     Text(
                                         text = unitStr,
-                                        modifier = Modifier.padding(bottom = 10.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(bottom = 8.dp),
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             color = colors.textSecondary
                                         )
@@ -244,14 +251,15 @@ fun ProgressAnalyticsScreen(
                                 Column(
                                     horizontalAlignment = Alignment.End,
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(0.75f)
                                         .padding(bottom = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Text(
+                                    KumaFitText(
                                         text = topPr.prTier.ifBlank { s.prBadge },
                                         maxLines = 1,
-                                        softWrap = false,
+                                        minFontSize = 10.sp,
+                                        textAlign = TextAlign.End,
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             color = colors.accentText,
                                             fontFeatureSettings = "tnum"
@@ -512,6 +520,8 @@ private fun OneRepMaxLineChart(
     val inactiveDotFill = colors.textSecondary
     val innerCutoutColor = colors.canvas
 
+    val yAxisWidth = if (KumaTheme.metrics.isUltraCompact) 36.dp else 42.dp
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -521,7 +531,7 @@ private fun OneRepMaxLineChart(
         ) {
             Column(
                 modifier = Modifier
-                    .width(38.dp)
+                    .width(yAxisWidth)
                     .fillMaxHeight()
                     .padding(top = topPad - 8.dp, bottom = bottomPad - 8.dp, end = 6.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -626,11 +636,14 @@ private fun OneRepMaxLineChart(
                                 .clickable { onSelectPoint(idx) },
                             contentAlignment = Alignment.TopCenter
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = pt.valueLabel,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .offset(y = labelYDp),
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.offset(y = labelYDp),
+                                minFontSize = 7.5.sp,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     fontFeatureSettings = "tnum",
@@ -649,7 +662,7 @@ private fun OneRepMaxLineChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 38.dp + horizontalSlotPadding, end = horizontalSlotPadding)
+                .padding(start = yAxisWidth + horizontalSlotPadding, end = horizontalSlotPadding)
         ) {
             points.forEachIndexed { idx, pt ->
                 val active = idx == selectedIndex
@@ -660,11 +673,13 @@ private fun OneRepMaxLineChart(
                         .clickable { onSelectPoint(idx) },
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Text(
+                    KumaFitText(
                         text = pt.xLabel,
+                        modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 8.sp,
+                        preventMidWordBreak = true,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
@@ -802,10 +817,10 @@ private fun GroupedPersonalRecordRow(
                                     fontFeatureSettings = "tnum"
                                 )
                             )
-                            Text(
+                            KumaFitText(
                                 text = "$weightFormatted $unitLabel",
                                 maxLines = 1,
-                                softWrap = false,
+                                minFontSize = 10.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     color = colors.accentText,
                                     fontFeatureSettings = "tnum"

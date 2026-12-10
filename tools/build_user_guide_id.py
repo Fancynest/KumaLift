@@ -1969,7 +1969,7 @@ def build():
                     <p>Untuk melaporkan kendala, saran fitur baru, atau kontribusi terhadap katalog gerakan latihan, silakan hubungi tim pengembang melalui repository resmi atau email dukungan pengembang.</p>
 
                     <div style="margin-top: 20px; padding: 12px; background: #111827; border: 1px solid #1E293B; border-radius: 8px; text-align: center;">
-                        <div style="font-size: 20pt; margin-bottom: 4px;">🐻</div>
+                        <div style="margin-bottom: 6px; display: flex; justify-content: center;"><img src="{app_icon}" style="width: 28px; height: 28px; border-radius: 7px;" alt="KumaLift"></div>
                         <div style="font-weight: 700; color: #F1F5F9; font-size: 9pt;">KumaLift Engineering Team</div>
                         <div style="color: #64748B; font-size: 7.8pt; margin-top: 2px;">BearBones Development Group • Edisi 2026</div>
                     </div>

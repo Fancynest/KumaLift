@@ -1,6 +1,8 @@
 import os
 import subprocess
 import time
+import tempfile
+import shutil
 import pypdf
 
 EDGE_PATH = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -11,17 +13,23 @@ FINAL_PDF = os.path.join(ROOT_DIR, "documentation/KumaLift_User_Manual.pdf")
 
 def compile_pdf():
     print("Compiling HTML to PDF using Microsoft Edge headless engine...")
+    tmp_profile = tempfile.mkdtemp(prefix="edge_manual_")
     cmd = [
         EDGE_PATH,
         "--headless=new",
         "--disable-gpu",
+        "--no-first-run",
+        f"--user-data-dir={tmp_profile}",
         "--run-all-compositor-stages-before-draw",
         "--no-pdf-header-footer",
         f"--print-to-pdf={RAW_PDF}",
         HTML_PATH
     ]
-    subprocess.run(cmd, check=True)
-    time.sleep(2)
+    try:
+        subprocess.run(cmd, check=True)
+    finally:
+        shutil.rmtree(tmp_profile, ignore_errors=True)
+    time.sleep(1)
     
     if not os.path.exists(RAW_PDF):
         raise FileNotFoundError(f"Raw PDF was not created: {RAW_PDF}")

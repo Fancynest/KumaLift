@@ -1,6 +1,8 @@
 import subprocess
 import os
 import sys
+import tempfile
+import shutil
 from pypdf import PdfReader, PdfWriter
 
 EDGE_PATH = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -10,11 +12,14 @@ if not os.path.exists(EDGE_PATH):
 def build_pdf_from_html(html_path, raw_pdf_path):
     abs_html = os.path.abspath(html_path)
     abs_pdf = os.path.abspath(raw_pdf_path)
+    tmp_profile = tempfile.mkdtemp(prefix="edge_pdf_")
     
     cmd = [
         EDGE_PATH,
-        "--headless",
+        "--headless=new",
         "--disable-gpu",
+        "--no-first-run",
+        f"--user-data-dir={tmp_profile}",
         "--run-all-compositor-stages-before-draw",
         "--print-to-pdf-no-header",
         "--no-pdf-header-footer",
@@ -22,7 +27,10 @@ def build_pdf_from_html(html_path, raw_pdf_path):
         f"file:///{abs_html}"
     ]
     print(f"Compiling {html_path} to PDF via Microsoft Edge...")
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        shutil.rmtree(tmp_profile, ignore_errors=True)
     if not os.path.exists(abs_pdf):
         print(f"Error: Failed to generate PDF {abs_pdf}")
         print("Stderr:", res.stderr)

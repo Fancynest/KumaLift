@@ -17,8 +17,17 @@ def get_b64_image(filename):
         data = base64.b64encode(f.read()).decode("utf-8")
     return f"data:image/png;base64,{data}"
 
+def get_b64_file(path):
+    if not os.path.exists(path):
+        print(f"Warning: File {path} not found!")
+        return ""
+    with open(path, "rb") as f:
+        data = base64.b64encode(f.read()).decode("utf-8")
+    return f"data:image/png;base64,{data}"
+
 def build_html():
     print("Loading screenshots into base64...")
+    app_icon = get_b64_file(os.path.join(ROOT_DIR, "composeApp/src/androidMain/res/mipmap-xxxhdpi/ic_launcher.png"))
     imgs = {
         "01": get_b64_image("01_home_dashboard.png"),
         "02": get_b64_image("02_routines_empty.png"),
@@ -401,8 +410,8 @@ def build_html():
     <div class="page" id="page-cover">
         <div class="cover-container">
             <div>
-                <div style="display:flex; justify-content:center;">
-                    <div class="cover-logo">🐻</div>
+                <div style="display:flex; justify-content:center; margin-bottom: 12px;">
+                    <img src="{app_icon}" style="width: 86px; height: 86px; border-radius: 20px; box-shadow: 0 10px 30px rgba(255, 106, 61, 0.25);" alt="KumaLift Icon" />
                 </div>
                 <div class="cover-title">KUMALIFT</div>
                 <div class="cover-subtitle">PANDUAN PENGGUNA RESMI & MANUAL TEKNIS</div>
@@ -433,7 +442,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-toc">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">DAFTAR ISI</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -501,7 +510,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-intro">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN C — PENDAHULUAN</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -549,7 +558,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-getting-started">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN D — MEMULAI & NAVIGASI</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -638,7 +647,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-routines-empty">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.1 — WORKOUT ROUTINES</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -709,7 +718,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-routines-create">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.1 — PEMBUATAN ROUTINE</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -777,7 +786,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-exercise-catalog">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.2 — KATALOG GERAKAN</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -861,7 +870,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-exercise-detail">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.2 — DETAIL & CUSTOM EXERCISE</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -929,7 +938,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-workout-logger">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.3 — ACTIVE WORKOUT LOGGER</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1018,7 +1027,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-custom-input">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.3 — CUSTOM INPUT DIALOG</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1090,7 +1099,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-workout-finish">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.4 — SELESAI & RINGKASAN</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1169,7 +1178,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-progress-analytics">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.5 — ANALISIS PROGRES</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1245,7 +1254,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-profile-measures">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN E.6 — PROFIL & PENGUKURAN</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1310,7 +1319,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-settings-main">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN G — PENGATURAN APLIKASI</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1394,7 +1403,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-settings-notifications">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN H — PENGINGAT & NOTIFIKASI</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1470,7 +1479,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-backup-management">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN I — MANAJEMEN DATA</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1552,7 +1561,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-workflows">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN F — ALUR PENGGUNAAN PRAKTIS</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1610,7 +1619,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-troubleshooting">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN J — PEMECAHAN MASALAH & FAQ</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1675,7 +1684,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-glossary">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN K — GLOSARIUM & REFERENSI</span>
             <span>EDISI RESMI V1.0</span>
         </div>
@@ -1779,7 +1788,7 @@ def build_html():
     pages.append(f"""
     <div class="page" id="page-closing">
         <div class="page-header">
-            <span class="brand">🐻 KUMALIFT MANUAL</span>
+            <span class="brand" style="display:inline-flex;align-items:center;gap:5px;"><svg viewBox="0 0 120 120" width="11" height="11"><path d="M 30 24 H 44 V 60 L 88 96 H 68 L 44 76.4 V 96 H 30 Z" fill="#FF6A3D"/><path d="M 51 50 L 70 24 H 88 L 62 59 Z" fill="#FF6A3D"/></svg>KUMALIFT MANUAL</span>
             <span class="section-title">BAGIAN L — PENUTUP & SPESIFIKASI</span>
             <span>EDISI RESMI V1.0</span>
         </div>

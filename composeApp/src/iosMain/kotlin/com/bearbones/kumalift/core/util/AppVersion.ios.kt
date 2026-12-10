@@ -4,5 +4,5 @@ import platform.Foundation.NSBundle
 
 actual fun getAppVersionName(): String {
     val version = NSBundle.mainBundle.infoDictionary?.get("CFBundleShortVersionString") as? String
-    return version?.takeIf { it.isNotBlank() } ?: "1.0.10"
+    return version?.takeIf { it.isNotBlank() } ?: "1.0.11"
 }

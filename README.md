@@ -34,6 +34,10 @@
 | :---: | :---: | :---: |
 | <img src="documentation/screenshots/original/13_progress_analytics.png" width="220" alt="Progress Analytics" /> | <img src="documentation/screenshots/original/14_profile_dashboard.png" width="220" alt="Profile Dashboard" /> | <img src="documentation/screenshots/original/19_backup_management.png" width="220" alt="Backup Management" /> |
 
+| Kuma AI Coach | Settings | About & Brand |
+| :---: | :---: | :---: |
+| <img src="documentation/screenshots/original/20_kuma_ai.png" width="220" alt="Kuma AI Coach" /> | <img src="documentation/screenshots/original/16_settings_main.png" width="220" alt="Settings" /> | <img src="documentation/screenshots/original/21_about_kumalift.png" width="220" alt="About KumaLift" /> |
+
 ---
 
 ## Tech Stack

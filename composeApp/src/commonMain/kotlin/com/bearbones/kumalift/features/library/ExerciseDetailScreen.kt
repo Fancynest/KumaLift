@@ -126,7 +126,9 @@ enum class MetricSwitcherType {
 data class ExerciseDetailPrMetrics(
     val heaviestWeightKg: Double?,
     val estimated1RmKg: Double?,
-    val bestSetVolumeKg: Double?
+    val bestSetVolumeKg: Double?,
+    val maxReps: Int? = null,
+    val bestDurationSeconds: Int? = null
 )
 
 fun resolveExerciseDetailPrMetrics(
@@ -163,10 +165,23 @@ fun resolveExerciseDetailPrMetrics(
         staticWeightKg?.let { it * staticReps }
     ).maxOrNull()
 
+    val maxBwReps = listOfNotNull(
+        matching.filter { !it.isTimedPr && it.weightKg <= 0.0 }.maxOfOrNull { it.reps }?.takeIf { it > 0 },
+        if (exercise.currentPrWeightKg == 0.0) exercise.currentPrReps?.takeIf { it > 0 } else null
+    ).maxOrNull()
+
+    val bestDuration = matching
+        .filter { it.isTimedPr }
+        .mapNotNull { it.durationSeconds }
+        .filter { it > 0 }
+        .maxOrNull()
+
     return ExerciseDetailPrMetrics(
         heaviestWeightKg = heaviest,
         estimated1RmKg = est1rm,
-        bestSetVolumeKg = bestSetVol
+        bestSetVolumeKg = bestSetVol,
+        maxReps = maxBwReps,
+        bestDurationSeconds = bestDuration
     )
 }
 
@@ -760,6 +775,19 @@ fun ExerciseDetailScreen(
                                 PrMetricRow(label = s.oneRepMaxTab, value = pr1rm)
                                 Spacer(modifier = Modifier.height(10.dp))
                                 PrMetricRow(label = s.bestSetVolumeTab, value = bestSetVol)
+                                if (exercise.isIsometricTimed() || prMetrics.bestDurationSeconds != null) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    PrMetricRow(
+                                        label = s.bestDurationPrLabel,
+                                        value = prMetrics.bestDurationSeconds?.let { s.secondsShort(it) } ?: "—"
+                                    )
+                                } else if (exercise.equipment == com.bearbones.kumalift.domain.model.Equipment.BODYWEIGHT || prMetrics.maxReps != null) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    PrMetricRow(
+                                        label = s.maxRepsPrLabel,
+                                        value = prMetrics.maxReps?.let { "$it ${s.repsAbbrev}" } ?: "—"
+                                    )
+                                }
                             }
                         }
 

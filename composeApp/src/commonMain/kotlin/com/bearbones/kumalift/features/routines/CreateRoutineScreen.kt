@@ -115,6 +115,7 @@ import com.bearbones.kumalift.domain.model.localizedSplitCategory
 import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.features.logger.CustomRestTimerDialog
+import com.bearbones.kumalift.features.logger.DurationInputDialog
 import com.bearbones.kumalift.features.logger.ExerciseOptionsMenuButton
 import com.bearbones.kumalift.features.logger.ExerciseRestTimerDialog
 import com.bearbones.kumalift.features.logger.PlateCalculatorDialog
@@ -888,11 +889,13 @@ private fun SelectedExerciseRow(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
     val exercise = config.exercise
+    val isTimed = exercise.isIsometricTimed()
     val effectiveSets = config.effectiveSets
 
     var activeDialogSetIndex by remember { mutableStateOf<Int?>(null) }
     var showWeightDialogForSet by remember { mutableStateOf(false) }
     var showRepsDialogForSet by remember { mutableStateOf(false) }
+    var showDurationDialogForSet by remember { mutableStateOf(false) }
     var showRpeDialogForSet by remember { mutableStateOf(false) }
     var showPrevDialogForSet by remember { mutableStateOf(false) }
     var showSetRestTimerDialog by remember { mutableStateOf(false) }
@@ -911,10 +914,11 @@ private fun SelectedExerciseRow(
         onConfigChange(
             config.copy(
                 targetSets = nextSets.size,
-                targetReps = workingSet?.targetReps ?: config.targetReps,
+                targetReps = if (isTimed) 0 else (workingSet?.targetReps ?: config.targetReps),
                 targetWeightKg = workingWeight,
                 restTimerSeconds = nextRestTimerSec,
-                setConfigs = nextSets
+                setConfigs = nextSets,
+                targetDurationSeconds = if (isTimed) (workingSet?.targetDurationSeconds ?: config.targetDurationSeconds ?: 45) else null
             )
         )
     }
@@ -1015,6 +1019,28 @@ private fun SelectedExerciseRow(
         )
     }
 
+    // Duration Dialog (for isometric timed holds)
+    if (showDurationDialogForSet && activeDialogSetIndex != null && activeDialogSetIndex!! < effectiveSets.size) {
+        val targetSet = effectiveSets[activeDialogSetIndex!!]
+        DurationInputDialog(
+            initialSeconds = targetSet.targetDurationSeconds ?: config.targetDurationSeconds ?: 45,
+            onDismiss = {
+                showDurationDialogForSet = false
+                activeDialogSetIndex = null
+            },
+            onConfirm = { newSec ->
+                val sets = effectiveSets.toMutableList()
+                sets[activeDialogSetIndex!!] = sets[activeDialogSetIndex!!].copy(
+                    targetDurationSeconds = newSec,
+                    targetReps = 0
+                )
+                updateWithSets(sets)
+                showDurationDialogForSet = false
+                activeDialogSetIndex = null
+            }
+        )
+    }
+
     // RPE Dialog
     if (showRpeDialogForSet && activeDialogSetIndex != null && activeDialogSetIndex!! < effectiveSets.size) {
         val targetSet = effectiveSets[activeDialogSetIndex!!]
@@ -1039,17 +1065,19 @@ private fun SelectedExerciseRow(
         val targetSet = effectiveSets[activeDialogSetIndex!!]
         PrevInputDialog(
             initialWeightKg = targetSet.previousWeightKg,
-            initialReps = targetSet.previousReps,
+            initialReps = if (isTimed) targetSet.previousDurationSeconds else targetSet.previousReps,
             unit = unit,
+            isTimedExercise = isTimed,
             onDismiss = {
                 showPrevDialogForSet = false
                 activeDialogSetIndex = null
             },
-            onConfirm = { prevWeightKg, prevReps ->
+            onConfirm = { prevWeightKg, prevVal ->
                 val sets = effectiveSets.toMutableList()
                 sets[activeDialogSetIndex!!] = sets[activeDialogSetIndex!!].copy(
                     previousWeightKg = prevWeightKg,
-                    previousReps = prevReps
+                    previousReps = if (isTimed) null else prevVal,
+                    previousDurationSeconds = if (isTimed) prevVal else null
                 )
                 onConfigChange(config.copy(targetSets = sets.size, setConfigs = sets))
                 showPrevDialogForSet = false
@@ -1381,7 +1409,7 @@ private fun SelectedExerciseRow(
                         modifier = Modifier.weight(1.1f).padding(horizontal = 2.dp)
                     )
                     KumaFitText(
-                        text = s.repsColumnHeader,
+                        text = if (isTimed) s.durationSecColumnHeader else s.repsColumnHeader,
                         maxLines = 1,
                         minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
@@ -1405,7 +1433,15 @@ private fun SelectedExerciseRow(
 
                 // Set Rows
                 effectiveSets.forEachIndexed { sIndex, setCfg ->
-                    val prevDisplay = if (setCfg.previousWeightKg != null && setCfg.previousReps != null) {
+                    val prevDisplay = if (isTimed) {
+                        val prevDur = setCfg.previousDurationSeconds
+                        if (prevDur != null && prevDur > 0) {
+                            if (setCfg.previousWeightKg != null && setCfg.previousWeightKg > 0.0) {
+                                val dispW = UnitConverters.toDisplayWeight(setCfg.previousWeightKg, unit)
+                                "$dispW × ${s.secondsShort(prevDur)}"
+                            } else s.secondsShort(prevDur)
+                        } else setCfg.previousPerformance ?: "—"
+                    } else if (setCfg.previousWeightKg != null && setCfg.previousReps != null) {
                         val dispW = UnitConverters.toDisplayWeight(setCfg.previousWeightKg, unit)
                         "$dispW × ${setCfg.previousReps}"
                     } else setCfg.previousPerformance ?: "—"
@@ -1497,7 +1533,7 @@ private fun SelectedExerciseRow(
                             )
                         }
 
-                        // REPS Cell
+                        // REPS or Isometric Duration (SEC) Cell
                         Box(
                             modifier = Modifier
                                 .weight(1.0f)
@@ -1507,13 +1543,17 @@ private fun SelectedExerciseRow(
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
                                     activeDialogSetIndex = sIndex
-                                    showRepsDialogForSet = true
+                                    if (isTimed) showDurationDialogForSet = true else showRepsDialogForSet = true
                                 }
                                 .padding(horizontal = 2.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             KumaFitText(
-                                text = "${setCfg.targetReps}",
+                                text = if (isTimed) {
+                                    s.secondsShort(setCfg.targetDurationSeconds ?: config.targetDurationSeconds ?: 45)
+                                } else {
+                                    "${setCfg.targetReps}"
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
@@ -1613,13 +1653,15 @@ private fun SelectedExerciseRow(
                                 val nextNum = effectiveSets.size + 1
                                 val newSet = RoutineSetConfig(
                                     setNumber = nextNum,
-                                    targetReps = lastSet?.targetReps ?: 8,
+                                    targetReps = if (isTimed) 0 else (lastSet?.targetReps ?: 8),
                                     targetWeightKg = lastSet?.targetWeightKg,
                                     targetRpe = lastSet?.targetRpe,
                                     previousWeightKg = lastSet?.previousWeightKg,
-                                    previousReps = lastSet?.previousReps,
+                                    previousReps = if (isTimed) null else lastSet?.previousReps,
                                     restTimerSeconds = lastSet?.restTimerSeconds ?: config.restTimerSeconds,
-                                    setType = SetType.NORMAL
+                                    setType = SetType.NORMAL,
+                                    targetDurationSeconds = if (isTimed) (lastSet?.targetDurationSeconds ?: config.targetDurationSeconds ?: 45) else null,
+                                    previousDurationSeconds = if (isTimed) lastSet?.previousDurationSeconds else null
                                 )
                                 val updatedSets = effectiveSets + newSet
                                 updateWithSets(updatedSets)

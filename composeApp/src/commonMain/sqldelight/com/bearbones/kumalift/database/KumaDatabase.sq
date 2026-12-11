@@ -23,6 +23,7 @@ CREATE TABLE workout_exercises (
     movementType TEXT NOT NULL,
     orderIndex INTEGER NOT NULL,
     pinnedNote TEXT,
+    isIsometric INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (workoutId) REFERENCES workouts(id) ON DELETE CASCADE
 );
 
@@ -44,6 +45,7 @@ CREATE TABLE sets (
     heartRateBpm INTEGER,
     completedAtEpochMs INTEGER,
     isPr INTEGER NOT NULL DEFAULT 0,
+    durationSeconds INTEGER DEFAULT NULL,
     FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
 );
 
@@ -57,7 +59,8 @@ CREATE TABLE personal_records (
     dateAchievedEpochMs INTEGER NOT NULL,
     deltaWeightKg REAL NOT NULL,
     prTier TEXT NOT NULL,
-    sourceSetId TEXT
+    sourceSetId TEXT,
+    durationSeconds INTEGER DEFAULT NULL
 );
 
 CREATE TABLE bodyweight_log (
@@ -76,7 +79,8 @@ CREATE TABLE custom_exercises (
     movementType TEXT NOT NULL,
     defaultIncrementKg REAL NOT NULL DEFAULT 2.5,
     pinnedNote TEXT,
-    createdAtEpochMs INTEGER NOT NULL
+    createdAtEpochMs INTEGER NOT NULL,
+    isIsometric INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE training_programs (
@@ -120,6 +124,7 @@ CREATE TABLE routine_exercises (
     targetWeightKg REAL,
     restTimerSeconds INTEGER NOT NULL DEFAULT 90,
     setConfigsJson TEXT NOT NULL DEFAULT '',
+    targetDurationSeconds INTEGER DEFAULT NULL,
     FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE
 );
 
@@ -309,8 +314,8 @@ ORDER BY orderIndex ASC;
 
 insertWorkoutExercise:
 INSERT OR REPLACE INTO workout_exercises (
-    id, workoutId, exerciseId, exerciseName, primaryMuscle, equipment, movementType, orderIndex, pinnedNote
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, workoutId, exerciseId, exerciseName, primaryMuscle, equipment, movementType, orderIndex, pinnedNote, isIsometric
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteWorkoutExercisesByWorkoutId:
 DELETE FROM workout_exercises WHERE workoutId = ?;
@@ -331,8 +336,8 @@ insertSet:
 INSERT OR REPLACE INTO sets (
     id, workoutExerciseId, workoutId, setNumber, setType,
     weightKg, reps, isCompleted, rpe, rir, targetWeightKg, targetReps,
-    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr, durationSeconds
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteSetsByWorkoutId:
 DELETE FROM sets WHERE workoutId = ?;
@@ -355,8 +360,8 @@ SELECT * FROM personal_records WHERE exerciseId = ? ORDER BY weightKg DESC;
 
 insertPr:
 INSERT OR REPLACE INTO personal_records (
-    id, exerciseId, exerciseName, weightKg, reps, estimated1RmKg, dateAchievedEpochMs, deltaWeightKg, prTier, sourceSetId
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, exerciseId, exerciseName, weightKg, reps, estimated1RmKg, dateAchievedEpochMs, deltaWeightKg, prTier, sourceSetId, durationSeconds
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deletePr:
 DELETE FROM personal_records WHERE id = ?;
@@ -384,8 +389,8 @@ SELECT * FROM custom_exercises ORDER BY createdAtEpochMs DESC;
 
 insertCustomExercise:
 INSERT OR REPLACE INTO custom_exercises (
-    id, name, primaryMuscle, secondaryMuscles, equipment, movementType, defaultIncrementKg, pinnedNote, createdAtEpochMs
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, name, primaryMuscle, secondaryMuscles, equipment, movementType, defaultIncrementKg, pinnedNote, createdAtEpochMs, isIsometric
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteCustomExercise:
 DELETE FROM custom_exercises WHERE id = ?;
@@ -445,8 +450,8 @@ SELECT * FROM routine_exercises ORDER BY orderIndex ASC;
 
 insertRoutineExercise:
 INSERT OR REPLACE INTO routine_exercises (
-    id, routineId, exerciseId, orderIndex, targetSets, targetReps, targetWeightKg, restTimerSeconds, setConfigsJson
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, routineId, exerciseId, orderIndex, targetSets, targetReps, targetWeightKg, restTimerSeconds, setConfigsJson, targetDurationSeconds
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteRoutineExercises:
 DELETE FROM routine_exercises WHERE routineId = ?;

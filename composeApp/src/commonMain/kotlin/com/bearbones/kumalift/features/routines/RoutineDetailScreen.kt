@@ -479,7 +479,15 @@ private fun RoutineExerciseDetailCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val effectiveSets = config.effectiveSets
-                val repsLabel = if (config.setConfigs.isNotEmpty()) {
+                val isTimed = config.exercise.isIsometricTimed()
+                val repsLabel = if (isTimed) {
+                    val durList = effectiveSets.map { it.targetDurationSeconds ?: config.targetDurationSeconds ?: 45 }
+                    if (durList.distinct().size == 1) {
+                        s.secondsShort(durList.first())
+                    } else {
+                        "${durList.joinToString("-") { "$it" }} ${s.durationSecColumnHeader.lowercase()}"
+                    }
+                } else if (config.setConfigs.isNotEmpty()) {
                     val repsList = config.setConfigs.map { it.targetReps }
                     if (repsList.distinct().size == 1) {
                         "${repsList.first()} ${s.repsAbbrev}"

@@ -72,7 +72,7 @@ import com.bearbones.kumalift.domain.model.MuscleGroup
 @Composable
 fun CreateExerciseScreen(
     onNavigateBack: () -> Unit,
-    onSaveExercise: (name: String, primaryMuscle: MuscleGroup, equipment: Equipment, secondaryMuscles: List<MuscleGroup>, movementType: MovementType) -> Unit
+    onSaveExercise: (name: String, primaryMuscle: MuscleGroup, equipment: Equipment, secondaryMuscles: List<MuscleGroup>, movementType: MovementType, isIsometric: Boolean) -> Unit
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
@@ -102,6 +102,8 @@ fun CreateExerciseScreen(
             restore = { saved -> MovementType.entries.firstOrNull { it.name == saved } ?: MovementType.COMPOUND }
         )
     ) { mutableStateOf(MovementType.COMPOUND) }
+    var isIsometricSelected by rememberSaveable { mutableStateOf(false) }
+    var hasManualTrackingChoice by rememberSaveable { mutableStateOf(false) }
     var hasAttemptedSubmit by rememberSaveable { mutableStateOf(false) }
 
     val isNameValid = nameInput.trim().isNotEmpty()
@@ -159,7 +161,8 @@ fun CreateExerciseScreen(
                                 selectedPrimaryMuscle,
                                 selectedEquipment,
                                 selectedSecondaryMuscles.toList(),
-                                selectedMovementType
+                                selectedMovementType,
+                                isIsometricSelected
                             )
                         }
                     },
@@ -227,7 +230,12 @@ fun CreateExerciseScreen(
                             }
                             BasicTextField(
                                 value = nameInput,
-                                onValueChange = { nameInput = it },
+                                onValueChange = { updated ->
+                                    nameInput = updated
+                                    if (!hasManualTrackingChoice) {
+                                        isIsometricSelected = Exercise.looksLikeIsometricHoldName(updated)
+                                    }
+                                },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                                     fontSize = 15.sp,
@@ -505,6 +513,73 @@ fun CreateExerciseScreen(
                                     Column {
                                         KumaFitText(
                                             text = type.label,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            maxLines = 2,
+                                            minFontSize = 11.sp,
+                                            preventMidWordBreak = true,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) colors.onAccentFill else colors.textPrimary
+                                            )
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = description,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                color = if (isSelected) colors.onAccentFill.copy(alpha = 0.8f) else colors.textSecondary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section 6: Tracking Mode (Reps vs Isometric Duration)
+                KumaCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = s.trackingModeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accentText,
+                                letterSpacing = 1.sp
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(
+                                Triple(false, s.trackingWeightRepsTitle, s.trackingWeightRepsDesc),
+                                Triple(true, s.trackingIsometricSecTitle, s.trackingIsometricDesc)
+                            ).forEach { (isTimedOpt, title, description) ->
+                                val isSelected = isIsometricSelected == isTimedOpt
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isSelected) colors.accentFill else colors.border,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            hasManualTrackingChoice = true
+                                            isIsometricSelected = isTimedOpt
+                                        }
+                                        .padding(12.dp)
+                                ) {
+                                    Column {
+                                        KumaFitText(
+                                            text = title,
                                             modifier = Modifier.fillMaxWidth(),
                                             maxLines = 2,
                                             minFontSize = 11.sp,

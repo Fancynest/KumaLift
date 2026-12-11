@@ -13,5 +13,12 @@ data class PersonalRecord(
     val deltaWeightKg: Double = 0.0,
     val prTier: String = "3RM PR",
     val dateAchievedEpochMs: Long = 0L,
-    val sourceSetId: String? = null
-)
+    val sourceSetId: String? = null,
+    val durationSeconds: Int? = null
+) {
+    val isTimedPr: Boolean
+        get() = (durationSeconds ?: 0) > 0
+
+    val isBodyweightRepsPr: Boolean
+        get() = !isTimedPr && weightKg <= 0.0 && reps > 0
+}

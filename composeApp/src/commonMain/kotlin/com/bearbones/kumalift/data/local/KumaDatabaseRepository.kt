@@ -101,7 +101,8 @@ class KumaDatabaseRepository(
                         targetReps = sRow.targetReps?.toInt(),
                         previousWeightKg = sRow.previousWeightKg,
                         previousReps = sRow.previousReps?.toInt(),
-                        heartRateBpm = sRow.heartRateBpm?.toInt()
+                        heartRateBpm = sRow.heartRateBpm?.toInt(),
+                        durationSeconds = sRow.durationSeconds?.toInt()
                     )
                 }
 
@@ -116,7 +117,8 @@ class KumaDatabaseRepository(
                     primaryMuscle = primaryMuscle,
                     equipment = equipment,
                     movementType = movementType,
-                    pinnedNote = cleanNote
+                    pinnedNote = cleanNote,
+                    isIsometric = Exercise.resolveIsometricFlag(weRow.exerciseId, weRow.exerciseName, weRow.isIsometric == 1L)
                 )
 
                 WorkoutExercise(
@@ -192,7 +194,8 @@ class KumaDatabaseRepository(
                     equipment = we.exercise.equipment.name,
                     movementType = we.exercise.movementType.name,
                     orderIndex = orderIndex.toLong(),
-                    pinnedNote = formatNoteWithSuperset(we.notes.ifBlank { we.exercise.pinnedNote }, we.supersetGroupId)
+                    pinnedNote = formatNoteWithSuperset(we.notes.ifBlank { we.exercise.pinnedNote }, we.supersetGroupId),
+                    isIsometric = if (we.exercise.isIsometricTimed()) 1L else 0L
                 )
 
                 we.sets.forEach { set ->
@@ -213,7 +216,8 @@ class KumaDatabaseRepository(
                         previousReps = set.previousReps?.toLong(),
                         heartRateBpm = set.heartRateBpm?.toLong(),
                         completedAtEpochMs = if (set.isCompleted) currentEpochMillis() else null,
-                        isPr = if (set.isPr) 1L else 0L
+                        isPr = if (set.isPr) 1L else 0L,
+                        durationSeconds = set.durationSeconds?.toLong()
                     )
                 }
             }
@@ -288,7 +292,8 @@ class KumaDatabaseRepository(
                 deltaWeightKg = row.deltaWeightKg,
                 prTier = row.prTier,
                 dateAchievedEpochMs = row.dateAchievedEpochMs,
-                sourceSetId = row.sourceSetId
+                sourceSetId = row.sourceSetId,
+                durationSeconds = row.durationSeconds?.toInt()
             )
         }
     }
@@ -296,7 +301,11 @@ class KumaDatabaseRepository(
     fun savePersonalRecord(pr: PersonalRecord) {
         val timestamp = if (pr.dateAchievedEpochMs > 0L) pr.dateAchievedEpochMs else currentEpochMillis()
         val tierSlug = pr.prTier.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "pr" }
-        val prId = "pr_${pr.exerciseId}_${pr.reps}_$tierSlug"
+        val prId = if (pr.isTimedPr || pr.prTier == "Duration PR" || pr.prTier == "Max Reps PR") {
+            "pr_${pr.exerciseId}_$tierSlug"
+        } else {
+            "pr_${pr.exerciseId}_${pr.reps}_$tierSlug"
+        }
         queries.insertPr(
             id = prId,
             exerciseId = pr.exerciseId,
@@ -307,7 +316,8 @@ class KumaDatabaseRepository(
             dateAchievedEpochMs = timestamp,
             deltaWeightKg = pr.deltaWeightKg,
             prTier = pr.prTier,
-            sourceSetId = pr.sourceSetId
+            sourceSetId = pr.sourceSetId,
+            durationSeconds = pr.durationSeconds?.toLong()
         )
         notifyWidgets()
     }
@@ -361,7 +371,8 @@ class KumaDatabaseRepository(
                 equipmentDetail = "",
                 movementType = mt,
                 defaultIncrementKg = row.defaultIncrementKg,
-                pinnedNote = row.pinnedNote ?: ""
+                pinnedNote = row.pinnedNote ?: "",
+                isIsometric = Exercise.resolveIsometricFlag(row.id, row.name, row.isIsometric == 1L)
             )
         }
     }
@@ -376,7 +387,8 @@ class KumaDatabaseRepository(
             movementType = exercise.movementType.name,
             defaultIncrementKg = exercise.defaultIncrementKg,
             pinnedNote = exercise.pinnedNote,
-            createdAtEpochMs = currentEpochMillis()
+            createdAtEpochMs = currentEpochMillis(),
+            isIsometric = if (exercise.isIsometricTimed()) 1L else 0L
         )
     }
 
@@ -441,7 +453,8 @@ class KumaDatabaseRepository(
                 targetWeightKg = reRow.targetWeightKg,
                 restTimerSeconds = reRow.restTimerSeconds.toInt(),
                 supersetGroupId = ssId,
-                setConfigs = sets
+                setConfigs = sets,
+                targetDurationSeconds = reRow.targetDurationSeconds?.toInt()
             )
         }
         val exercises = configs.map { it.exercise }
@@ -522,7 +535,8 @@ class KumaDatabaseRepository(
                     targetReps = cfg.targetReps.toLong(),
                     targetWeightKg = cfg.targetWeightKg,
                     restTimerSeconds = cfg.restTimerSeconds.toLong(),
-                    setConfigsJson = setsJson
+                    setConfigsJson = setsJson,
+                    targetDurationSeconds = cfg.targetDurationSeconds?.toLong()
                 )
             }
         }

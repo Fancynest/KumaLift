@@ -393,6 +393,213 @@ fun RepsInputDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+fun DurationInputDialog(
+    initialSeconds: Int,
+    showStartCountdownButton: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+    onStartCountdown: ((Int) -> Unit)? = null
+) {
+    val s = LocalStrings.current
+    val colors = LocalKumaColors.current
+    val focusManager = LocalFocusManager.current
+    val initialSafe = initialSeconds.coerceIn(1, 3600)
+    var textValue by remember { mutableStateOf(initialSafe.toString()) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val parseValid: () -> Int? = {
+        textValue.trim().toIntOrNull()?.takeIf { it in 1..3600 }
+    }
+    val handleConfirm = {
+        val sec = parseValid()
+        if (sec != null) {
+            onConfirm(sec)
+        } else {
+            errorMessage = s.enterValidDurationHint
+        }
+    }
+
+    KumaAlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.imePadding(),
+        containerColor = KumaColors.SurfaceContainerLow,
+        title = {
+            Text(
+                text = s.editDurationSecTitle,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 8.dp)
+            ) {
+                OutlinedTextField(
+                    value = textValue,
+                    onValueChange = { input ->
+                        if (input.isEmpty() || input.matches(Regex("""^\d+$"""))) {
+                            textValue = input
+                            errorMessage = null
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("45", style = MaterialTheme.typography.bodyLarge.copy(color = KumaColors.TextMuted)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        focusManager.clearFocus()
+                        handleConfirm()
+                    }),
+                    singleLine = true,
+                    isError = errorMessage != null,
+                    supportingText = {
+                        if (errorMessage != null) {
+                            Text(errorMessage!!, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.ErrorRed))
+                        } else {
+                            Text(s.enterValidDurationHint, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted))
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.accentFill,
+                        unfocusedBorderColor = KumaColors.BorderDefault
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(20, 30, 45, 60, 90, 120).forEach { preset ->
+                        val isSelected = textValue.toIntOrNull() == preset
+                        Box(
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
+                                .clickable {
+                                    textValue = preset.toString()
+                                    errorMessage = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.secondsShort(preset),
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) colors.onAccentFill else colors.textPrimary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(-15, -5, 5, 15).forEach { delta ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(KumaColors.SurfaceContainer)
+                                .clickable {
+                                    val current = textValue.toIntOrNull() ?: 0
+                                    val updated = (current + delta).coerceIn(1, 3600)
+                                    textValue = updated.toString()
+                                    errorMessage = null
+                                }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            KumaFitText(
+                                text = if (delta > 0) "+$delta" else "$delta",
+                                maxLines = 1,
+                                minFontSize = 9.sp,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (delta > 0) colors.accentText else colors.textPrimary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                if (showStartCountdownButton && onStartCountdown != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.accentFill.copy(alpha = 0.14f))
+                            .clickable {
+                                val sec = parseValid()
+                                if (sec != null) {
+                                    onStartCountdown(sec)
+                                } else {
+                                    errorMessage = s.enterValidDurationHint
+                                }
+                            }
+                            .padding(vertical = 10.dp, horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Timer,
+                                contentDescription = null,
+                                tint = colors.accentText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = s.startHoldCountdownAction,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accentText
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = handleConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accentFill,
+                    contentColor = colors.onAccentFill
+                )
+            ) {
+                Text(s.save, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.cancel, style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary))
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun RpePickerDialog(
     initialRpe: Double?,
     intensityScale: IntensityScale = IntensityScale.RPE,
@@ -586,6 +793,7 @@ fun PrevInputDialog(
     initialWeightKg: Double?,
     initialReps: Int?,
     unit: WeightUnit,
+    isTimedExercise: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (Double?, Int?) -> Unit
 ) {
@@ -694,7 +902,12 @@ fun PrevInputDialog(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(s.previousRepsLabel, style = MaterialTheme.typography.labelSmall) },
+                    label = {
+                        Text(
+                            if (isTimedExercise) "${s.prevColumnHeader} (${s.durationSecColumnHeader})" else s.previousRepsLabel,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    },
                     placeholder = { Text("0", style = MaterialTheme.typography.bodyLarge.copy(color = KumaColors.TextMuted)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,

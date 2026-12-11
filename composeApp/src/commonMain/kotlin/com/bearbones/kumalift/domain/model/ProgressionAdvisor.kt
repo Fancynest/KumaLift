@@ -98,6 +98,9 @@ object ProgressionAdvisor {
         weightUnit: WeightUnit = WeightUnit.KG
     ): ProgressionAdvice {
         val completedWorkingSets = previousSets.filter { it.isCompleted && it.setType != SetType.WARMUP }
+        if (exercise.isIsometricTimed()) {
+            return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(0.0))
+        }
         if (completedWorkingSets.isEmpty()) {
             val minBaseline = if (exercise.equipment == Equipment.BODYWEIGHT) 0.0 else 20.0
             return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(minBaseline))

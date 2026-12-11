@@ -703,4 +703,167 @@ class BugRegressionAndroidTests {
         assertEquals(listOf(1, 2), loadedWorkouts[1].exercises[0].sets.map { it.setNumber })
         assertEquals(listOf(1, 2), loadedWorkouts[0].exercises[0].sets.map { it.setNumber })
     }
+
+    @Test
+    fun additiveMigrationAddsDurationAndIsometricColumnsAndPersistsRecordsAndBackupMerge() {
+        val legacyDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        listOf(
+            """
+            CREATE TABLE workouts (
+                id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, splitType TEXT NOT NULL,
+                startTimeEpochMs INTEGER NOT NULL, endTimeEpochMs INTEGER, durationSeconds INTEGER NOT NULL,
+                sessionRpe REAL, notes TEXT, isFinished INTEGER NOT NULL DEFAULT 0,
+                avgHeartRateBpm INTEGER, peakHeartRateBpm INTEGER, activeCaloriesKcal REAL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE workout_exercises (
+                id TEXT NOT NULL PRIMARY KEY, workoutId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                exerciseName TEXT NOT NULL, primaryMuscle TEXT NOT NULL, equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, orderIndex INTEGER NOT NULL, pinnedNote TEXT
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE sets (
+                id TEXT NOT NULL PRIMARY KEY, workoutExerciseId TEXT NOT NULL, workoutId TEXT NOT NULL,
+                setNumber INTEGER NOT NULL, setType TEXT NOT NULL, weightKg REAL NOT NULL,
+                reps INTEGER NOT NULL, isCompleted INTEGER NOT NULL DEFAULT 0, rpe REAL, rir INTEGER,
+                targetWeightKg REAL, targetReps INTEGER, previousWeightKg REAL, previousReps INTEGER,
+                heartRateBpm INTEGER, completedAtEpochMs INTEGER
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE personal_records (
+                id TEXT NOT NULL PRIMARY KEY, exerciseId TEXT NOT NULL, exerciseName TEXT NOT NULL,
+                weightKg REAL NOT NULL, reps INTEGER NOT NULL, estimated1RmKg REAL NOT NULL,
+                dateAchievedEpochMs INTEGER NOT NULL, deltaWeightKg REAL NOT NULL, prTier TEXT NOT NULL,
+                sourceSetId TEXT
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE bodyweight_log (
+                id TEXT NOT NULL PRIMARY KEY, dateEpochMs INTEGER NOT NULL, weightKg REAL NOT NULL, note TEXT
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE custom_exercises (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, primaryMuscle TEXT NOT NULL,
+                secondaryMuscles TEXT NOT NULL DEFAULT '', equipment TEXT NOT NULL, movementType TEXT NOT NULL,
+                defaultIncrementKg REAL NOT NULL DEFAULT 2.5, pinnedNote TEXT, createdAtEpochMs INTEGER NOT NULL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE training_programs (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
+                category TEXT NOT NULL, targetDaysPerWeek INTEGER NOT NULL DEFAULT 3,
+                isDefault INTEGER NOT NULL DEFAULT 0, createdAtEpochMs INTEGER NOT NULL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routines (
+                id TEXT NOT NULL PRIMARY KEY, programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default',
+                title TEXT NOT NULL, splitCategory TEXT NOT NULL, muscleFocus TEXT NOT NULL,
+                estimatedDurationMinutes INTEGER NOT NULL, targetRpeTier TEXT NOT NULL,
+                plannedSetsPerExercise INTEGER NOT NULL, isCustom INTEGER NOT NULL DEFAULT 1,
+                createdAtEpochMs INTEGER NOT NULL, scheduledDays TEXT NOT NULL DEFAULT '',
+                presetKey TEXT DEFAULT NULL, isUserRenamed INTEGER NOT NULL DEFAULT 0,
+                sharedByCreator TEXT DEFAULT NULL, sharedSourceTitle TEXT DEFAULT NULL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routine_exercises (
+                id TEXT NOT NULL PRIMARY KEY, routineId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                orderIndex INTEGER NOT NULL, targetSets INTEGER NOT NULL DEFAULT 3,
+                targetReps INTEGER NOT NULL DEFAULT 8, targetWeightKg REAL
+            );
+            """.trimIndent()
+        ).forEach { ddl -> legacyDriver.execute(null, ddl, 0) }
+        KumaDatabaseMigration.configureAndMigrate(legacyDriver)
+        val migratedRepo = KumaDatabaseRepository(KumaDatabase(legacyDriver))
+
+        val customTimed = Exercise(
+            id = "custom_wall_sit_pro",
+            name = "Wall Sit",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION,
+            isIsometric = true
+        )
+        migratedRepo.saveCustomExercise(customTimed)
+        val loadedCustom = migratedRepo.getAllCustomExercises().single { it.id == customTimed.id }
+        assertTrue(loadedCustom.isIsometricTimed())
+
+        val prRepo = PersonalRecordRepository(
+            databaseRepo = migratedRepo,
+            calculationSettingsProvider = { CalculationSettings(repRangePrs = false) }
+        )
+        val durPr = prRepo.detectAndRecordPr(
+            exercise = customTimed,
+            weightKg = 0.0,
+            reps = 0,
+            sourceSetId = "s_ws_1",
+            durationSeconds = 90
+        )
+        kotlin.test.assertNotNull(durPr)
+        val reloadedPr = migratedRepo.getAllPersonalRecords().single { it.exerciseId == customTimed.id }
+        assertEquals(90, reloadedPr.durationSeconds)
+        assertEquals("Duration PR", reloadedPr.prTier)
+
+        val pushup = Exercise(
+            id = "ex_bw_pushup",
+            name = "Push-up",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.COMPOUND
+        )
+        val pushupPr = prRepo.detectAndRecordPr(pushup, weightKg = 0.0, reps = 25, sourceSetId = "s_pu_1")
+        kotlin.test.assertNotNull(pushupPr)
+
+        val workout = Workout(
+            id = "w_timed_persist",
+            title = "Isometric Session",
+            startTimeEpochMs = 1_796_960_000_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_ws",
+                    exercise = customTimed,
+                    sets = listOf(
+                        SetLog(
+                            id = "s_ws_1",
+                            setNumber = 1,
+                            weightKg = 0.0,
+                            reps = 0,
+                            durationSeconds = 90,
+                            isCompleted = true,
+                            isPr = true
+                        )
+                    )
+                )
+            )
+        )
+        migratedRepo.saveCompletedWorkout(workout)
+        val reloadedSet = migratedRepo.getCompletedWorkouts().single().exercises.single().sets.single()
+        assertEquals(90, reloadedSet.durationSeconds)
+        assertTrue(reloadedSet.isPr)
+
+        // Merge backup with longer Duration PR (120s > 90s) and higher Max Reps PR (35 > 25)
+        val backupMgr = DataBackupManager(migratedRepo)
+        val exportedJson = backupMgr.exportJson(UserSettings())
+        val upgradedJson = exportedJson
+            .replace("\"durationSeconds\": 90", "\"durationSeconds\": 120")
+            .replace("\"reps\": 25", "\"reps\": 35")
+        val mergeRes = backupMgr.importBackup(
+            jsonString = upgradedJson,
+            mode = com.bearbones.kumalift.data.export.ImportMode.MERGE,
+            currentSettings = UserSettings(),
+            strings = com.bearbones.kumalift.core.localization.EnStrings,
+            onSettingsRestored = {}
+        )
+        assertTrue(mergeRes.success)
+        val mergedPrs = migratedRepo.getAllPersonalRecords()
+        assertEquals(120, mergedPrs.single { it.exerciseId == customTimed.id }.durationSeconds)
+        assertEquals(35, mergedPrs.single { it.exerciseId == pushup.id }.reps)
+        legacyDriver.close()
+    }
 }

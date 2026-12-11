@@ -178,6 +178,7 @@ fun ActiveWorkoutLoggerScreen(
     val s = LocalStrings.current
     val restTimer = remember { RestTimerCoordinator.getOrCreateTimer() }
     val timerState by restTimer.state.collectAsState()
+    val holdTimerState by workoutRepository.holdTimerState.collectAsState()
     val reminderManager = rememberWorkoutReminderManager()
     val requestNotificationPermission = rememberNotificationPermissionLauncher {}
 
@@ -774,6 +775,7 @@ fun ActiveWorkoutLoggerScreen(
                                 workoutExercise = we,
                                 previousSessionSets = workoutRepository.getPreviousCompletedSetsForExercise(we.exercise.id),
                                 settings = settings,
+                                holdTimerState = holdTimerState,
                                 onToggleSet = { setId ->
                                     workoutRepository.toggleSetCompletion(
                                         exerciseId = we.id,
@@ -826,6 +828,9 @@ fun ActiveWorkoutLoggerScreen(
                             onUpdateSet = { setId, weight, reps ->
                                 workoutRepository.updateSet(we.id, setId, weight, reps)
                             },
+                            onUpdateSetDuration = { setId, sec ->
+                                workoutRepository.updateSetDuration(we.id, setId, sec)
+                            },
                             onUpdateSetType = { setId, setType ->
                                 workoutRepository.updateSetType(we.id, setId, setType)
                             },
@@ -835,6 +840,16 @@ fun ActiveWorkoutLoggerScreen(
                             onUpdateSetPrevious = { setId, prevW, prevR ->
                                 workoutRepository.updateSetPrevious(we.id, setId, prevW, prevR)
                             },
+                            onUpdateSetPreviousDuration = { setId, prevW, prevDur ->
+                                workoutRepository.updateSetPrevious(we.id, setId, prevW, null, prevDur)
+                            },
+                            onStartHoldCountdown = { setId, sec ->
+                                workoutRepository.startHoldCountdown(we.id, setId, sec)
+                            },
+                            onPauseHoldCountdown = { workoutRepository.pauseHoldCountdown() },
+                            onResumeHoldCountdown = { workoutRepository.resumeHoldCountdown() },
+                            onFinishHoldEarly = { workoutRepository.finishHoldCountdownEarly() },
+                            onCancelHoldCountdown = { workoutRepository.cancelHoldCountdown() },
                             onUpdateRestTimer = { newRest ->
                                 workoutRepository.updateExerciseRestTimer(we.id, newRest)
                             },
@@ -1247,11 +1262,19 @@ fun ExerciseLoggingCard(
     workoutExercise: WorkoutExercise,
     settings: UserSettings,
     previousSessionSets: List<SetLog> = emptyList(),
+    holdTimerState: com.bearbones.kumalift.core.timer.HoldCountdownState = com.bearbones.kumalift.core.timer.HoldCountdownState(),
     onToggleSet: (String) -> Unit,
     onUpdateSet: (String, Double, Int) -> Unit,
+    onUpdateSetDuration: (String, Int) -> Unit = { _, _ -> },
     onUpdateSetType: (String, SetType) -> Unit,
     onUpdateSetRpe: (String, Double?) -> Unit,
     onUpdateSetPrevious: (String, Double?, Int?) -> Unit = { _, _, _ -> },
+    onUpdateSetPreviousDuration: (String, Double?, Int?) -> Unit = { _, _, _ -> },
+    onStartHoldCountdown: (String, Int) -> Unit = { _, _ -> },
+    onPauseHoldCountdown: () -> Unit = {},
+    onResumeHoldCountdown: () -> Unit = {},
+    onFinishHoldEarly: () -> Unit = {},
+    onCancelHoldCountdown: () -> Unit = {},
     onUpdateRestTimer: (Int) -> Unit = {},
     onUpdateAllSetsRestTimers: (Int, Map<String, Int?>) -> Unit = { _, _ -> },
     onUpdateSetRestTimer: (String, Int?) -> Unit = { _, _ -> },
@@ -1266,6 +1289,7 @@ fun ExerciseLoggingCard(
     onViewExercise: () -> Unit = {}
 ) {
     val exercise = workoutExercise.exercise
+    val isTimed = exercise.isIsometricTimed()
     val s = LocalStrings.current
     val reducedMotion = LocalKumaReducedMotion.current
     var showPlateCalcModal by remember { mutableStateOf(false) }
@@ -1416,9 +1440,14 @@ fun ExerciseLoggingCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         KumaBadge(text = "${exercise.equipment.label(s)} · ${exercise.primaryMuscle.label(s)}")
-                        if (exercise.currentPrWeightKg != null) {
+                        if (exercise.currentPrWeightKg != null && exercise.currentPrWeightKg > 0.0) {
                             KumaBadge(
                                 text = "${s.prBadge}: ${UnitConverters.formatWeight(exercise.currentPrWeightKg, settings.units.weightUnit)}",
+                                isPr = true
+                            )
+                        } else if (exercise.currentPrWeightKg == 0.0 && (exercise.currentPrReps ?: 0) > 0) {
+                            KumaBadge(
+                                text = "${s.prBadge}: ${exercise.currentPrReps} ${s.repsAbbrev}",
                                 isPr = true
                             )
                         }
@@ -1675,7 +1704,7 @@ fun ExerciseLoggingCard(
                     modifier = Modifier.weight(1.2f).padding(horizontal = colPadH)
                 )
                 KumaFitText(
-                    text = s.repsColumnHeader,
+                    text = if (isTimed) s.durationSecColumnHeader else s.repsColumnHeader,
                     maxLines = 1,
                     minFontSize = 8.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
@@ -1709,19 +1738,145 @@ fun ExerciseLoggingCard(
 
             // Set Rows with comfortable touch targets
             workoutExercise.sets.forEach { set ->
+                val isHoldingThisSet = isTimed && holdTimerState.isActive && holdTimerState.setId == set.id
                 SetRowItem(
                     set = set,
                     exercise = exercise,
                     settings = settings,
+                    isTimed = isTimed,
+                    isHoldingThisSet = isHoldingThisSet,
+                    holdTimerRemainingSec = if (isHoldingThisSet) holdTimerState.remainingSeconds else null,
                     onToggle = { onToggleSet(set.id) },
                     onWeightChange = { newWeight -> onUpdateSet(set.id, newWeight, set.reps) },
                     onRepsChange = { newReps -> onUpdateSet(set.id, set.weightKg, newReps) },
+                    onDurationChange = { newSec -> onUpdateSetDuration(set.id, newSec) },
+                    onStartHoldCountdown = { sec -> onStartHoldCountdown(set.id, sec) },
                     onSetTypeChange = { newType -> onUpdateSetType(set.id, newType) },
                     onRpeChange = { newRpe -> onUpdateSetRpe(set.id, newRpe) },
-                    onPreviousChange = { prevW, prevR -> onUpdateSetPrevious(set.id, prevW, prevR) },
+                    onPreviousChange = { prevW, prevVal ->
+                        if (isTimed) onUpdateSetPreviousDuration(set.id, prevW, prevVal)
+                        else onUpdateSetPrevious(set.id, prevW, prevVal)
+                    },
                     onRestTimerChange = { newRest -> onUpdateSetRestTimer(set.id, newRest) }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            if (isTimed) {
+                val cardColors = LocalKumaColors.current
+                val isHoldActiveHere = holdTimerState.isActive && holdTimerState.workoutExerciseId == workoutExercise.id
+                val nextUncompleted = workoutExercise.sets.firstOrNull { !it.isCompleted }
+                if (isHoldActiveHere) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cardColors.accentFill.copy(alpha = 0.12f))
+                            .border(1.dp, cardColors.accentFill.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Timer,
+                            contentDescription = null,
+                            tint = cardColors.accentText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = s.holdTimerSetLabel(holdTimerState.setNumber),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = cardColors.accentText
+                                ),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = com.bearbones.kumalift.features.timer.formatFloatingTimerClock(holdTimerState.remainingSeconds),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = cardColors.textPrimary,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (holdTimerState.isRunning) onPauseHoldCountdown() else onResumeHoldCountdown()
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (holdTimerState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (holdTimerState.isRunning) s.pause else s.play,
+                                tint = cardColors.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(cardColors.accentFill)
+                                .clickable(onClick = onFinishHoldEarly)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.completeHoldNowAction(holdTimerState.elapsedSeconds),
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = cardColors.onAccentFill
+                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = onCancelHoldCountdown,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = s.cancel,
+                                tint = cardColors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                } else if (nextUncompleted != null) {
+                    val targetSec = (nextUncompleted.durationSeconds ?: nextUncompleted.targetDurationSeconds ?: 45).coerceIn(1, 3600)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(cardColors.accentFill.copy(alpha = 0.10f))
+                            .border(1.dp, cardColors.accentFill.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
+                            .clickable { onStartHoldCountdown(nextUncompleted.id, targetSec) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = cardColors.accentText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${s.startHoldCountdownAction} · #${nextUncompleted.setNumber} (${s.secondsShort(targetSec)})",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = cardColors.accentText
+                            )
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -1834,9 +1989,14 @@ fun SetRowItem(
     set: SetLog,
     exercise: Exercise,
     settings: UserSettings,
+    isTimed: Boolean = exercise.isIsometricTimed(),
+    isHoldingThisSet: Boolean = false,
+    holdTimerRemainingSec: Int? = null,
     onToggle: () -> Unit,
     onWeightChange: (Double) -> Unit,
     onRepsChange: (Int) -> Unit,
+    onDurationChange: (Int) -> Unit = {},
+    onStartHoldCountdown: (Int) -> Unit = {},
     onSetTypeChange: (SetType) -> Unit,
     onRpeChange: (Double?) -> Unit,
     onPreviousChange: (Double?, Int?) -> Unit = { _, _ -> },
@@ -1846,9 +2006,11 @@ fun SetRowItem(
     val bg = if (set.isCompleted) KumaColors.SurfaceContainer.copy(alpha = 0.5f) else KumaColors.SurfaceContainer
     val unit = settings.units.weightUnit
     val displayWeight = UnitConverters.toDisplayWeight(set.weightKg, unit)
+    val effectiveDurationSec = (set.durationSeconds ?: set.targetDurationSeconds ?: 45).coerceIn(1, 3600)
 
     var showWeightDialog by remember { mutableStateOf(false) }
     var showRepsDialog by remember { mutableStateOf(false) }
+    var showDurationDialog by remember { mutableStateOf(false) }
     var showPrevDialog by remember { mutableStateOf(false) }
     var showRpeDialog by remember { mutableStateOf(false) }
     var showRestTimerDialog by remember { mutableStateOf(false) }
@@ -1868,8 +2030,9 @@ fun SetRowItem(
     if (showPrevDialog) {
         PrevInputDialog(
             initialWeightKg = set.previousWeightKg,
-            initialReps = set.previousReps,
+            initialReps = if (isTimed) set.previousDurationSeconds else set.previousReps,
             unit = unit,
+            isTimedExercise = isTimed,
             onDismiss = { showPrevDialog = false },
             onConfirm = { prevWeight, prevReps ->
                 onPreviousChange(prevWeight, prevReps)
@@ -1915,6 +2078,23 @@ fun SetRowItem(
         )
     }
 
+    if (showDurationDialog) {
+        DurationInputDialog(
+            initialSeconds = effectiveDurationSec,
+            showStartCountdownButton = !set.isCompleted,
+            onDismiss = { showDurationDialog = false },
+            onConfirm = { newSec ->
+                onDurationChange(newSec)
+                showDurationDialog = false
+            },
+            onStartCountdown = { sec ->
+                onDurationChange(sec)
+                onStartHoldCountdown(sec)
+                showDurationDialog = false
+            }
+        )
+    }
+
     val rowMetrics = KumaTheme.metrics
     val rowPadH = if (rowMetrics.isUltraCompact) 6.dp else 10.dp
     val setColWidth = if (rowMetrics.isUltraCompact) 30.dp else 36.dp
@@ -1952,7 +2132,23 @@ fun SetRowItem(
                     .padding(horizontal = 2.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val prevText = if (set.previousWeightKg != null && set.previousReps != null) {
+                val prevText = if (isTimed) {
+                    val prevDur = set.previousDurationSeconds
+                    if (prevDur != null && prevDur > 0) {
+                        val prevW = set.previousWeightKg
+                        if (prevW != null && prevW > 0.0) {
+                            val prevDisp = NumberFormatUtils.formatDecimal(
+                                UnitConverters.toDisplayWeight(prevW, settings.units.weightUnit),
+                                settings.appearance.language,
+                                decimals = 2,
+                                trimTrailingZeros = true
+                            )
+                            "$prevDisp × ${s.secondsShort(prevDur)}"
+                        } else {
+                            s.secondsShort(prevDur)
+                        }
+                    } else "-"
+                } else if (set.previousWeightKg != null && set.previousReps != null) {
                     val prevDisp = NumberFormatUtils.formatDecimal(
                         UnitConverters.toDisplayWeight(set.previousWeightKg, settings.units.weightUnit),
                         settings.appearance.language,
@@ -2027,27 +2223,44 @@ fun SetRowItem(
             )
         }
 
-        // Reps input box (opens custom reps dialog)
+        // Reps or Isometric Duration (SEC) input box
+        val activeColors = LocalKumaColors.current
         Box(
             modifier = Modifier
                 .weight(1.0f)
                 .padding(horizontal = colPadH)
                 .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(KumaColors.SurfaceContainerHigh)
-                .clickable { showRepsDialog = true }
+                .background(
+                    if (isHoldingThisSet) activeColors.accentFill.copy(alpha = 0.22f)
+                    else KumaColors.SurfaceContainerHigh
+                )
+                .then(
+                    if (isHoldingThisSet) Modifier.border(1.dp, activeColors.accentFill, RoundedCornerShape(8.dp))
+                    else Modifier
+                )
+                .clickable {
+                    if (isTimed) showDurationDialog = true else showRepsDialog = true
+                }
                 .padding(horizontal = 2.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
+            val cellText = when {
+                isHoldingThisSet && holdTimerRemainingSec != null ->
+                    com.bearbones.kumalift.features.timer.formatFloatingTimerClock(holdTimerRemainingSec)
+                isTimed -> s.secondsShort(effectiveDurationSec)
+                else -> "${set.reps}"
+            }
             KumaFitText(
-                text = "${set.reps}",
+                text = cellText,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 minFontSize = 9.5.sp,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    color = KumaColors.TextWhite
+                    color = if (isHoldingThisSet) activeColors.accentText else KumaColors.TextWhite,
+                    fontFeatureSettings = "tnum"
                 )
             )
         }

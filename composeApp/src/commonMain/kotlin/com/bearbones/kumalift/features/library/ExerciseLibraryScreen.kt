@@ -182,13 +182,14 @@ fun ExerciseLibraryScreen(
                 LibraryOverlayTarget.CREATE -> {
                     CreateExerciseScreen(
                         onNavigateBack = { isCreatingExercise = false },
-                        onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType ->
+                        onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType, isIsometric ->
                             val created = exerciseRepository.addCustomExercise(
                                 name = name,
                                 primaryMuscle = primaryMuscle,
                                 equipment = equipment,
                                 secondaryMuscles = secondaryMuscles,
-                                movementType = movementType
+                                movementType = movementType,
+                                isIsometric = isIsometric
                             )
                             isCreatingExercise = false
                             selectedExerciseId = created.id

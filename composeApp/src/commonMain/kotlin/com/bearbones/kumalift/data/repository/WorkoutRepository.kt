@@ -94,7 +94,8 @@ class ExerciseRepository(
         primaryMuscle: MuscleGroup,
         equipment: Equipment,
         secondaryMuscles: List<MuscleGroup> = emptyList(),
-        movementType: MovementType = MovementType.COMPOUND
+        movementType: MovementType = MovementType.COMPOUND,
+        isIsometric: Boolean = false
     ): Exercise {
         val cleanId = IdGenerator.customExerciseId(name)
         val newEx = Exercise(
@@ -106,7 +107,8 @@ class ExerciseRepository(
             equipment = equipment,
             equipmentDetail = "",
             movementType = movementType,
-            defaultIncrementKg = 2.5
+            defaultIncrementKg = 2.5,
+            isIsometric = isIsometric || Exercise.looksLikeIsometricHoldName(name)
         )
         // Prepend to top of list so the user immediately sees the new exercise in the catalog
         _exercises.update { current ->
@@ -232,13 +234,19 @@ class PersonalRecordRepository(
             val grouped = prs.groupBy { it.exerciseId }
             val sanitized = mutableListOf<PersonalRecord>()
             for ((exerciseId, list) in grouped) {
-                if (list.size > 1) {
-                    val best = list.maxWithOrNull(compareBy({ it.weightKg }, { it.reps })) ?: list.first()
-                    sanitized.add(best)
+                val timedBest = list.filter { it.isTimedPr }
+                    .maxWithOrNull(compareBy<PersonalRecord>({ it.durationSeconds ?: 0 }, { it.weightKg }))
+                val bwBest = list.filter { it.isBodyweightRepsPr || it.prTier == "Max Reps PR" }
+                    .maxByOrNull { it.reps }
+                val weightedPrs = list.filterNot { it.isTimedPr || it.isBodyweightRepsPr || it.prTier == "Max Reps PR" }
+                val weightedBest = if (weightedPrs.size > 1) {
+                    weightedPrs.maxWithOrNull(compareBy({ it.weightKg }, { it.reps }))
+                } else weightedPrs.firstOrNull()
+                val kept = listOfNotNull(weightedBest, bwBest, timedBest).distinct()
+                sanitized.addAll(kept)
+                if (kept.size != list.size) {
                     databaseRepo?.deletePersonalRecordsForExercise(exerciseId)
-                    databaseRepo?.savePersonalRecord(best)
-                } else {
-                    sanitized.addAll(list)
+                    kept.forEach { databaseRepo?.savePersonalRecord(it) }
                 }
             }
             return sanitized
@@ -250,13 +258,88 @@ class PersonalRecordRepository(
         weightKg: Double,
         reps: Int,
         sourceSetId: String? = null,
-        setType: SetType = SetType.NORMAL
+        setType: SetType = SetType.NORMAL,
+        durationSeconds: Int? = null
     ): PersonalRecord? {
         // Exclude WARMUP and DROP sets from PR eligibility per spec
         if (setType == SetType.WARMUP || setType == SetType.DROP) return null
-        if (!weightKg.isFinite() || weightKg <= 0.0 || reps <= 0) return null
+        if (!weightKg.isFinite() || weightKg < 0.0) return null
 
         val calcSettings = calculationSettingsProvider()
+        val exercisePrs = _prs.value.filter { it.exerciseId == exercise.id }
+
+        // 1. Timed / Isometric Hold PR ("Duration PR")
+        if (durationSeconds != null && durationSeconds > 0) {
+            val bestTimed = exercisePrs.filter { it.isTimedPr }
+                .maxWithOrNull(compareBy<PersonalRecord>({ it.durationSeconds ?: 0 }, { it.weightKg }))
+            val isDurationPr = bestTimed == null ||
+                durationSeconds > (bestTimed.durationSeconds ?: 0) ||
+                (durationSeconds == (bestTimed.durationSeconds ?: 0) && weightKg > bestTimed.weightKg)
+            if (!isDurationPr) return null
+
+            val now = currentEpochMillis()
+            val newPr = PersonalRecord(
+                exerciseId = exercise.id,
+                exerciseName = exercise.name,
+                weightKg = weightKg,
+                reps = 0,
+                estimated1RmKg = 0.0,
+                dateAchieved = formatDateEpoch(now, dateFormatProvider()),
+                deltaWeightKg = 0.0,
+                prTier = "Duration PR",
+                dateAchievedEpochMs = now,
+                sourceSetId = sourceSetId,
+                durationSeconds = durationSeconds
+            )
+            _prs.update { list ->
+                list.filterNot { it.exerciseId == exercise.id && (it.isTimedPr || it.prTier == "Duration PR") } + newPr
+            }
+            if (bestTimed != null && bestTimed.sourceSetId != null) {
+                databaseRepo?.deletePersonalRecordBySourceSet(bestTimed.sourceSetId)
+            }
+            databaseRepo?.savePersonalRecord(newPr)
+            KumaLogger.i("PersonalRecord", "New Duration PR detected for ${exercise.name}: ${durationSeconds}s (${weightKg}kg)")
+            return newPr
+        }
+
+        if (reps <= 0) return null
+
+        // 2. Bodyweight (0 kg added load) Max Reps PR
+        if (weightKg == 0.0) {
+            if (exercise.equipment != Equipment.BODYWEIGHT) return null
+            val existingMaxRepsPr = exercisePrs
+                .filter { it.isBodyweightRepsPr || it.prTier == "Max Reps PR" }
+                .maxByOrNull { it.reps }
+            val currentMaxBwReps = maxOf(
+                existingMaxRepsPr?.reps ?: 0,
+                if (exercise.currentPrWeightKg == 0.0) (exercise.currentPrReps ?: 0) else 0
+            )
+            if (reps <= currentMaxBwReps) return null
+
+            val now = currentEpochMillis()
+            val newPr = PersonalRecord(
+                exerciseId = exercise.id,
+                exerciseName = exercise.name,
+                weightKg = 0.0,
+                reps = reps,
+                estimated1RmKg = 0.0,
+                dateAchieved = formatDateEpoch(now, dateFormatProvider()),
+                deltaWeightKg = 0.0,
+                prTier = "Max Reps PR",
+                dateAchievedEpochMs = now,
+                sourceSetId = sourceSetId
+            )
+            _prs.update { list ->
+                list.filterNot { it.exerciseId == exercise.id && (it.isBodyweightRepsPr || it.prTier == "Max Reps PR") } + newPr
+            }
+            if (existingMaxRepsPr != null && existingMaxRepsPr.sourceSetId != null) {
+                databaseRepo?.deletePersonalRecordBySourceSet(existingMaxRepsPr.sourceSetId)
+            }
+            databaseRepo?.savePersonalRecord(newPr)
+            KumaLogger.i("PersonalRecord", "New Max Reps PR detected for ${exercise.name}: 0kg x $reps")
+            return newPr
+        }
+
         val e1rm = OneRepMaxCalculator.calculate(
             weightKg = weightKg,
             reps = reps,
@@ -269,7 +352,6 @@ class PersonalRecordRepository(
         val hasE1rmMetric = calcSettings.prMetrics.contains(PrMetricType.E1RM)
         val hasSetVolumeMetric = calcSettings.prMetrics.contains(PrMetricType.SET_VOLUME)
 
-        val exercisePrs = _prs.value.filter { it.exerciseId == exercise.id }
         val currentMaxWeight = maxOf(exercisePrs.maxOfOrNull { it.weightKg } ?: 0.0, exercise.currentPrWeightKg ?: 0.0)
 
         val baselineE1rm = if (exercise.currentPrWeightKg != null && exercise.currentPrWeightKg > 0.0) {
@@ -350,15 +432,20 @@ class PersonalRecordRepository(
 
             _prs.update { list ->
                 if (calcSettings.repRangePrs) {
-                    list.filterNot { it.exerciseId == exercise.id && it.reps == reps } + storedPr
+                    list.filterNot { it.exerciseId == exercise.id && it.reps == reps && !it.isBodyweightRepsPr && !it.isTimedPr } + storedPr
                 } else {
-                    list.filterNot { it.exerciseId == exercise.id } + storedPr
+                    val preservedSpecialPrs = list.filter { it.exerciseId == exercise.id && (it.isBodyweightRepsPr || it.isTimedPr) }
+                    list.filterNot { it.exerciseId == exercise.id } + preservedSpecialPrs + storedPr
                 }
             }
 
             // T5: Side effects run strictly outside StateFlow.update
             if (!calcSettings.repRangePrs) {
-                databaseRepo?.deletePersonalRecordsForExercise(exercise.id)
+                databaseRepo?.let { db ->
+                    val preserved = _prs.value.filter { it.exerciseId == exercise.id && (it.isBodyweightRepsPr || it.isTimedPr) }
+                    db.deletePersonalRecordsForExercise(exercise.id)
+                    preserved.forEach { db.savePersonalRecord(it) }
+                }
             }
             databaseRepo?.savePersonalRecord(storedPr)
             KumaLogger.i("PersonalRecord", "New PR detected for ${exercise.name}: ${weightKg}kg x $reps ($tier)")
@@ -397,15 +484,63 @@ class PersonalRecordRepository(
         var bestWeightPr: PersonalRecord? = null
         var bestE1rmPr: PersonalRecord? = null
         var bestSetVolPr: PersonalRecord? = null
+        var bestMaxRepsPr: PersonalRecord? = null
+        var bestDurationPr: PersonalRecord? = null
         var maxWeight = baselineWeight
         var maxE1rm = baselineE1rm
         var maxSetVolume = baselineSetVolume
+        var maxBwReps = if (baselineExercise?.currentPrWeightKg == 0.0) (baselineExercise.currentPrReps ?: 0) else 0
+        var maxDurationSec = 0
+        var maxDurationWeight = -1.0
 
         for (workout in sortedWorkouts) {
             for (we in workout.exercises.filter { it.exercise.id == exerciseId }) {
                 for (set in we.sets.filter { it.isCompleted }) {
                     if (set.setType == SetType.WARMUP || set.setType == SetType.DROP) continue
-                    if (!set.weightKg.isFinite() || set.weightKg <= 0.0 || set.reps <= 0) continue
+                    if (!set.weightKg.isFinite() || set.weightKg < 0.0) continue
+
+                    val durSec = set.durationSeconds
+                    if (durSec != null && durSec > 0) {
+                        if (durSec > maxDurationSec || (durSec == maxDurationSec && set.weightKg > maxDurationWeight)) {
+                            maxDurationSec = durSec
+                            maxDurationWeight = set.weightKg
+                            bestDurationPr = PersonalRecord(
+                                exerciseId = exerciseId,
+                                exerciseName = we.exercise.name,
+                                weightKg = set.weightKg,
+                                reps = 0,
+                                estimated1RmKg = 0.0,
+                                dateAchieved = formatDateEpoch(workout.startTimeEpochMs, dateFormatProvider()),
+                                deltaWeightKg = 0.0,
+                                prTier = "Duration PR",
+                                dateAchievedEpochMs = workout.startTimeEpochMs,
+                                sourceSetId = set.id,
+                                durationSeconds = durSec
+                            )
+                        }
+                        continue
+                    }
+
+                    if (set.reps <= 0) continue
+
+                    if (set.weightKg == 0.0) {
+                        if (we.exercise.equipment == Equipment.BODYWEIGHT && set.reps > maxBwReps) {
+                            maxBwReps = set.reps
+                            bestMaxRepsPr = PersonalRecord(
+                                exerciseId = exerciseId,
+                                exerciseName = we.exercise.name,
+                                weightKg = 0.0,
+                                reps = set.reps,
+                                estimated1RmKg = 0.0,
+                                dateAchieved = formatDateEpoch(workout.startTimeEpochMs, dateFormatProvider()),
+                                deltaWeightKg = 0.0,
+                                prTier = "Max Reps PR",
+                                dateAchievedEpochMs = workout.startTimeEpochMs,
+                                sourceSetId = set.id
+                            )
+                        }
+                        continue
+                    }
 
                     val e1rm = OneRepMaxCalculator.calculate(
                         weightKg = set.weightKg,
@@ -490,6 +625,8 @@ class PersonalRecordRepository(
                 ) {
                     add(bestSetVolPr)
                 }
+                if (bestMaxRepsPr != null) add(bestMaxRepsPr)
+                if (bestDurationPr != null) add(bestDurationPr)
             }
         } else {
             buildList {
@@ -497,6 +634,8 @@ class PersonalRecordRepository(
                 if (hasSetVolumeMetric && bestSetVolPr != null && bestSetVolPr.sourceSetId != overallBest?.sourceSetId) {
                     add(bestSetVolPr)
                 }
+                if (bestMaxRepsPr != null) add(bestMaxRepsPr)
+                if (bestDurationPr != null) add(bestDurationPr)
             }
         }
 
@@ -571,6 +710,142 @@ class WorkoutRepository(
 
     private val repoScope = CoroutineScope(Dispatchers.Default)
 
+    private val holdTimer = com.bearbones.kumalift.core.timer.IsometricHoldTimer(
+        scope = repoScope,
+        onTickLast3 = { rem ->
+            val settings = com.bearbones.kumalift.core.timer.RestTimerCoordinator.userSettingsProvider?.invoke()
+            if (settings != null && settings.notifications.countdownBeeps) {
+                com.bearbones.kumalift.core.sound.SoundManager.trigger(
+                    com.bearbones.kumalift.core.sound.SoundEvent.TICK,
+                    settings,
+                    secondsRemaining = rem
+                )
+            }
+        },
+        onCompleted = { weId, setId, completedSec ->
+            completeTimedSetFromCountdown(weId, setId, completedSec)
+        }
+    )
+    val holdTimerState: StateFlow<com.bearbones.kumalift.core.timer.HoldCountdownState> = holdTimer.state
+
+    fun startHoldCountdown(exerciseId: String, setId: String, durationSeconds: Int? = null) {
+        val workout = _activeWorkout.value ?: return
+        val we = workout.exercises.find { it.id == exerciseId || it.exercise.id == exerciseId } ?: return
+        val set = we.sets.find { it.id == setId } ?: return
+        val sec = (durationSeconds ?: set.durationSeconds ?: set.targetDurationSeconds ?: 45).coerceIn(1, 3600)
+        holdTimer.start(we.id, set.id, we.exercise.name, set.setNumber, sec)
+    }
+
+    fun pauseHoldCountdown() {
+        holdTimer.pause()
+    }
+
+    fun resumeHoldCountdown() {
+        holdTimer.resume()
+    }
+
+    fun cancelHoldCountdown() {
+        holdTimer.cancel()
+    }
+
+    fun finishHoldCountdownEarly() {
+        val stopped = holdTimer.stopAndReturnElapsed() ?: return
+        completeTimedSetFromCountdown(
+            exerciseId = stopped.workoutExerciseId,
+            setId = stopped.setId,
+            completedSeconds = stopped.elapsedSeconds
+        )
+    }
+
+    private fun completeTimedSetFromCountdown(
+        exerciseId: String,
+        setId: String,
+        completedSeconds: Int
+    ) {
+        val safeSec = completedSeconds.coerceIn(1, 3600)
+        var completedSet: SetLog? = null
+        var exerciseForPr: Exercise? = null
+        var targetExercise: WorkoutExercise? = null
+
+        _activeWorkout.update { current ->
+            completedSet = null
+            exerciseForPr = null
+            targetExercise = null
+            if (current == null) return@update null
+            val hasDirectMatch = current.exercises.any { it.id == exerciseId }
+            current.copy(
+                exercises = current.exercises.map { we ->
+                    val isMatch = if (hasDirectMatch) we.id == exerciseId else (we.id == exerciseId || we.exercise.id == exerciseId)
+                    if (isMatch) {
+                        val updatedSets = we.sets.map { s ->
+                            if (s.id == setId) {
+                                s.copy(
+                                    durationSeconds = safeSec,
+                                    reps = 0,
+                                    isCompleted = true
+                                ).also {
+                                    completedSet = it
+                                    exerciseForPr = we.exercise
+                                }
+                            } else s
+                        }
+                        we.copy(sets = updatedSets).also { targetExercise = it }
+                    } else we
+                }
+            )
+        }
+        val active = _activeWorkout.value ?: return
+        databaseRepo?.saveActiveWorkout(active)
+
+        val doneSet = completedSet
+        val ex = exerciseForPr
+        var isPr = false
+        if (ex != null && doneSet != null) {
+            val pr = prRepository.detectAndRecordPr(
+                exercise = ex,
+                weightKg = doneSet.weightKg,
+                reps = 0,
+                sourceSetId = doneSet.id,
+                setType = doneSet.setType,
+                durationSeconds = safeSec
+            )
+            if (pr != null) {
+                isPr = true
+                _activeWorkout.update { w ->
+                    w?.copy(
+                        exercises = w.exercises.map { we ->
+                            we.copy(sets = we.sets.map { s -> if (s.id == setId) s.copy(isPr = true) else s })
+                        }
+                    )
+                }
+                databaseRepo?.saveActiveWorkout(_activeWorkout.value)
+            }
+        }
+
+        val settings = com.bearbones.kumalift.core.timer.RestTimerCoordinator.userSettingsProvider?.invoke()
+        if (settings != null) {
+            com.bearbones.kumalift.core.sound.SoundManager.trigger(
+                if (isPr) com.bearbones.kumalift.core.sound.SoundEvent.PR else com.bearbones.kumalift.core.sound.SoundEvent.SET_DONE,
+                settings
+            )
+            if (settings.logging.restTimerAutoStart && targetExercise != null && doneSet != null) {
+                val restSec = doneSet.restTimerSeconds?.takeIf { it > 0 }
+                    ?: targetExercise!!.restTimerSeconds.takeIf { it > 0 }
+                    ?: if (settings.logging.restTimerSeparateByType) {
+                        if (targetExercise!!.exercise.movementType == MovementType.COMPOUND) {
+                            settings.logging.restTimerCompoundSec
+                        } else {
+                            settings.logging.restTimerIsolationSec
+                        }
+                    } else {
+                        settings.logging.restTimerDefaultSec
+                    }
+                com.bearbones.kumalift.core.timer.RestTimerCoordinator.getOrCreateTimer()
+                    .start(restSec.coerceAtLeast(1), targetExercise!!.exercise.name)
+            }
+        }
+    }
+
     init {
         // T1: Restore completed workouts from local database
         val savedCompleted = databaseRepo?.getCompletedWorkouts() ?: emptyList()
@@ -606,6 +881,7 @@ class WorkoutRepository(
 
     fun reloadFromDatabase() {
         val db = databaseRepo ?: return
+        holdTimer.cancel()
         com.bearbones.kumalift.core.timer.RestTimerCoordinator.dismiss()
         _completedWorkouts.value = db.getCompletedWorkouts()
         _activeWorkout.value = db.loadActiveWorkout(staleWorkoutHours)
@@ -689,10 +965,14 @@ class WorkoutRepository(
             val previousSet = findPreviousSet(exercise.id, prefillSource)
             // Bodyweight default is 0 added weight, barbell/dumbbell default from target, previous, or starting weight
             val isBodyweight = exercise.equipment == Equipment.BODYWEIGHT
+            val isTimed = exercise.isIsometricTimed()
             val defaultWeight = config.targetWeightKg
                 ?: previousSet?.weightKg
-                ?: (if (isBodyweight) 0.0 else (exercise.currentPrWeightKg?.let { it * 0.75 } ?: 20.0))
-            val defaultReps = if (config.targetReps > 0) config.targetReps else (previousSet?.reps ?: 8)
+                ?: (if (isBodyweight || isTimed) 0.0 else (exercise.currentPrWeightKg?.let { it * 0.75 } ?: 20.0))
+            val defaultReps = if (isTimed) 0 else if (config.targetReps > 0) config.targetReps else (previousSet?.reps ?: 8)
+            val defaultDurationSec = if (isTimed) {
+                config.targetDurationSeconds ?: previousSet?.durationSeconds ?: 45
+            } else null
 
             val baseSets = config.effectiveSets
             val effectiveSetsList = if (isDeload && baseSets.size > 1) {
@@ -709,9 +989,11 @@ class WorkoutRepository(
 
             val sets = effectiveSetsList.mapIndexed { setIndex, setConfig ->
                 val targetWeight = setConfig.targetWeightKg ?: defaultWeight
-                val targetReps = if (setConfig.targetReps > 0) setConfig.targetReps else defaultReps
+                val targetReps = if (isTimed) 0 else if (setConfig.targetReps > 0) setConfig.targetReps else defaultReps
+                val targetDur = if (isTimed) (setConfig.targetDurationSeconds ?: defaultDurationSec) else null
                 val prevWeight = setConfig.previousWeightKg ?: previousSet?.weightKg
-                val prevReps = setConfig.previousReps ?: previousSet?.reps
+                val prevReps = if (isTimed) null else (setConfig.previousReps ?: previousSet?.reps)
+                val prevDur = if (isTimed) (setConfig.previousDurationSeconds ?: previousSet?.durationSeconds) else null
                 SetLog(
                     id = IdGenerator.setId(exercise.id, setIndex + 1),
                     setNumber = setIndex + 1,
@@ -721,10 +1003,13 @@ class WorkoutRepository(
                     rpe = setConfig.targetRpe,
                     isCompleted = false,
                     targetWeightKg = targetWeight,
-                    targetReps = targetReps,
+                    targetReps = if (isTimed) null else targetReps,
                     previousWeightKg = prevWeight,
                     previousReps = prevReps,
-                    restTimerSeconds = setConfig.restTimerSeconds
+                    restTimerSeconds = setConfig.restTimerSeconds,
+                    durationSeconds = targetDur,
+                    targetDurationSeconds = targetDur,
+                    previousDurationSeconds = prevDur
                 )
             }
             WorkoutExercise(
@@ -819,6 +1104,10 @@ class WorkoutRepository(
             currentWorkout.copy(exercises = updatedExercises)
         }
 
+        if (holdTimer.state.value.setId == setId) {
+            holdTimer.cancel()
+        }
+
         // T5: Side effects run strictly outside update lambda
         val updatedWorkout = _activeWorkout.value ?: return
         databaseRepo?.saveActiveWorkout(updatedWorkout)
@@ -829,7 +1118,8 @@ class WorkoutRepository(
                 weightKg = completedSet!!.weightKg,
                 reps = completedSet!!.reps,
                 sourceSetId = completedSet!!.id,
-                setType = completedSet!!.setType
+                setType = completedSet!!.setType,
+                durationSeconds = completedSet!!.durationSeconds
             )
             if (pr != null) {
                 _activeWorkout.update { w ->
@@ -917,6 +1207,39 @@ class WorkoutRepository(
         databaseRepo?.saveActiveWorkout(_activeWorkout.value ?: active)
     }
 
+    fun updateSetDuration(exerciseId: String, setId: String, durationSeconds: Int) {
+        var touchedExerciseId: String? = null
+        var touchedCompletedSet = false
+        val safeDuration = durationSeconds.coerceIn(1, 3600)
+        _activeWorkout.update { currentWorkout ->
+            touchedExerciseId = null
+            touchedCompletedSet = false
+            if (currentWorkout == null) return@update null
+            val hasDirectMatch = currentWorkout.exercises.any { it.id == exerciseId }
+            val updatedExercises = currentWorkout.exercises.map { we ->
+                val isMatch = if (hasDirectMatch) we.id == exerciseId else (we.id == exerciseId || we.exercise.id == exerciseId)
+                if (isMatch) {
+                    val updatedSets = we.sets.map { set ->
+                        if (set.id == setId) {
+                            if (set.isCompleted) {
+                                touchedExerciseId = we.exercise.id
+                                touchedCompletedSet = true
+                            }
+                            set.copy(durationSeconds = safeDuration, reps = 0)
+                        } else set
+                    }
+                    we.copy(sets = updatedSets)
+                } else we
+            }
+            currentWorkout.copy(exercises = updatedExercises)
+        }
+        val active = _activeWorkout.value ?: return
+        if (touchedCompletedSet && touchedExerciseId != null) {
+            syncActiveExercisePrs(touchedExerciseId!!)
+        }
+        databaseRepo?.saveActiveWorkout(_activeWorkout.value ?: active)
+    }
+
     fun updateSetType(exerciseId: String, setId: String, setType: SetType) {
         var touchedExerciseId: String? = null
         var touchedCompletedSet = false
@@ -967,7 +1290,13 @@ class WorkoutRepository(
         databaseRepo?.saveActiveWorkout(_activeWorkout.value)
     }
 
-    fun updateSetPrevious(exerciseId: String, setId: String, previousWeightKg: Double?, previousReps: Int?) {
+    fun updateSetPrevious(
+        exerciseId: String,
+        setId: String,
+        previousWeightKg: Double?,
+        previousReps: Int?,
+        previousDurationSeconds: Int? = null
+    ) {
         _activeWorkout.update { currentWorkout ->
             if (currentWorkout == null) return@update null
             val hasDirectMatch = currentWorkout.exercises.any { it.id == exerciseId }
@@ -975,7 +1304,13 @@ class WorkoutRepository(
                 val isMatch = if (hasDirectMatch) we.id == exerciseId else (we.id == exerciseId || we.exercise.id == exerciseId)
                 if (isMatch) {
                     val updatedSets = we.sets.map { set ->
-                        if (set.id == setId) set.copy(previousWeightKg = previousWeightKg, previousReps = previousReps) else set
+                        if (set.id == setId) {
+                            set.copy(
+                                previousWeightKg = previousWeightKg,
+                                previousReps = previousReps,
+                                previousDurationSeconds = previousDurationSeconds
+                            )
+                        } else set
                     }
                     we.copy(sets = updatedSets)
                 } else we
@@ -1045,17 +1380,22 @@ class WorkoutRepository(
                 val isMatch = if (hasDirectMatch) we.id == exerciseId else (we.id == exerciseId || we.exercise.id == exerciseId)
                 if (isMatch) {
                     val lastSet = we.sets.lastOrNull()
+                    val isTimed = we.exercise.isIsometricTimed()
                     val newSetNum = we.sets.size + 1
+                    val newDur = if (isTimed) (lastSet?.durationSeconds ?: lastSet?.targetDurationSeconds ?: 45) else null
                     val newSet = SetLog(
                         id = IdGenerator.setId(we.exercise.id, newSetNum),
                         setNumber = newSetNum,
                         setType = SetType.NORMAL,
-                        weightKg = lastSet?.weightKg ?: (if (we.exercise.equipment == Equipment.BODYWEIGHT) 0.0 else 20.0),
-                        reps = lastSet?.reps ?: 10,
+                        weightKg = lastSet?.weightKg ?: (if (we.exercise.equipment == Equipment.BODYWEIGHT || isTimed) 0.0 else 20.0),
+                        reps = if (isTimed) 0 else (lastSet?.reps ?: 10),
                         isCompleted = false,
                         previousWeightKg = lastSet?.weightKg,
-                        previousReps = lastSet?.reps,
-                        restTimerSeconds = lastSet?.restTimerSeconds ?: we.restTimerSeconds
+                        previousReps = if (isTimed) null else lastSet?.reps,
+                        restTimerSeconds = lastSet?.restTimerSeconds ?: we.restTimerSeconds,
+                        durationSeconds = newDur,
+                        targetDurationSeconds = newDur,
+                        previousDurationSeconds = if (isTimed) lastSet?.durationSeconds else null
                     )
                     we.copy(sets = we.sets + newSet)
                 } else we
@@ -1080,6 +1420,9 @@ class WorkoutRepository(
             }
             currentWorkout.copy(exercises = updatedExercises)
         }
+        if (holdTimer.state.value.setId == setId) {
+            holdTimer.cancel()
+        }
         if (targetExercise != null) {
             syncActiveExercisePrs(targetExercise.id)
         } else {
@@ -1093,11 +1436,13 @@ class WorkoutRepository(
         _activeWorkout.update { currentWorkout ->
             if (currentWorkout == null) return@update null
             val isBodyweight = exercise.equipment == Equipment.BODYWEIGHT
+            val isTimed = exercise.isIsometricTimed()
             val logSettings = loggingSettingsProvider()
             val previousSet = findPreviousSet(exercise.id, logSettings.prefillSource)
             val defaultWeight = previousSet?.weightKg
-                ?: if (isBodyweight) 0.0 else (exercise.currentPrWeightKg?.let { it * 0.7 } ?: 20.0)
-            val defaultReps = previousSet?.reps ?: 10
+                ?: if (isBodyweight || isTimed) 0.0 else (exercise.currentPrWeightKg?.let { it * 0.7 } ?: 20.0)
+            val defaultReps = if (isTimed) 0 else (previousSet?.reps ?: 10)
+            val defaultDur = if (isTimed) (previousSet?.durationSeconds ?: 45) else null
 
             val count = maxOf(1, minOf(logSettings.defaultSetCount, 10))
             val sets = (1..count).map { setIndex ->
@@ -1109,9 +1454,12 @@ class WorkoutRepository(
                     reps = defaultReps,
                     isCompleted = false,
                     targetWeightKg = defaultWeight,
-                    targetReps = defaultReps,
+                    targetReps = if (isTimed) null else defaultReps,
                     previousWeightKg = previousSet?.weightKg,
-                    previousReps = previousSet?.reps
+                    previousReps = if (isTimed) null else previousSet?.reps,
+                    durationSeconds = defaultDur,
+                    targetDurationSeconds = defaultDur,
+                    previousDurationSeconds = if (isTimed) previousSet?.durationSeconds else null
                 )
             }
             val defaultRestSec = if (logSettings.restTimerSeparateByType) {
@@ -1158,6 +1506,9 @@ class WorkoutRepository(
         val exerciseToRemove = _activeWorkout.value?.exercises?.find { it.id == workoutExerciseId || it.exercise.id == workoutExerciseId }
         val targetExerciseId = exerciseToRemove?.exercise?.id
         val setIds = exerciseToRemove?.sets?.map { it.id } ?: emptyList()
+        if (holdTimer.state.value.setId in setIds) {
+            holdTimer.cancel()
+        }
         _activeWorkout.update { currentWorkout ->
             if (currentWorkout == null) return@update null
             currentWorkout.copy(exercises = currentWorkout.exercises.filterNot { it.id == workoutExerciseId || it.exercise.id == workoutExerciseId })
@@ -1324,6 +1675,9 @@ class WorkoutRepository(
             current.copy(isPaused = true, pausedAtEpochMs = now).also { changed = it }
         }
         val updated = changed ?: return
+        if (holdTimer.state.value.isRunning) {
+            holdTimer.pause()
+        }
         databaseRepo?.saveActiveWorkout(updated)
         KumaLogger.i("WorkoutRepository", "Paused workout '${updated.title}' (${updated.id})")
     }
@@ -1342,6 +1696,9 @@ class WorkoutRepository(
             ).also { changed = it }
         }
         val updated = changed ?: return
+        if (holdTimer.state.value.isRunning) {
+            holdTimer.pause()
+        }
         databaseRepo?.saveActiveWorkout(updated)
         KumaLogger.i("WorkoutRepository", "Resumed workout '${updated.title}' (${updated.id})")
     }
@@ -1387,6 +1744,7 @@ class WorkoutRepository(
         )
 
         _completedWorkouts.update { listOf(finished) + it }
+        holdTimer.cancel()
         com.bearbones.kumalift.core.timer.RestTimerCoordinator.dismiss()
 
         // T1: Persist to database and clear active state
@@ -1468,6 +1826,7 @@ class WorkoutRepository(
                 prRepository.recomputePersonalRecordsForExercise(exId, _completedWorkouts.value, calcSettings)
             }
         }
+        holdTimer.cancel()
         com.bearbones.kumalift.core.timer.RestTimerCoordinator.dismiss()
         databaseRepo?.clearActiveWorkout()
         if (smartwatchSettingsProvider().companionEnabled) {
@@ -1485,7 +1844,9 @@ class WorkoutRepository(
         val candidates = workingSets.ifEmpty { sets }
 
         return when (prefillSource) {
-            PrefillSource.BEST_SET -> candidates.maxByOrNull { it.weightKg }
+            PrefillSource.BEST_SET -> candidates.maxWithOrNull(
+                compareBy<SetLog>({ it.weightKg }, { it.durationSeconds ?: 0 }, { it.reps })
+            )
             PrefillSource.LAST_SESSION -> candidates.firstOrNull()
             PrefillSource.NONE -> null
         }

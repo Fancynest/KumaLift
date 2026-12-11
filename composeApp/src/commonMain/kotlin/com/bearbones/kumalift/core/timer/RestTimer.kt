@@ -495,3 +495,145 @@ class RestTimer(private val scope: CoroutineScope) {
         }
     }
 }
+
+data class HoldCountdownState(
+    val workoutExerciseId: String = "",
+    val setId: String = "",
+    val exerciseName: String = "",
+    val setNumber: Int = 1,
+    val totalSeconds: Int = 45,
+    val remainingSeconds: Int = 45,
+    val isRunning: Boolean = false,
+    val isPaused: Boolean = false
+) {
+    val isActive: Boolean get() = setId.isNotBlank() && (isRunning || isPaused)
+    val elapsedSeconds: Int get() = (totalSeconds - remainingSeconds).coerceIn(1, maxOf(1, totalSeconds))
+}
+
+/**
+ * Monotonic countdown timer for isometric hold sets (e.g. Plank, Wall Sit, Dead Hang).
+ */
+class IsometricHoldTimer(
+    private val scope: CoroutineScope,
+    private val onTickLast3: (remainingSeconds: Int) -> Unit = {},
+    private val onCompleted: (workoutExerciseId: String, setId: String, completedSeconds: Int) -> Unit = { _, _, _ -> }
+) {
+    private val _state = MutableStateFlow(HoldCountdownState())
+    val state: StateFlow<HoldCountdownState> = _state.asStateFlow()
+
+    @Volatile
+    private var job: Job? = null
+    @Volatile
+    private var generation: Long = 0L
+    @Volatile
+    private var targetEndElapsedMs: Long = 0L
+    private var lastTickedSecond: Int = -1
+
+    fun start(
+        workoutExerciseId: String,
+        setId: String,
+        exerciseName: String,
+        setNumber: Int,
+        durationSeconds: Int
+    ) {
+        val safeTotal = durationSeconds.coerceIn(1, 3600)
+        startInternal(workoutExerciseId, setId, exerciseName, setNumber, safeTotal, safeTotal)
+    }
+
+    private fun startInternal(
+        workoutExerciseId: String,
+        setId: String,
+        exerciseName: String,
+        setNumber: Int,
+        totalSeconds: Int,
+        remainingSeconds: Int
+    ) {
+        job?.cancel()
+        val gen = ++generation
+        lastTickedSecond = -1
+        targetEndElapsedMs = monotonicElapsedRealtimeMs() + remainingSeconds * 1000L
+        _state.value = HoldCountdownState(
+            workoutExerciseId = workoutExerciseId,
+            setId = setId,
+            exerciseName = exerciseName,
+            setNumber = setNumber,
+            totalSeconds = totalSeconds,
+            remainingSeconds = remainingSeconds,
+            isRunning = true,
+            isPaused = false
+        )
+        job = scope.launch(Dispatchers.Default) {
+            while (isActive && gen == generation) {
+                delay(250)
+                if (!isActive || gen != generation) break
+                val cur = _state.value
+                if (!cur.isRunning) break
+                val diffMs = targetEndElapsedMs - monotonicElapsedRealtimeMs()
+                val rem = if (diffMs >= 0L) ((diffMs + 999L) / 1000L).toInt() else 0
+                if (rem <= 0) {
+                    if (gen == generation) {
+                        val completedState = cur
+                        _state.value = HoldCountdownState()
+                        onCompleted(
+                            completedState.workoutExerciseId,
+                            completedState.setId,
+                            completedState.totalSeconds
+                        )
+                    }
+                    break
+                } else if (rem != cur.remainingSeconds && gen == generation) {
+                    _state.compareAndSet(cur, cur.copy(remainingSeconds = rem))
+                    if (rem in 1..3 && rem != lastTickedSecond) {
+                        lastTickedSecond = rem
+                        onTickLast3(rem)
+                    }
+                }
+            }
+        }
+    }
+
+    fun pause() {
+        val cur = _state.value
+        if (!cur.isRunning) return
+        generation++
+        job?.cancel()
+        job = null
+        val diffMs = targetEndElapsedMs - monotonicElapsedRealtimeMs()
+        val rem = ((diffMs + 999L) / 1000L).toInt().coerceIn(1, cur.totalSeconds)
+        _state.compareAndSet(cur, cur.copy(remainingSeconds = rem, isRunning = false, isPaused = true))
+    }
+
+    fun resume() {
+        val cur = _state.value
+        if (!cur.isPaused || cur.setId.isBlank()) return
+        startInternal(
+            cur.workoutExerciseId,
+            cur.setId,
+            cur.exerciseName,
+            cur.setNumber,
+            cur.totalSeconds,
+            cur.remainingSeconds.coerceAtLeast(1)
+        )
+    }
+
+    fun stopAndReturnElapsed(): HoldCountdownState? {
+        val cur = _state.value
+        if (!cur.isActive) return null
+        val snapshot = if (cur.isRunning) {
+            val diffMs = targetEndElapsedMs - monotonicElapsedRealtimeMs()
+            val rem = ((diffMs + 999L) / 1000L).toInt().coerceIn(0, cur.totalSeconds)
+            cur.copy(remainingSeconds = rem)
+        } else cur
+        cancel()
+        return snapshot
+    }
+
+    fun cancel() {
+        generation++
+        job?.cancel()
+        job = null
+        lastTickedSecond = -1
+        targetEndElapsedMs = 0L
+        _state.value = HoldCountdownState()
+    }
+}

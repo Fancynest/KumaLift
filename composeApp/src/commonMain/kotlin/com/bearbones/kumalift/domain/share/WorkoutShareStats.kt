@@ -230,26 +230,29 @@ object WorkoutShareStatsBuilder {
 
         val topSetEntry = workout.exercises
             .mapNotNull { we -> we.topSet?.let { top -> we to top } }
-            .maxWithOrNull(compareBy({ it.second.weightKg }, { it.second.reps }))
-        val topSetText = topSetEntry?.let { (we, set) ->
+            .maxWithOrNull(compareBy({ it.second.weightKg }, { it.second.durationSeconds ?: 0 }, { it.second.reps }))
+        fun formatSetPerformance(set: com.bearbones.kumalift.domain.model.SetLog): String {
             val wDisp = NumberFormatUtils.formatDecimal(
                 UnitConverters.toDisplayWeight(set.weightKg, weightUnit),
                 language,
                 decimals = 1,
                 trimTrailingZeros = true
             )
-            "${we.exercise.name} $wDisp$unitStr × ${set.reps}"
+            val dur = set.durationSeconds
+            return when {
+                dur != null && dur > 0 && set.weightKg > 0.0 -> "$wDisp$unitStr · ${s.secondsShort(dur)}"
+                dur != null && dur > 0 -> s.secondsShort(dur)
+                set.weightKg <= 0.0 -> "${set.reps} ${s.repsAbbrev}"
+                else -> "$wDisp$unitStr × ${set.reps}"
+            }
+        }
+        val topSetText = topSetEntry?.let { (we, set) ->
+            "${we.exercise.name} ${formatSetPerformance(set)}"
         } ?: "—"
 
         val prHighlightText = if (prSets.isNotEmpty()) {
             prSets.take(2).joinToString(", ") { (we, set) ->
-                val wDisp = NumberFormatUtils.formatDecimal(
-                    UnitConverters.toDisplayWeight(set.weightKg, weightUnit),
-                    language,
-                    decimals = 1,
-                    trimTrailingZeros = true
-                )
-                "${we.exercise.name} $wDisp$unitStr×${set.reps}"
+                "${we.exercise.name} ${formatSetPerformance(set)}"
             }
         } else {
             "—"

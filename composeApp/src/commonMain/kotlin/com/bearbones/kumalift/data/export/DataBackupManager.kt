@@ -207,11 +207,11 @@ class DataBackupManager(
 
         // 2. sets.csv
         val setsSb = StringBuilder()
-        setsSb.append("workoutId,exerciseId,exerciseName,setNumber,setType,weightKg,reps,isCompleted,rpe\n")
+        setsSb.append("workoutId,exerciseId,exerciseName,setNumber,setType,weightKg,reps,isCompleted,rpe,durationSeconds\n")
         payload.workouts.forEach { w ->
             w.exercises.forEach { we ->
                 we.sets.forEach { s ->
-                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.reps},${s.isCompleted},${s.rpe ?: ""}\n")
+                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.reps},${s.isCompleted},${s.rpe ?: ""},${s.durationSeconds ?: ""}\n")
                 }
             }
         }
@@ -219,9 +219,9 @@ class DataBackupManager(
 
         // 3. personal_records.csv
         val prSb = StringBuilder()
-        prSb.append("exerciseId,exerciseName,weightKg,reps,estimated1RmKg,dateAchieved,prTier\n")
+        prSb.append("exerciseId,exerciseName,weightKg,reps,estimated1RmKg,dateAchieved,prTier,durationSeconds\n")
         payload.personalRecords.forEach { pr ->
-            prSb.append("${csvCell(pr.exerciseId)},${csvCell(pr.exerciseName)},${pr.weightKg},${pr.reps},${pr.estimated1RmKg},${csvCell(pr.dateAchieved)},${csvCell(pr.prTier)}\n")
+            prSb.append("${csvCell(pr.exerciseId)},${csvCell(pr.exerciseName)},${pr.weightKg},${pr.reps},${pr.estimated1RmKg},${csvCell(pr.dateAchieved)},${csvCell(pr.prTier)},${pr.durationSeconds ?: ""}\n")
         }
         files["personal_records.csv"] = prSb.toString()
 
@@ -451,12 +451,28 @@ class DataBackupManager(
                     }
 
                     val existingPrs = databaseRepo.getAllPersonalRecords()
-                        .associateBy { "${it.exerciseId}_${it.reps}" }
+                        .associateBy {
+                            if (it.prTier == "Duration PR" || it.prTier == "Max Reps PR") {
+                                "${it.exerciseId}_${it.prTier}"
+                            } else {
+                                "${it.exerciseId}_${it.reps}"
+                            }
+                        }
                         .toMutableMap()
                     backup.personalRecords.forEach { pr ->
-                        val key = "${pr.exerciseId}_${pr.reps}"
+                        val key = if (pr.prTier == "Duration PR" || pr.prTier == "Max Reps PR") {
+                            "${pr.exerciseId}_${pr.prTier}"
+                        } else {
+                            "${pr.exerciseId}_${pr.reps}"
+                        }
                         val existing = existingPrs[key]
-                        if (existing == null || pr.weightKg > existing.weightKg) {
+                        val isBetter = existing == null || when (pr.prTier) {
+                            "Duration PR" -> (pr.durationSeconds ?: 0) > (existing.durationSeconds ?: 0) ||
+                                ((pr.durationSeconds ?: 0) == (existing.durationSeconds ?: 0) && pr.weightKg > existing.weightKg)
+                            "Max Reps PR" -> pr.reps > existing.reps
+                            else -> pr.weightKg > existing.weightKg
+                        }
+                        if (isBetter) {
                             databaseRepo.savePersonalRecord(pr)
                             existingPrs[key] = pr
                             addedPrs++

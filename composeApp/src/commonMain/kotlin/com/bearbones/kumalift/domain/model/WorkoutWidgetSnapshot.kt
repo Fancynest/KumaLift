@@ -197,14 +197,33 @@ object WorkoutWidgetSnapshotCalculator {
         )
 
         val latestPr = personalRecords
-            .filter { it.weightKg > 0.0 || it.reps > 0 }
-            .maxWithOrNull(compareBy<PersonalRecord>({ it.dateAchievedEpochMs }, { it.estimated1RmKg }))
+            .filter { it.weightKg > 0.0 || it.reps > 0 || (it.durationSeconds ?: 0) > 0 }
+            .maxWithOrNull(
+                compareBy<PersonalRecord>(
+                    { it.dateAchievedEpochMs },
+                    { it.estimated1RmKg },
+                    { it.durationSeconds ?: 0 },
+                    { it.reps }
+                )
+            )
 
         val weightUnit = settings.units.weightUnit
         val language = settings.appearance.language
         val unitLabel = if (weightUnit == WeightUnit.LB) strings.unitLb else strings.unitKg
         val prDetail = latestPr?.let { pr ->
-            if (pr.weightKg > 0.0) {
+            if (pr.isTimedPr) {
+                val durText = strings.secondsShort(pr.durationSeconds ?: 0)
+                if (pr.weightKg > 0.0) {
+                    val displayWeight = UnitConverters.toDisplayWeight(pr.weightKg, weightUnit)
+                    val formattedWeight = NumberFormatUtils.formatDecimal(
+                        value = displayWeight,
+                        language = language,
+                        decimals = 1,
+                        trimTrailingZeros = true
+                    )
+                    "$formattedWeight $unitLabel · $durText"
+                } else durText
+            } else if (pr.weightKg > 0.0) {
                 val displayWeight = UnitConverters.toDisplayWeight(pr.weightKg, weightUnit)
                 val formattedWeight = NumberFormatUtils.formatDecimal(
                     value = displayWeight,

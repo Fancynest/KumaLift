@@ -97,10 +97,19 @@ object KumaDatabaseMigration {
 
         ensureColumns(
             driver,
+            "workout_exercises",
+            listOf(
+                "isIsometric" to "ALTER TABLE workout_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;"
+            )
+        )
+
+        ensureColumns(
+            driver,
             "routine_exercises",
             listOf(
                 "restTimerSeconds" to "ALTER TABLE routine_exercises ADD COLUMN restTimerSeconds INTEGER NOT NULL DEFAULT 90;",
-                "setConfigsJson" to "ALTER TABLE routine_exercises ADD COLUMN setConfigsJson TEXT NOT NULL DEFAULT '';"
+                "setConfigsJson" to "ALTER TABLE routine_exercises ADD COLUMN setConfigsJson TEXT NOT NULL DEFAULT '';",
+                "targetDurationSeconds" to "ALTER TABLE routine_exercises ADD COLUMN targetDurationSeconds INTEGER DEFAULT NULL;"
             )
         )
 
@@ -108,7 +117,24 @@ object KumaDatabaseMigration {
             driver,
             "sets",
             listOf(
-                "isPr" to "ALTER TABLE sets ADD COLUMN isPr INTEGER NOT NULL DEFAULT 0;"
+                "isPr" to "ALTER TABLE sets ADD COLUMN isPr INTEGER NOT NULL DEFAULT 0;",
+                "durationSeconds" to "ALTER TABLE sets ADD COLUMN durationSeconds INTEGER DEFAULT NULL;"
+            )
+        )
+
+        ensureColumns(
+            driver,
+            "personal_records",
+            listOf(
+                "durationSeconds" to "ALTER TABLE personal_records ADD COLUMN durationSeconds INTEGER DEFAULT NULL;"
+            )
+        )
+
+        ensureColumns(
+            driver,
+            "custom_exercises",
+            listOf(
+                "isIsometric" to "ALTER TABLE custom_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;"
             )
         )
 

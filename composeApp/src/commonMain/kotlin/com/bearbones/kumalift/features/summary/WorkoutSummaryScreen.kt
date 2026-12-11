@@ -299,6 +299,19 @@ fun WorkoutSummaryScreen(
                             prSets.forEach { (ex, set) ->
                                 val prWeightVal = UnitConverters.toDisplayWeight(set.weightKg, weightUnit)
                                 val prWeightDisplay = "${NumberFormatUtils.formatDecimal(prWeightVal, settings?.appearance?.language ?: AppLanguage.EN, 1, trimTrailingZeros = true)} $unitStr"
+                                val isTimedPrSet = (set.durationSeconds ?: 0) > 0
+                                val primaryTitle = when {
+                                    isTimedPrSet && set.weightKg > 0.0 -> "${ex.exercise.name}: $prWeightDisplay"
+                                    isTimedPrSet -> "${ex.exercise.name}: ${s.secondsShort(set.durationSeconds ?: 0)}"
+                                    set.weightKg <= 0.0 -> "${ex.exercise.name}: ${set.reps} ${s.repsAbbrev}"
+                                    else -> "${ex.exercise.name}: $prWeightDisplay"
+                                }
+                                val secondarySub = when {
+                                    isTimedPrSet && set.weightKg > 0.0 -> s.secondsShort(set.durationSeconds ?: 0)
+                                    isTimedPrSet -> s.bestDurationPrLabel
+                                    set.weightKg <= 0.0 -> s.maxRepsPrLabel
+                                    else -> "${set.reps} ${s.repsAbbrev}"
+                                }
                                 KumaCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     backgroundColor = KumaColors.SurfaceContainer,
@@ -332,14 +345,14 @@ fun WorkoutSummaryScreen(
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = "${ex.exercise.name}: $prWeightDisplay",
+                                            text = primaryTitle,
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.Bold
                                             )
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = "${set.reps} ${s.repsAbbrev}",
+                                            text = secondarySub,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = KumaColors.TextMuted
                                         )

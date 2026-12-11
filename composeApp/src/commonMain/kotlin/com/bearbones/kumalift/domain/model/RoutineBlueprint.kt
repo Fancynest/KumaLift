@@ -42,7 +42,9 @@ data class RoutineSetConfig(
     val previousReps: Int? = null,
     val previousPerformance: String? = null,
     val restTimerSeconds: Int? = null,
-    val setType: SetType = SetType.NORMAL
+    val setType: SetType = SetType.NORMAL,
+    val targetDurationSeconds: Int? = null,
+    val previousDurationSeconds: Int? = null
 )
 
 @Serializable
@@ -53,12 +55,14 @@ data class RoutineExerciseConfig(
     val targetWeightKg: Double? = null,
     val restTimerSeconds: Int = 90,
     val supersetGroupId: String? = null,
-    val setConfigs: List<RoutineSetConfig> = emptyList()
+    val setConfigs: List<RoutineSetConfig> = emptyList(),
+    val targetDurationSeconds: Int? = null
 ) {
     val effectiveSets: List<RoutineSetConfig>
         get() {
             if (setConfigs.isNotEmpty()) return setConfigs
             val count = maxOf(1, targetSets)
+            val fallbackDur = targetDurationSeconds ?: if (exercise.isIsometricTimed()) 45 else null
             return (1..count).map { idx ->
                 RoutineSetConfig(
                     setNumber = idx,
@@ -68,7 +72,8 @@ data class RoutineExerciseConfig(
                     previousWeightKg = null,
                     previousReps = null,
                     previousPerformance = null,
-                    restTimerSeconds = restTimerSeconds
+                    restTimerSeconds = restTimerSeconds,
+                    targetDurationSeconds = fallbackDur
                 )
             }
         }

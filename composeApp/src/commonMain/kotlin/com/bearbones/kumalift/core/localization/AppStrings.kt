@@ -1513,4 +1513,20 @@ interface AppStrings {
     fun widgetWeeklySessionsSummary(completed: Int, target: Int): String
     fun widgetCompletedSetsSummary(completed: Int, total: Int): String
     fun widgetRestRemainingCompact(formattedTime: String): String
+
+    // Bodyweight PR & Isometric Duration Tracking
+    val durationSecColumnHeader: String
+    val editDurationSecTitle: String
+    val enterValidDurationHint: String
+    val startHoldCountdownAction: String
+    val trackingModeLabel: String
+    val trackingWeightRepsTitle: String
+    val trackingWeightRepsDesc: String
+    val trackingIsometricSecTitle: String
+    val trackingIsometricDesc: String
+    val maxRepsPrLabel: String
+    val bestDurationPrLabel: String
+    fun holdTimerSetLabel(setNumber: Int): String
+    fun completeHoldNowAction(elapsedSec: Int): String
+    fun durationRecordSummary(sec: Int, tier: String, date: String): String
 }

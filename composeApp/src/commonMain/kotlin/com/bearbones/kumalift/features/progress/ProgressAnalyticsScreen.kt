@@ -196,7 +196,13 @@ fun ProgressAnalyticsScreen(
                 // 1. Estimated 1RM Trajectory (cardless editorial hero + dashed line plot)
                 item {
                     val activePrPool = filteredPrs
-                    val topPr = activePrPool.maxByOrNull { effectiveOneRmKg(it) }
+                    val topPr = activePrPool.maxWithOrNull(
+                        compareBy<PersonalRecord>(
+                            { effectiveOneRmKg(it) },
+                            { it.durationSeconds ?: 0 },
+                            { it.reps }
+                        )
+                    )
                     AnimatedContent(
                         targetState = Triple(selectedTimeframe, topPr?.exerciseId, topPr == null),
                         transitionSpec = { KumaMotion.fadeThrough(reducedMotion) }
@@ -217,13 +223,29 @@ fun ProgressAnalyticsScreen(
                                 .filter { it.exerciseId == topPr.exerciseId }
                                 .sortedBy { it.dateAchievedEpochMs }
                                 .takeLast(6)
-                            val heroOneRmDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(topPr), weightUnit)
-                            val heroNumberText = formatMetricDecimal(heroOneRmDisplay, language)
+                            val heroNumberText = when {
+                                topPr.isTimedPr -> "${topPr.durationSeconds ?: 0}"
+                                topPr.isBodyweightRepsPr -> "${topPr.reps}"
+                                else -> formatMetricDecimal(
+                                    UnitConverters.toDisplayWeight(effectiveOneRmKg(topPr), weightUnit),
+                                    language
+                                )
+                            }
+                            val heroUnitText = when {
+                                topPr.isTimedPr -> s.durationSecColumnHeader.lowercase()
+                                topPr.isBodyweightRepsPr -> s.repsAbbrev
+                                else -> unitStr
+                            }
                             val actualWeightText = formatMetricDecimal(
                                 UnitConverters.toDisplayWeight(topPr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0, weightUnit),
                                 language
                             )
-                            val actualLiftSummary = "$actualWeightText $unitStr × ${topPr.reps} ${s.repsAbbrev}"
+                            val actualLiftSummary = when {
+                                topPr.isTimedPr && topPr.weightKg > 0.0 -> "$actualWeightText $unitStr · ${s.secondsShort(topPr.durationSeconds ?: 0)}"
+                                topPr.isTimedPr -> s.secondsShort(topPr.durationSeconds ?: 0)
+                                topPr.isBodyweightRepsPr -> "${topPr.reps} ${s.repsAbbrev}"
+                                else -> "$actualWeightText $unitStr × ${topPr.reps} ${s.repsAbbrev}"
+                            }
 
                             var selectedPrIdx by remember(exercisePrs) {
                                 mutableStateOf((exercisePrs.size - 1).coerceAtLeast(0))
@@ -231,8 +253,13 @@ fun ProgressAnalyticsScreen(
                             val clampedPrIdx = selectedPrIdx.coerceIn(0, (exercisePrs.size - 1).coerceAtLeast(0))
 
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                val sectionTitle = when {
+                                    topPr.isTimedPr -> "${s.bestDurationPrLabel} · ${topPr.exerciseName}"
+                                    topPr.isBodyweightRepsPr -> "${s.maxRepsPrLabel} · ${topPr.exerciseName}"
+                                    else -> "${s.estimatedOneRepMaxHeader} · ${topPr.exerciseName}"
+                                }
                                 SectionLabel(
-                                    text = "${s.estimatedOneRepMaxHeader} · ${topPr.exerciseName}",
+                                    text = sectionTitle,
                                     maxLines = 2
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -262,7 +289,7 @@ fun ProgressAnalyticsScreen(
                                                 )
                                             )
                                             Text(
-                                                text = unitStr,
+                                                text = heroUnitText,
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 modifier = Modifier.padding(bottom = 8.dp),
@@ -314,16 +341,30 @@ fun ProgressAnalyticsScreen(
                                         todayFallback = s.todayShortLabel
                                     )
                                     exercisePrs.mapIndexed { idx, pr ->
-                                        val valueDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(pr), weightUnit)
+                                        val pointValue = when {
+                                            pr.isTimedPr -> (pr.durationSeconds ?: 0).toDouble()
+                                            pr.isBodyweightRepsPr -> pr.reps.toDouble()
+                                            else -> UnitConverters.toDisplayWeight(effectiveOneRmKg(pr), weightUnit)
+                                        }
+                                        val valueLabel = when {
+                                            pr.isTimedPr -> "${pr.durationSeconds ?: 0}"
+                                            pr.isBodyweightRepsPr -> "${pr.reps}"
+                                            else -> formatMetricDecimal(pointValue, language)
+                                        }
                                         val weightDisplay = UnitConverters.toDisplayWeight(
                                             pr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
                                             weightUnit
                                         )
+                                        val detail = when {
+                                            pr.isTimedPr -> "${xLabels[idx]} · ${s.secondsShort(pr.durationSeconds ?: 0)} · ${pr.prTier}"
+                                            pr.isBodyweightRepsPr -> "${xLabels[idx]} · ${pr.reps} ${s.repsAbbrev} · ${pr.prTier}"
+                                            else -> "${xLabels[idx]} · ${formatMetricDecimal(weightDisplay, language)} $unitStr × ${pr.reps} ${s.repsAbbrev} · ${s.estimatedOneRmLabel}: $valueLabel $unitStr"
+                                        }
                                         OneRmPlotPoint(
-                                            valueDisplay = valueDisplay,
-                                            valueLabel = formatMetricDecimal(valueDisplay, language),
+                                            valueDisplay = pointValue,
+                                            valueLabel = valueLabel,
                                             xLabel = xLabels[idx],
-                                            detailSummary = "${xLabels[idx]} · ${formatMetricDecimal(weightDisplay, language)} $unitStr × ${pr.reps} ${s.repsAbbrev} · ${s.estimatedOneRmLabel}: ${formatMetricDecimal(valueDisplay, language)} $unitStr"
+                                            detailSummary = detail
                                         )
                                     }
                                 }
@@ -866,12 +907,23 @@ private fun GroupedPersonalRecordRow(
                             fallback = record.dateAchieved,
                             s = s
                         )
+                        val leftText = if (record.isTimedPr) {
+                            s.durationRecordSummary(record.durationSeconds ?: 0, record.prTier, dateText)
+                        } else {
+                            s.repRecordSummary(record.reps, record.prTier, dateText)
+                        }
+                        val rightText = when {
+                            record.isTimedPr && record.weightKg > 0.0 -> "$weightFormatted $unitLabel · ${s.secondsShort(record.durationSeconds ?: 0)}"
+                            record.isTimedPr -> s.secondsShort(record.durationSeconds ?: 0)
+                            record.isBodyweightRepsPr -> "${record.reps} ${s.repsAbbrev}"
+                            else -> "$weightFormatted $unitLabel"
+                        }
                         HairlineRow(
                             minHeight = 52.dp,
                             contentPadding = PaddingValues(vertical = 10.dp)
                         ) {
                             Text(
-                                text = s.repRecordSummary(record.reps, record.prTier, dateText),
+                                text = leftText,
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(end = 10.dp),
@@ -883,7 +935,7 @@ private fun GroupedPersonalRecordRow(
                                 )
                             )
                             KumaFitText(
-                                text = "$weightFormatted $unitLabel",
+                                text = rightText,
                                 maxLines = 1,
                                 minFontSize = 10.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(

@@ -25,8 +25,13 @@ data class SetLog(
     val targetReps: Int? = null,
     val heartRateBpm: Int? = null,
     val isPr: Boolean = false,
-    val restTimerSeconds: Int? = null
+    val restTimerSeconds: Int? = null,
+    val durationSeconds: Int? = null,
+    val targetDurationSeconds: Int? = null,
+    val previousDurationSeconds: Int? = null
 ) {
+    val isTimedSet: Boolean
+        get() = (durationSeconds ?: 0) > 0 || (targetDurationSeconds ?: 0) > 0
     val estimated1RmEpley: Double
         get() = estimated1RmEpley()
 

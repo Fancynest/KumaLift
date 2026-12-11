@@ -420,4 +420,125 @@ class BugRegressionCommonTests {
         assertTrue(com.bearbones.kumalift.domain.model.fallbackActiveDaysPrograms(programs, scheduledRoutines).isEmpty())
         assertEquals(programs, com.bearbones.kumalift.domain.model.fallbackActiveDaysPrograms(programs, emptyList()))
     }
+
+    @Test
+    fun bodyweightZeroWeightTriggersMaxRepsPrAndCoexistsWithWeightedPr() {
+        val pushUp = Exercise(
+            id = "ex_pushup",
+            name = "Push-up",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.COMPOUND
+        )
+        val bench = sampleExercise(id = "ex_bench_bw_guard")
+        val prRepo = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+            calculationSettingsProvider = { CalculationSettings(repRangePrs = false) }
+        )
+
+        // Barbell at 0 kg must never trigger a bodyweight Max Reps PR
+        assertNull(prRepo.detectAndRecordPr(bench, weightKg = 0.0, reps = 15, sourceSetId = "s_b0"))
+
+        // First bodyweight 0 kg set establishes Max Reps PR
+        val pr1 = prRepo.detectAndRecordPr(pushUp, weightKg = 0.0, reps = 15, sourceSetId = "s_p1")
+        kotlin.test.assertNotNull(pr1)
+        assertEquals("Max Reps PR", pr1.prTier)
+        assertEquals(0.0, pr1.weightKg)
+        assertEquals(15, pr1.reps)
+
+        // Lower reps do not beat 15
+        assertNull(prRepo.detectAndRecordPr(pushUp, weightKg = 0.0, reps = 12, sourceSetId = "s_p2"))
+
+        // Higher reps beat and replace Max Reps PR
+        val pr2 = prRepo.detectAndRecordPr(pushUp, weightKg = 0.0, reps = 22, sourceSetId = "s_p3")
+        kotlin.test.assertNotNull(pr2)
+        assertEquals(22, pr2.reps)
+        assertEquals(1, prRepo.personalRecords.value.count { it.exerciseId == pushUp.id })
+
+        // Weighted set records 1RM PR while preserving unweighted Max Reps PR
+        val weightedPr = prRepo.detectAndRecordPr(pushUp, weightKg = 10.0, reps = 8, sourceSetId = "s_p4")
+        kotlin.test.assertNotNull(weightedPr)
+        assertEquals(2, prRepo.personalRecords.value.count { it.exerciseId == pushUp.id })
+        assertTrue(prRepo.personalRecords.value.any { it.prTier == "Max Reps PR" && it.reps == 22 })
+    }
+
+    @Test
+    fun isometricExercisesTrackDurationSecondsCountdownAndDurationPr() {
+        val plank = Exercise(
+            id = "2135",
+            name = "Weighted Front Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION
+        )
+        val twistPlank = Exercise(
+            id = "0464",
+            name = "Front Plank With Twist",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION
+        )
+        val customHang = Exercise(
+            id = "custom_dead_hang",
+            name = "Dead Hang",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION
+        )
+        assertTrue(plank.isIsometricTimed())
+        assertTrue(customHang.isIsometricTimed())
+        assertFalse(twistPlank.isIsometricTimed())
+
+        // ProgressionAdvisor stays Baseline for timed isometric holds instead of barbell rep progression
+        val advice = ProgressionAdvisor.advise(
+            exercise = plank,
+            previousSets = listOf(SetLog("s0", 1, weightKg = 0.0, reps = 0, durationSeconds = 45, isCompleted = true)),
+            currentWeightKg = 0.0,
+            trainingGoal = TrainingGoal.HYPERTROPHY
+        )
+        assertTrue(advice is com.bearbones.kumalift.domain.model.ProgressionAdvice.Baseline)
+
+        val prRepo = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+            calculationSettingsProvider = { CalculationSettings(repRangePrs = false) }
+        )
+        val workoutRepo = com.bearbones.kumalift.data.repository.WorkoutRepository(prRepository = prRepo)
+        workoutRepo.startEmptyWorkout("Core Day")
+        workoutRepo.addExerciseToActiveWorkout(plank)
+        val activeWe = workoutRepo.activeWorkout.value!!.exercises.single()
+        val firstSet = activeWe.sets.first()
+        assertEquals(45, firstSet.durationSeconds)
+        assertEquals(0, firstSet.reps)
+
+        // Start hold countdown, finish early or update duration -> completes set with elapsed seconds + Duration PR
+        workoutRepo.startHoldCountdown(activeWe.id, firstSet.id, durationSeconds = 60)
+        assertTrue(workoutRepo.holdTimerState.value.isRunning)
+        assertEquals(60, workoutRepo.holdTimerState.value.totalSeconds)
+        workoutRepo.finishHoldCountdownEarly()
+        assertFalse(workoutRepo.holdTimerState.value.isActive)
+
+        val updatedFirst = workoutRepo.activeWorkout.value!!.exercises.single().sets.first()
+        assertTrue(updatedFirst.isCompleted)
+        assertTrue((updatedFirst.durationSeconds ?: 0) >= 1)
+        assertTrue(updatedFirst.isPr)
+        assertTrue(prRepo.personalRecords.value.any { it.exerciseId == plank.id && it.prTier == "Duration PR" })
+
+        // Longer hold set beats Duration PR and reflects cleanly on Home Widget snapshot (no "0 kg")
+        val secondSet = workoutRepo.activeWorkout.value!!.exercises.single().sets[1]
+        workoutRepo.updateSetDuration(activeWe.id, secondSet.id, 75)
+        workoutRepo.toggleSetCompletion(activeWe.id, secondSet.id) {}
+        val durPr = prRepo.personalRecords.value.single { it.exerciseId == plank.id && it.prTier == "Duration PR" }
+        assertEquals(75, durPr.durationSeconds)
+
+        val snapshot = WorkoutWidgetSnapshotCalculator.calculate(
+            activeWorkout = null,
+            completedWorkouts = emptyList(),
+            personalRecords = prRepo.personalRecords.value,
+            programs = emptyList(),
+            routines = emptyList(),
+            scheduledEvents = emptyList(),
+            settings = UserSettings(),
+            strings = EnStrings,
+            nowEpochMs = durPr.dateAchievedEpochMs
+        ) as WorkoutWidgetSnapshot.Idle
+        assertEquals("75 sec", snapshot.latestPrDetailText)
+    }
 }

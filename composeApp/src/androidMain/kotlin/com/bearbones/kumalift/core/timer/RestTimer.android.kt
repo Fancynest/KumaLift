@@ -338,6 +338,20 @@ private fun cancelSmartbandRestMirror(context: Context) {
     } catch (_: Throwable) {}
 }
 
+internal fun shouldShowOngoingRestNotification(settings: UserSettings): Boolean =
+    settings.notifications.ongoingWorkout
+
+internal fun shouldPostRestCompletionAlert(settings: UserSettings): Boolean =
+    settings.notifications.restTimerAlert
+
+private fun cancelOngoingRestNotificationOnly(context: Context) {
+    RestTimerForegroundService.stop(context)
+    try {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(NOTIF_ID_REST_TIMER_ONGOING)
+    } catch (_: Throwable) {}
+}
+
 actual fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exerciseName: String?) {
     val context = AndroidAppProvider.appContext ?: return
     lastOngoingExerciseName = exerciseName
@@ -354,12 +368,12 @@ actual fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exe
     scheduleRestTimerAlarm(context, targetEndEpochMs)
 
     val settings = getUserSettings()
-    if (settings.notifications.ongoingWorkout || settings.notifications.restTimerAlert) {
+    if (shouldShowOngoingRestNotification(settings)) {
         if (!RestTimerForegroundService.startOrUpdate(context, targetEndEpochMs, exerciseName)) {
             updateOngoingNotification(context, targetEndEpochMs, exerciseName)
         }
     } else {
-        notifyRestTimerStopped()
+        cancelOngoingRestNotificationOnly(context)
     }
     val initialSeconds = ((deltaMs + 999L) / 1000L).toInt()
     postSmartbandRestMirrorIfEnabled(context, settings, initialSeconds, exerciseName)
@@ -380,12 +394,12 @@ actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int,
     persistPendingRestTimer(context, targetEndEpochMs, lastTargetElapsedMs, lastTotalSeconds, lastOngoingExerciseName)
     scheduleRestTimerAlarm(context, targetEndEpochMs)
     val settings = getUserSettings()
-    if (settings.notifications.ongoingWorkout || settings.notifications.restTimerAlert) {
+    if (shouldShowOngoingRestNotification(settings)) {
         if (!RestTimerForegroundService.startOrUpdate(context, targetEndEpochMs, lastOngoingExerciseName)) {
             updateOngoingNotification(context, targetEndEpochMs, lastOngoingExerciseName)
         }
     } else {
-        notifyRestTimerStopped()
+        cancelOngoingRestNotificationOnly(context)
     }
     postSmartbandRestMirrorIfEnabled(context, settings, remainingSeconds, lastOngoingExerciseName)
     com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
@@ -416,11 +430,8 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
     RestTimerForegroundService.stop(context)
     cancelSmartbandRestMirror(context)
     val settings = getUserSettings()
-    if (!settings.notifications.ongoingWorkout && !settings.notifications.restTimerAlert) {
-        try {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            manager?.cancel(NOTIF_ID_REST_TIMER_ONGOING)
-        } catch (_: Throwable) {}
+    if (!shouldShowOngoingRestNotification(settings)) {
+        cancelOngoingRestNotificationOnly(context)
         com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
         return
     }
@@ -536,8 +547,10 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
     }
 
     val settings = getUserSettings()
-    if (!settings.notifications.ongoingWorkout && !settings.notifications.restTimerAlert) {
-        notifyRestTimerStopped()
+    if (!shouldPostRestCompletionAlert(settings)) {
+        cancelOngoingRestNotificationOnly(context)
+        PlatformSoundPlayer.cancelRestFinishedNotification()
+        com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
         return
     }
 

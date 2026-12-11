@@ -1295,6 +1295,50 @@ private fun NotificationSettingsPage(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = rememberKumaBottomScrollClearance(24.dp)),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                val showNotifPermBanner = !hasPostNotificationPermission && (
+                    settings.notifications.workoutReminders ||
+                        settings.notifications.restTimerAlert ||
+                        settings.notifications.ongoingWorkout
+                    )
+                val showFsiBanner = !hasFullScreenIntentPermission && settings.notifications.restTimerAlert
+                val showExactAlarmBanner = !hasExactAlarmPermission && (
+                    settings.notifications.restTimerAlert ||
+                        settings.notifications.workoutReminders
+                    )
+                if (showNotifPermBanner || showFsiBanner || showExactAlarmBanner) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (showNotifPermBanner) {
+                                SettingsPermissionWarningCard(
+                                    title = s.notificationPermissionRequiredTitle,
+                                    body = s.notificationPermissionRequiredBody,
+                                    actionLabel = s.openNotificationSettingsButton,
+                                    onActionClick = { workoutReminderManager.openNotificationSettings() }
+                                )
+                            }
+                            if (showFsiBanner) {
+                                SettingsPermissionWarningCard(
+                                    title = s.timerFullScreenPermissionTitle,
+                                    body = s.timerFullScreenPermissionBody,
+                                    actionLabel = s.timerOpenSpecialPermissionAction,
+                                    onActionClick = { workoutReminderManager.openFullScreenIntentSettings() }
+                                )
+                            }
+                            if (showExactAlarmBanner) {
+                                SettingsPermissionWarningCard(
+                                    title = s.timerOpenExactAlarmSettingsTitle,
+                                    body = s.timerOpenExactAlarmSettingsBody,
+                                    actionLabel = s.timerOpenSpecialPermissionAction,
+                                    onActionClick = { workoutReminderManager.openExactAlarmSettings() }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // General section matching notifcation.jpg (omitting 'Follows' per red X)
                 item {
                     Text(
@@ -1383,7 +1427,8 @@ private fun NotificationSettingsPage(
                                         if (settings.notifications.soundVolume > 0) {
                                             SoundManager.previewSound(
                                                 com.bearbones.kumalift.core.sound.SoundEvent.TICK,
-                                                settings.notifications.soundVolume
+                                                settings.notifications.soundVolume,
+                                                settings.notifications.soundProfile
                                             )
                                         }
                                     },
@@ -1532,8 +1577,11 @@ private fun NotificationSettingsPage(
                                                             SoundManager.stopSound()
                                                             isCustomPreviewPlaying = false
                                                         } else {
-                                                            isCustomPreviewPlaying = true
-                                                            SoundManager.previewCustomSound(customFilePath, settings.notifications.soundVolume)
+                                                            isCustomPreviewPlaying = SoundManager.previewCustomSound(
+                                                                customFilePath,
+                                                                settings.notifications.soundVolume,
+                                                                settings.notifications.soundProfile
+                                                            )
                                                         }
                                                     }
                                                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1657,7 +1705,10 @@ private fun NotificationSettingsPage(
                                         .background(colors.surfaceVariant)
                                         .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                                         .clickable {
-                                            SoundManager.previewSystemDefaultSound(settings.notifications.soundVolume)
+                                            SoundManager.previewSystemDefaultSound(
+                                                settings.notifications.soundVolume,
+                                                settings.notifications.soundProfile
+                                            )
                                         }
                                         .padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1869,7 +1920,11 @@ private fun NotificationSettingsPage(
                                                 .background(colors.surfaceVariant)
                                                 .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                                                 .clickable {
-                                                    SoundManager.previewSound(event, settings.notifications.soundVolume)
+                                                    SoundManager.previewSound(
+                                                        event,
+                                                        settings.notifications.soundVolume,
+                                                        settings.notifications.soundProfile
+                                                    )
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1949,32 +2004,6 @@ private fun NotificationSettingsPage(
                                         checkedThumbColor = colors.accentText,
                                         checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
                                     )
-                                )
-                            }
-
-                            // Notification, Full-Screen Intent (Android 14+), and Exact Alarm (Android 12+) permission banners
-                            if (settings.notifications.workoutReminders && !hasPostNotificationPermission) {
-                                SettingsPermissionWarningCard(
-                                    title = s.notificationPermissionRequiredTitle,
-                                    body = s.notificationPermissionRequiredBody,
-                                    actionLabel = s.openNotificationSettingsButton,
-                                    onActionClick = { workoutReminderManager.openNotificationSettings() }
-                                )
-                            }
-                            if (settings.notifications.restTimerAlert && !hasFullScreenIntentPermission) {
-                                SettingsPermissionWarningCard(
-                                    title = s.timerFullScreenPermissionTitle,
-                                    body = s.timerFullScreenPermissionBody,
-                                    actionLabel = s.timerOpenSpecialPermissionAction,
-                                    onActionClick = { workoutReminderManager.openFullScreenIntentSettings() }
-                                )
-                            }
-                            if (settings.notifications.restTimerAlert && !hasExactAlarmPermission) {
-                                SettingsPermissionWarningCard(
-                                    title = s.timerOpenExactAlarmSettingsTitle,
-                                    body = s.timerOpenExactAlarmSettingsBody,
-                                    actionLabel = s.timerOpenSpecialPermissionAction,
-                                    onActionClick = { workoutReminderManager.openExactAlarmSettings() }
                                 )
                             }
 

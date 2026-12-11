@@ -16,11 +16,11 @@ object PlatformNotificationChannels {
     const val CHANNEL_REST_TIMER_ONGOING = "rest_timer_ongoing_v2"
     const val CHANNEL_REST_TIMER_ALERT_KUMA = "rest_timer_alert_kuma_v2"
     const val CHANNEL_REST_TIMER_ALERT_VIBRATE = "rest_timer_alert_vibrate_v2"
-    const val CHANNEL_REST_TIMER_ALERT_SILENT = "rest_timer_alert_silent_v2"
+    const val CHANNEL_REST_TIMER_ALERT_SILENT = "rest_timer_alert_silent_v3"
 
     const val CHANNEL_WORKOUT_REMINDER_KUMA = "workout_reminder_kuma_v2"
     const val CHANNEL_WORKOUT_REMINDER_VIBRATE = "workout_reminder_vibrate_v2"
-    const val CHANNEL_WORKOUT_REMINDER_SILENT = "workout_reminder_silent_v2"
+    const val CHANNEL_WORKOUT_REMINDER_SILENT = "workout_reminder_silent_v3"
 
     const val CHANNEL_BACKUP_ERROR = "backup_error_v2"
     const val CHANNEL_SMARTBAND_MIRROR = "smartband_mirror_v1"
@@ -30,7 +30,9 @@ object PlatformNotificationChannels {
         "kuma_rest_timer_ongoing",
         "kuma_rest_timer_alert",
         "workout_reminders",
-        "kumalift_backup_alerts"
+        "kumalift_backup_alerts",
+        "rest_timer_alert_silent_v2",
+        "workout_reminder_silent_v2"
     )
 
     fun ensureChannels(context: Context, language: AppLanguage) {
@@ -80,6 +82,7 @@ object PlatformNotificationChannels {
             enableVibration(true)
             vibrationPattern = lightVibration
             enableLights(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(alertKumaChannel)
 
@@ -93,17 +96,19 @@ object PlatformNotificationChannels {
             enableVibration(true)
             vibrationPattern = lightVibration
             enableLights(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(alertVibrateChannel)
 
         val alertSilentChannel = NotificationChannel(
             CHANNEL_REST_TIMER_ALERT_SILENT,
             strings.channelRestTimerAlertName,
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = strings.channelRestTimerAlertDesc
             setSound(null, null)
             enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(alertSilentChannel)
 
@@ -118,6 +123,7 @@ object PlatformNotificationChannels {
             enableVibration(true)
             vibrationPattern = lightVibration
             enableLights(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(reminderKumaChannel)
 
@@ -131,17 +137,19 @@ object PlatformNotificationChannels {
             enableVibration(true)
             vibrationPattern = lightVibration
             enableLights(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(reminderVibrateChannel)
 
         val reminderSilentChannel = NotificationChannel(
             CHANNEL_WORKOUT_REMINDER_SILENT,
             strings.channelWorkoutReminderName,
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = strings.channelWorkoutReminderDesc
             setSound(null, null)
             enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(reminderSilentChannel)
 
@@ -155,6 +163,7 @@ object PlatformNotificationChannels {
             setSound(errorSoundUri, audioAttributes)
             enableVibration(false)
             enableLights(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(backupErrorChannel)
 

@@ -65,16 +65,69 @@ object SoundManager {
         }
     }
 
-    fun previewSound(event: SoundEvent, volumePercent: Int) {
-        PlatformSoundPlayer.playSound(event, volumePercent)
+    fun isPreviewAudioAllowed(
+        soundProfile: com.bearbones.kumalift.domain.model.SoundProfile,
+        volumePercent: Int,
+        ringerMode: RingerMode = PlatformSoundPlayer.getRingerMode(),
+        doNotDisturbActive: Boolean = PlatformSoundPlayer.isDoNotDisturbActive()
+    ): Boolean {
+        if (volumePercent <= 0) return false
+        if (soundProfile != com.bearbones.kumalift.domain.model.SoundProfile.KUMA) return false
+        if (ringerMode != RingerMode.NORMAL) return false
+        if (doNotDisturbActive) return false
+        return true
     }
 
-    fun previewCustomSound(filePath: String, volumePercent: Int) {
-        PlatformSoundPlayer.playCustomSound(filePath, volumePercent)
+    fun previewSound(
+        event: SoundEvent,
+        volumePercent: Int,
+        soundProfile: com.bearbones.kumalift.domain.model.SoundProfile =
+            com.bearbones.kumalift.domain.model.SoundProfile.KUMA
+    ) {
+        val ringer = PlatformSoundPlayer.getRingerMode()
+        val dnd = PlatformSoundPlayer.isDoNotDisturbActive()
+        if (isPreviewAudioAllowed(soundProfile, volumePercent, ringer, dnd)) {
+            PlatformSoundPlayer.playSound(event, volumePercent)
+        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE &&
+            ringer != RingerMode.SILENT && !dnd
+        ) {
+            PlatformSoundPlayer.playHaptic()
+        }
     }
 
-    fun previewSystemDefaultSound(volumePercent: Int) {
-        PlatformSoundPlayer.playSystemDefaultSound(volumePercent)
+    fun previewCustomSound(
+        filePath: String,
+        volumePercent: Int,
+        soundProfile: com.bearbones.kumalift.domain.model.SoundProfile =
+            com.bearbones.kumalift.domain.model.SoundProfile.KUMA
+    ): Boolean {
+        val ringer = PlatformSoundPlayer.getRingerMode()
+        val dnd = PlatformSoundPlayer.isDoNotDisturbActive()
+        if (isPreviewAudioAllowed(soundProfile, volumePercent, ringer, dnd)) {
+            PlatformSoundPlayer.playCustomSound(filePath, volumePercent)
+            return true
+        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE &&
+            ringer != RingerMode.SILENT && !dnd
+        ) {
+            PlatformSoundPlayer.playHaptic()
+        }
+        return false
+    }
+
+    fun previewSystemDefaultSound(
+        volumePercent: Int,
+        soundProfile: com.bearbones.kumalift.domain.model.SoundProfile =
+            com.bearbones.kumalift.domain.model.SoundProfile.KUMA
+    ) {
+        val ringer = PlatformSoundPlayer.getRingerMode()
+        val dnd = PlatformSoundPlayer.isDoNotDisturbActive()
+        if (isPreviewAudioAllowed(soundProfile, volumePercent, ringer, dnd)) {
+            PlatformSoundPlayer.playSystemDefaultSound(volumePercent)
+        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE &&
+            ringer != RingerMode.SILENT && !dnd
+        ) {
+            PlatformSoundPlayer.playHaptic()
+        }
     }
 
     var onPlaybackStopped: (() -> Unit)? = null

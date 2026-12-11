@@ -380,10 +380,60 @@ class BugRegressionAndroidTests {
         assertTrue(reloadedSets["s_vol_12"]?.isPr == true, "BUG-009: sets.isPr must stay reconciled in DB")
     }
 
-    @Ignore("BUG-014: Notification channel naturalImportance=2 / ongoingWorkout mask / SoundManager preview bypass")
     @Test
     fun bug014_notificationChannelAndSoundPolicy_requiresAndroidContext() {
-        fail("BUG-014: Confirmed on vivo 2019 (rest_timer_alert_silent_v2 importance=2, mLockscreenVisibility=-1000)")
+        // 1. Silent alert/reminder channels upgraded to v3 so upgraded installs don't keep IMPORTANCE_LOW
+        assertEquals(
+            "rest_timer_alert_silent_v3",
+            com.bearbones.kumalift.core.notification.PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_SILENT
+        )
+        assertTrue(
+            "rest_timer_alert_silent_v2" in com.bearbones.kumalift.core.notification.PlatformNotificationChannels.LEGACY_CHANNELS
+        )
+        // 2. ongoingWorkout toggle must be decoupled from restTimerAlert
+        val noOngoing = UserSettings(
+            notifications = com.bearbones.kumalift.domain.model.NotificationSettings(
+                ongoingWorkout = false,
+                restTimerAlert = true
+            )
+        )
+        assertFalse(com.bearbones.kumalift.core.timer.shouldShowOngoingRestNotification(noOngoing))
+        assertTrue(com.bearbones.kumalift.core.timer.shouldPostRestCompletionAlert(noOngoing))
+
+        val noAlert = UserSettings(
+            notifications = com.bearbones.kumalift.domain.model.NotificationSettings(
+                ongoingWorkout = true,
+                restTimerAlert = false
+            )
+        )
+        assertTrue(com.bearbones.kumalift.core.timer.shouldShowOngoingRestNotification(noAlert))
+        assertFalse(com.bearbones.kumalift.core.timer.shouldPostRestCompletionAlert(noAlert))
+
+        // 3. SoundManager previews must respect SILENT / SILENT_VIBRATE / Ringer / DND
+        assertFalse(
+            com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.SILENT,
+                volumePercent = 80,
+                ringerMode = com.bearbones.kumalift.core.sound.RingerMode.NORMAL,
+                doNotDisturbActive = false
+            )
+        )
+        assertFalse(
+            com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE,
+                volumePercent = 80,
+                ringerMode = com.bearbones.kumalift.core.sound.RingerMode.NORMAL,
+                doNotDisturbActive = false
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
+                volumePercent = 80,
+                ringerMode = com.bearbones.kumalift.core.sound.RingerMode.NORMAL,
+                doNotDisturbActive = false
+            )
+        )
     }
 
     @Ignore("BUG-017: Camera/Picker/AI/Modal in-memory states lost across process death; ProgressPhotos orphans files")

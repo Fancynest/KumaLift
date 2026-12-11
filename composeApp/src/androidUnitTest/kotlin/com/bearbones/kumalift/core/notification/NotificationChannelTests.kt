@@ -15,11 +15,11 @@ class NotificationChannelTests {
         assertEquals("rest_timer_ongoing_v2", PlatformNotificationChannels.CHANNEL_REST_TIMER_ONGOING)
         assertEquals("rest_timer_alert_kuma_v2", PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_KUMA)
         assertEquals("rest_timer_alert_vibrate_v2", PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_VIBRATE)
-        assertEquals("rest_timer_alert_silent_v2", PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_SILENT)
+        assertEquals("rest_timer_alert_silent_v3", PlatformNotificationChannels.CHANNEL_REST_TIMER_ALERT_SILENT)
 
         assertEquals("workout_reminder_kuma_v2", PlatformNotificationChannels.CHANNEL_WORKOUT_REMINDER_KUMA)
         assertEquals("workout_reminder_vibrate_v2", PlatformNotificationChannels.CHANNEL_WORKOUT_REMINDER_VIBRATE)
-        assertEquals("workout_reminder_silent_v2", PlatformNotificationChannels.CHANNEL_WORKOUT_REMINDER_SILENT)
+        assertEquals("workout_reminder_silent_v3", PlatformNotificationChannels.CHANNEL_WORKOUT_REMINDER_SILENT)
 
         assertEquals("backup_error_v2", PlatformNotificationChannels.CHANNEL_BACKUP_ERROR)
         assertEquals("smartband_mirror_v1", PlatformNotificationChannels.CHANNEL_SMARTBAND_MIRROR)

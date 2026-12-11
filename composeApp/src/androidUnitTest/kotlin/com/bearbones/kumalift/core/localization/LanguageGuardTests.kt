@@ -159,10 +159,12 @@ class LanguageGuardTests {
             "rest_timer_ongoing_v2",        // Android notification channel ID
             "rest_timer_alert_kuma_v2",     // Android notification channel ID
             "rest_timer_alert_vibrate_v2",  // Android notification channel ID
-            "rest_timer_alert_silent_v2",   // Android notification channel ID
+            "rest_timer_alert_silent_v2",   // Android notification channel ID (legacy)
+            "rest_timer_alert_silent_v3",   // Android notification channel ID
             "workout_reminder_kuma_v2",     // Android notification channel ID
             "workout_reminder_vibrate_v2",  // Android notification channel ID
-            "workout_reminder_silent_v2",   // Android notification channel ID
+            "workout_reminder_silent_v2",   // Android notification channel ID (legacy)
+            "workout_reminder_silent_v3",   // Android notification channel ID
             "backup_error_v2"               // Android notification channel ID
         )
 

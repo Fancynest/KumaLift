@@ -1411,10 +1411,14 @@ private fun NotificationSettingsPage(
                                     )
                                 }
 
+                                var latestSliderVolume by remember(settings.notifications.soundVolume) {
+                                    mutableStateOf(settings.notifications.soundVolume)
+                                }
                                 Slider(
                                     value = settings.notifications.soundVolume.toFloat(),
                                     onValueChange = { newVal ->
                                         val snapped = (((newVal + 5f) / 10f).toInt() * 10).coerceIn(0, 100)
+                                        latestSliderVolume = snapped
                                         if (snapped != settings.notifications.soundVolume) {
                                             settingsRepository.update {
                                                 it.copy(notifications = it.notifications.copy(soundVolume = snapped))
@@ -1424,10 +1428,10 @@ private fun NotificationSettingsPage(
                                     valueRange = 0f..100f,
                                     steps = 9,
                                     onValueChangeFinished = {
-                                        if (settings.notifications.soundVolume > 0) {
+                                        if (latestSliderVolume > 0) {
                                             SoundManager.previewSound(
                                                 com.bearbones.kumalift.core.sound.SoundEvent.TICK,
-                                                settings.notifications.soundVolume,
+                                                latestSliderVolume,
                                                 settings.notifications.soundProfile
                                             )
                                         }

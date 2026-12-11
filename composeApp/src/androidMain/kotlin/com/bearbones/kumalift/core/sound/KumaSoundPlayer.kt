@@ -22,6 +22,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 object KumaSoundPlayer {
 
@@ -112,9 +113,14 @@ object KumaSoundPlayer {
         }
     }
 
+    fun resolveAudioGain(volumePercent: Int): Float {
+        val linear = (volumePercent / 100f).coerceIn(0f, 1f)
+        return if (linear <= 0f) 0f else sqrt(linear)
+    }
+
     fun play(context: Context, event: SoundEvent, volumePercent: Int) {
         val appContext = context.applicationContext ?: context
-        val volumeMultiplier = (volumePercent / 100f).coerceIn(0f, 1f)
+        val volumeMultiplier = resolveAudioGain(volumePercent)
         if (volumeMultiplier <= 0f) {
             KumaLogger.d(TAG, "Muted (volume 0%) for $event")
             return
@@ -510,7 +516,7 @@ object KumaSoundPlayer {
         forceAlarmStream: Boolean = false,
         loop: Boolean = false
     ) {
-        val volumeMultiplier = (volumePercent / 100f).coerceIn(0f, 1f)
+        val volumeMultiplier = resolveAudioGain(volumePercent)
         if (volumeMultiplier <= 0f) {
             KumaLogger.d(TAG, "Muted (volume 0%) for rest timer sound")
             return

@@ -43,12 +43,12 @@ actual object PlatformSoundPlayer {
 
     actual fun playCustomSound(filePath: String, volumePercent: Int) {
         val context = AndroidAppProvider.appContext ?: return
-        KumaSoundPlayer.playCustomSound(context, filePath, (volumePercent / 100f).coerceIn(0f, 1f))
+        KumaSoundPlayer.playCustomSound(context, filePath, KumaSoundPlayer.resolveAudioGain(volumePercent))
     }
 
     actual fun playSystemDefaultSound(volumePercent: Int) {
         val context = AndroidAppProvider.appContext ?: return
-        KumaSoundPlayer.playSystemDefaultSound(context, (volumePercent / 100f).coerceIn(0f, 1f))
+        KumaSoundPlayer.playSystemDefaultSound(context, KumaSoundPlayer.resolveAudioGain(volumePercent))
     }
 
     actual fun stopRestTimerSound() {

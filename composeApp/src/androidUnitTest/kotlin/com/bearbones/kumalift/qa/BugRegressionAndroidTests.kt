@@ -866,4 +866,16 @@ class BugRegressionAndroidTests {
         assertEquals(35, mergedPrs.single { it.exerciseId == pushup.id }.reps)
         legacyDriver.close()
     }
+
+    @Test
+    fun inAppSoundVolumeGainCurveScalesMonotonicallyWithFullOutputAt100() {
+        assertEquals(0f, com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(0))
+        assertEquals(1f, com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(100))
+        val gain20 = com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(20)
+        val gain50 = com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(50)
+        val gain80 = com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(80)
+        assertTrue(gain20 in 0.40f..0.50f)
+        assertTrue(gain50 > 0.65f && gain50 < gain80)
+        assertTrue(gain80 < 1.0f)
+    }
 }

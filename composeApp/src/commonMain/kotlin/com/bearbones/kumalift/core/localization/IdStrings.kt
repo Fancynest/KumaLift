@@ -1618,6 +1618,8 @@ object IdStrings : AppStrings {
     override val floatingTimerActivityCardio = "Kardio"
     override val floatingTimerActivityCustom = "Kustom"
     override val floatingTimerCustomPlaceholder = "Nama aktivitas (mis. Dead Hang)"
+    override val decreaseTimerDurationDesc = "Kurangi durasi timer"
+    override val increaseTimerDurationDesc = "Tambah durasi timer"
 
     override val widgetQuickStartAction = "Mulai Cepat"
     override val widgetResumeWorkoutAction = "Lanjutkan"

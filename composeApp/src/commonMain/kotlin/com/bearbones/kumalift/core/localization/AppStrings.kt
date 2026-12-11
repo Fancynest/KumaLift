@@ -1479,6 +1479,8 @@ interface AppStrings {
     val floatingTimerActivityCardio: String
     val floatingTimerActivityCustom: String
     val floatingTimerCustomPlaceholder: String
+    val decreaseTimerDurationDesc: String
+    val increaseTimerDurationDesc: String
 
     // Android Home Screen Widget
     val widgetQuickStartAction: String

@@ -1618,6 +1618,8 @@ object EnStrings : AppStrings {
     override val floatingTimerActivityCardio = "Cardio"
     override val floatingTimerActivityCustom = "Custom"
     override val floatingTimerCustomPlaceholder = "Activity name (e.g. Dead Hang)"
+    override val decreaseTimerDurationDesc = "Decrease timer duration"
+    override val increaseTimerDurationDesc = "Increase timer duration"
 
     override val widgetQuickStartAction = "Quick Start"
     override val widgetResumeWorkoutAction = "Resume"

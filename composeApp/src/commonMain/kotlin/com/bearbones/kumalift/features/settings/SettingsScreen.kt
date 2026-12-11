@@ -389,7 +389,7 @@ private fun SettingsMainMenu(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -683,7 +683,7 @@ private fun ProfileSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Top Bar: Back, "Edit Profile", "Done"
@@ -1118,7 +1118,7 @@ private fun ChangeUsernamePage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -1278,7 +1278,7 @@ private fun NotificationSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -2405,7 +2405,7 @@ private fun WorkoutSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -2830,7 +2830,7 @@ private fun UnitsSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -2953,7 +2953,7 @@ private fun LanguageSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -3038,7 +3038,7 @@ private fun ThemeSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -3195,7 +3195,7 @@ private fun WidgetAppearanceSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -4034,7 +4034,7 @@ private fun ExportImportDataPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
@@ -4830,7 +4830,7 @@ private fun AboutSettingsPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KumaColors.CanvasLowest)
+            .background(colors.canvas)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(

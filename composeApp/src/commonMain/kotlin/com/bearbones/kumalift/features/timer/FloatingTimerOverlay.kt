@@ -20,7 +20,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,8 +35,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,6 +72,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -89,7 +91,6 @@ import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
-import com.bearbones.kumalift.core.designsystem.isolateHorizontalScroll
 import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.designsystem.softGlassShadow
@@ -475,78 +476,101 @@ private fun FloatingTimerSetupContent(
             // Interactive time badge with - / + quick adjustments
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 val (minusInteraction, minusScale) = rememberKumaPressScale(targetScale = 0.90f)
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .kumaScale(minusScale)
                         .clip(CircleShape)
-                        .background(KumaColors.SurfaceContainer)
                         .clickable(
                             interactionSource = minusInteraction,
-                            indication = null
+                            indication = LocalIndication.current,
+                            role = Role.Button
                         ) {
                             val step = if (configuredSeconds <= 30) -5 else -15
                             onStepSeconds(step)
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Remove,
-                        contentDescription = null,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(KumaColors.SurfaceContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = s.decreaseTimerDurationDesc,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 val (clockInteraction, clockScale) = rememberKumaPressScale(targetScale = 0.94f)
                 Box(
                     modifier = Modifier
                         .kumaScale(clockScale)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(KumaColors.SurfaceContainer)
                         .clickable(
                             interactionSource = clockInteraction,
-                            indication = null,
+                            indication = LocalIndication.current,
                             onClick = onToggleManualTime
-                        )
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = formatFloatingTimerClock(configuredSeconds),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.accentText,
-                            fontFeatureSettings = "tnum"
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(KumaColors.SurfaceContainer)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = formatFloatingTimerClock(configuredSeconds),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colors.accentText,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
-                    )
+                    }
                 }
 
                 val (plusInteraction, plusScale) = rememberKumaPressScale(targetScale = 0.90f)
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .kumaScale(plusScale)
                         .clip(CircleShape)
-                        .background(KumaColors.SurfaceContainer)
                         .clickable(
                             interactionSource = plusInteraction,
-                            indication = null
+                            indication = LocalIndication.current,
+                            role = Role.Button
                         ) {
                             val step = if (configuredSeconds < 30) 5 else 15
                             onStepSeconds(step)
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        tint = colors.accentText,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(KumaColors.SurfaceContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = s.increaseTimerDurationDesc,
+                            tint = colors.accentText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -620,13 +644,11 @@ private fun FloatingTimerSetupContent(
             }
         }
 
-        // Contextual Activity Chips (scrollable horizontally, isolated from pager)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .isolateHorizontalScroll()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // Contextual Activity Chips (wrap naturally inside sheet so none clip at screen edge)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf(
                 FloatingTimerActivity.REST to s.floatingTimerActivityRest,
@@ -827,19 +849,20 @@ private fun FloatingTimerActiveContent(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         val (ringInteraction, ringScale) = rememberKumaPressScale(enabled = isInteractive, targetScale = 0.90f)
         Box(
             modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .kumaScale(ringScale)
                 .clip(CircleShape)
                 .clickable(
                     enabled = isInteractive,
                     interactionSource = ringInteraction,
-                    indication = null,
+                    indication = LocalIndication.current,
                     onClick = onTogglePlayPause
                 ),
             contentAlignment = Alignment.Center
@@ -903,61 +926,83 @@ private fun FloatingTimerActiveContent(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!isCompleted) {
                 val (minusInteraction, minusScale) = rememberKumaPressScale(enabled = isInteractive, targetScale = 0.92f)
+                val minusLabel = "-${s.timerBadgeSeconds(15)}"
                 Box(
                     modifier = Modifier
+                        .sizeIn(minWidth = FLOATING_TIMER_MIN_TOUCH_TARGET_DP.dp, minHeight = FLOATING_TIMER_MIN_TOUCH_TARGET_DP.dp)
                         .kumaScale(minusScale)
                         .clip(PillShape)
-                        .background(colors.surfaceVariant)
+                        .semantics { contentDescription = "${s.decreaseTimerDurationDesc} $minusLabel" }
                         .clickable(
                             enabled = isInteractive,
                             interactionSource = minusInteraction,
-                            indication = null,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
                             onClick = onMinus
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(colors.surfaceVariant)
+                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = minusLabel,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                    }
+                }
+            }
+
+            val (addInteraction, addScale) = rememberKumaPressScale(enabled = isInteractive, targetScale = 0.92f)
+            val addLabel = "+${s.timerBadgeSeconds(30)}"
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = FLOATING_TIMER_MIN_TOUCH_TARGET_DP.dp, minHeight = FLOATING_TIMER_MIN_TOUCH_TARGET_DP.dp)
+                    .kumaScale(addScale)
+                    .clip(PillShape)
+                    .semantics { contentDescription = "${s.increaseTimerDurationDesc} $addLabel" }
+                    .clickable(
+                        enabled = isInteractive,
+                        interactionSource = addInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClick = onAdd
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(PillShape)
+                        .background(colors.surfaceVariant)
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "-${s.timerBadgeSeconds(15)}",
+                        text = addLabel,
                         maxLines = 1,
                         softWrap = false,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.textPrimary,
+                            color = colors.accentText,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         )
                     )
                 }
-            }
-
-            val (addInteraction, addScale) = rememberKumaPressScale(enabled = isInteractive, targetScale = 0.92f)
-            Box(
-                modifier = Modifier
-                    .kumaScale(addScale)
-                    .clip(PillShape)
-                    .background(colors.surfaceVariant)
-                    .clickable(
-                        enabled = isInteractive,
-                        interactionSource = addInteraction,
-                        indication = null,
-                        onClick = onAdd
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = "+${s.timerBadgeSeconds(30)}",
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = colors.accentText,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    )
-                )
             }
 
             val (closeInteraction, closeScale) = rememberKumaPressScale(enabled = isInteractive, targetScale = 0.90f)
@@ -966,7 +1011,7 @@ private fun FloatingTimerActiveContent(
                 enabled = isInteractive,
                 interactionSource = closeInteraction,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(FLOATING_TIMER_MIN_TOUCH_TARGET_DP.dp)
                     .kumaScale(closeScale)
             ) {
                 Icon(
@@ -979,3 +1024,5 @@ private fun FloatingTimerActiveContent(
         }
     }
 }
+
+internal const val FLOATING_TIMER_MIN_TOUCH_TARGET_DP = 48

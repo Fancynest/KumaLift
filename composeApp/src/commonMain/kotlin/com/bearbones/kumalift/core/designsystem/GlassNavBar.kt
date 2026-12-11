@@ -124,6 +124,10 @@ fun GlassNavBar(
     val metrics = KumaTheme.metrics
     val reducedMotion = LocalKumaReducedMotion.current
     val glass = remember(colors) { colors.toGlassPalette() }
+    val renderTier = remember { currentGlassRenderTier() }
+    val baseVeilAlpha = remember(renderTier, colors.isDark) {
+        resolveGlassBackdropVeilAlpha(renderTier, colors.isDark)
+    }
     val haptic = LocalHapticFeedback.current
     val lightDir by rememberLiquidGlassLightDirection()
     val selectedIdx = items.indexOfFirst { it.isSelected }.coerceAtLeast(0)
@@ -381,7 +385,7 @@ fun GlassNavBar(
                                 style = HazeStyle(
                                     backgroundColor = glass.hazeBackground,
                                     tints = listOf(
-                                        HazeTint(glass.baseVeil),
+                                        HazeTint(glass.baseVeil.copy(alpha = maxOf(glass.baseVeil.alpha, baseVeilAlpha))),
                                         HazeTint(glass.tintFill)
                                     ),
                                     blurRadius = 13.dp,
@@ -513,11 +517,8 @@ fun GlassNavBar(
                 val centerY = padPx + baseTabHeightPx * 0.5f
                 val pillLeftPx = centerX - pillWidthPx * 0.5f
                 val pillTopPx = centerY - pillHeightPx * 0.5f
-                val dropletGlaze = if (colors.isDark) {
-                    Color.White.copy(alpha = 0.08f + 0.08f * motionProgress)
-                } else {
-                    Color.White.copy(alpha = 0.28f + 0.14f * motionProgress)
-                }
+                val dropletGlazeAlpha = resolveGlassDropletFillAlpha(renderTier, colors.isDark, motionProgress)
+                val dropletGlaze = Color.White.copy(alpha = dropletGlazeAlpha)
                 val protrudingVeil = if (colors.isDark) {
                     Color.Black.copy(alpha = 0.12f * motionProgress)
                 } else {
@@ -668,5 +669,28 @@ private fun GlassNavTabRow(
                 )
             }
         }
+    }
+}
+
+internal fun resolveGlassBackdropVeilAlpha(tier: GlassRenderTier, isDark: Boolean): Float = when (tier) {
+    GlassRenderTier.AGSL_REFRACTION_AND_BLUR -> if (isDark) 0.34f else 0.36f
+    GlassRenderTier.ANDROID_RENDEREFFECT_SATURATION -> if (isDark) 0.62f else 0.72f
+    GlassRenderTier.SCRIM_HIGHLIGHT_FALLBACK -> if (isDark) 0.78f else 0.84f
+}
+
+internal fun resolveGlassDropletFillAlpha(
+    tier: GlassRenderTier,
+    isDark: Boolean,
+    motionProgress: Float
+): Float = when (tier) {
+    GlassRenderTier.AGSL_REFRACTION_AND_BLUR -> if (isDark) {
+        0.08f + 0.08f * motionProgress
+    } else {
+        0.28f + 0.14f * motionProgress
+    }
+    else -> if (isDark) {
+        0.22f + 0.10f * motionProgress
+    } else {
+        0.64f + 0.14f * motionProgress
     }
 }

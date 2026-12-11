@@ -488,10 +488,37 @@ class BugRegressionAndroidTests {
         }
     }
 
-    @Ignore("BUG-019: Android 12 API 31 GlassNavBar fallback, hardcoded SettingsScreen:3199 surface, <48dp timer controls")
     @Test
-    fun bug019_android12BlurAndTouchTargets_requiresUiHarness() {
-        fail("BUG-019: Verified on vivo 2019 (FloatingTimer +30s width=39.5dp, -15s width=42.5dp, NAF controls)")
+    fun bug019_android12BlurContrastAndFloatingTimerTouchTargets() {
+        // 1. Android 12 (API 31-32) fallback must elevate backdrop veil and active droplet opacity above API 33+ AGSL
+        val api33Veil = com.bearbones.kumalift.core.designsystem.resolveGlassBackdropVeilAlpha(
+            com.bearbones.kumalift.core.designsystem.GlassRenderTier.AGSL_REFRACTION_AND_BLUR,
+            isDark = true
+        )
+        val api31Veil = com.bearbones.kumalift.core.designsystem.resolveGlassBackdropVeilAlpha(
+            com.bearbones.kumalift.core.designsystem.GlassRenderTier.ANDROID_RENDEREFFECT_SATURATION,
+            isDark = true
+        )
+        assertTrue(api31Veil > api33Veil, "BUG-019: Android 12 glass veil ($api31Veil) must strengthen contrast above AGSL ($api33Veil)")
+
+        val api33Droplet = com.bearbones.kumalift.core.designsystem.resolveGlassDropletFillAlpha(
+            com.bearbones.kumalift.core.designsystem.GlassRenderTier.AGSL_REFRACTION_AND_BLUR,
+            isDark = true,
+            motionProgress = 0f
+        )
+        val api31Droplet = com.bearbones.kumalift.core.designsystem.resolveGlassDropletFillAlpha(
+            com.bearbones.kumalift.core.designsystem.GlassRenderTier.ANDROID_RENDEREFFECT_SATURATION,
+            isDark = true,
+            motionProgress = 0f
+        )
+        assertTrue(api31Droplet > api33Droplet)
+
+        // 2. Floating timer controls enforce >= 48dp minimum touch targets and localized TalkBack descriptions
+        assertTrue(com.bearbones.kumalift.features.timer.FLOATING_TIMER_MIN_TOUCH_TARGET_DP >= 48)
+        assertTrue(com.bearbones.kumalift.core.localization.EnStrings.decreaseTimerDurationDesc.isNotBlank())
+        assertTrue(com.bearbones.kumalift.core.localization.EnStrings.increaseTimerDurationDesc.isNotBlank())
+        assertTrue(com.bearbones.kumalift.core.localization.IdStrings.decreaseTimerDurationDesc.isNotBlank())
+        assertTrue(com.bearbones.kumalift.core.localization.IdStrings.increaseTimerDurationDesc.isNotBlank())
     }
 
     @Ignore("BUG-020: KumaWidgetMidnightWorker scheduled with 0 widgets; CSV saves '.csv.json' discarding 5 of 6 CSVs")

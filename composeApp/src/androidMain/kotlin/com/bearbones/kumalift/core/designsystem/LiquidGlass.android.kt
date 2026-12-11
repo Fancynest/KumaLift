@@ -2,8 +2,6 @@ package com.bearbones.kumalift.core.designsystem
 
 import android.content.Context
 import android.graphics.BlurMaskFilter
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
@@ -19,7 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -126,20 +127,24 @@ actual fun Modifier.liquidGlassBackdropEffect(
                     .asComposeRenderEffect()
             }
         }
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val satMatrix = remember(saturationBoost) {
-                ColorMatrix().apply { setSaturation(saturationBoost) }
-            }
-            val effect = remember(satMatrix) {
-                AndroidRenderEffect
-                    .createColorFilterEffect(ColorMatrixColorFilter(satMatrix))
-                    .asComposeRenderEffect()
-            }
-            graphicsLayer {
-                renderEffect = effect
+        else -> {
+            val topSheenAlpha = if (isDark) 0.14f else 0.36f
+            val bottomBounceAlpha = if (isDark) 0.06f else 0.16f
+            val sheenTint = if (isDark) Color.White else Color.White
+            drawWithContent {
+                drawContent()
+                val cr = CornerRadius(cornerPx, cornerPx)
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to sheenTint.copy(alpha = topSheenAlpha),
+                        0.38f to Color.Transparent,
+                        0.82f to Color.Transparent,
+                        1.0f to sheenTint.copy(alpha = bottomBounceAlpha)
+                    ),
+                    cornerRadius = cr
+                )
             }
         }
-        else -> this
     }
 }
 

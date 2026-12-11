@@ -242,6 +242,7 @@ fun HomeScreen(
         TrainingGoal.ENDURANCE -> s.phaseEndurance
         TrainingGoal.FAT_LOSS -> s.phaseFatLoss
         TrainingGoal.GENERAL -> s.phaseGeneral
+        null -> null
     }
 
     val nowMs = nowInstant.toEpochMilliseconds()
@@ -343,11 +344,13 @@ fun HomeScreen(
                             maxLines = 2,
                             modifier = Modifier.padding(end = 10.dp)
                         )
-                        SectionLabel(
-                            text = phaseText,
-                            color = colors.accentText,
-                            maxLines = 2
-                        )
+                        if (phaseText != null) {
+                            SectionLabel(
+                                text = phaseText,
+                                color = colors.accentText,
+                                maxLines = 2
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(

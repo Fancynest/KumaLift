@@ -1386,7 +1386,7 @@ fun ExerciseLoggingCard(
             exercise = exercise,
             previousSets = setsToAnalyze,
             currentWeightKg = currentTopWeight,
-            trainingGoal = settings.profile.goal,
+            trainingGoal = settings.profile.goal ?: com.bearbones.kumalift.domain.model.TrainingGoal.GENERAL,
             oneRmFormula = settings.calculations.oneRepMaxFormula,
             maxRepsForEstimate = settings.calculations.maxRepsForEstimate,
             weightUnit = settings.units.weightUnit

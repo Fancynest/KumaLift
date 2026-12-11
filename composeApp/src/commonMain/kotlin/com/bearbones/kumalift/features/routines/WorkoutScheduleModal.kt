@@ -77,7 +77,7 @@ fun WorkoutScheduleModal(
     val dismissSheet = rememberSheetDismissHandler(sheetState, onDismiss)
 
     val currentDays = settings.profile.selectedTrainingDays.ifEmpty {
-        listOf(1, 3, 5, 6)
+        if (settings.profile.trainingDaysPerWeek > 0) listOf(1, 3, 5, 6) else emptyList()
     }
     val selectedDays = remember { mutableStateListOf<Int>().apply { addAll(currentDays) } }
 
@@ -313,11 +313,16 @@ fun WorkoutScheduleModal(
                         )
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val summaryDays = selectedDays.sorted().joinToString(", ") { day ->
+                        daysOfWeek.firstOrNull { it.first == day }?.second ?: ""
+                    }
+                    val summaryText = if (summaryDays.isBlank()) {
+                        s.scheduleDaysPerWeekSummary(0).trimEnd(':', ' ')
+                    } else {
+                        "${s.scheduleDaysPerWeekSummary(selectedDays.size)} $summaryDays"
+                    }
                     Text(
-                        text = "${s.scheduleDaysPerWeekSummary(selectedDays.size)} " +
-                                selectedDays.sorted().joinToString(", ") { day ->
-                                    daysOfWeek.firstOrNull { it.first == day }?.second ?: ""
-                                },
+                        text = summaryText,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.SemiBold
@@ -330,6 +335,7 @@ fun WorkoutScheduleModal(
 
             // Save Button
             Button(
+                enabled = selectedDays.isNotEmpty(),
                 onClick = {
                     val finalDays = selectedDays.toList().sorted()
                     settingsRepository.update { current ->

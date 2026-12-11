@@ -204,12 +204,26 @@ data class ProfileSettings(
     val heightCm: Double? = null,
     val birthYear: Int? = null,
     val sex: AthleteSex = AthleteSex.UNSPECIFIED,
-    val experienceLevel: ExperienceLevel = ExperienceLevel.INTERMEDIATE,
-    val goal: TrainingGoal = TrainingGoal.HYPERTROPHY,
+    val experienceLevel: ExperienceLevel? = ExperienceLevel.INTERMEDIATE,
+    val goal: TrainingGoal? = TrainingGoal.HYPERTROPHY,
     val trainingDaysPerWeek: Int = 4,
     val selectedTrainingDays: List<Int> = listOf(1, 3, 5, 6),
     val hasCompletedOnboarding: Boolean = false,
     val activeProgramId: String = DEFAULT_PROGRAM_ID
+)
+
+/**
+ * Resets all onboarding-configurable fields back to a clean neutral state when the user skips.
+ */
+fun skippedOnboardingSettings(current: UserSettings): UserSettings = current.copy(
+    appearance = current.appearance.copy(language = AppLanguage.SYSTEM),
+    profile = current.profile.copy(
+        goal = null,
+        trainingDaysPerWeek = 0,
+        selectedTrainingDays = emptyList(),
+        experienceLevel = null,
+        hasCompletedOnboarding = true
+    )
 )
 
 @Serializable

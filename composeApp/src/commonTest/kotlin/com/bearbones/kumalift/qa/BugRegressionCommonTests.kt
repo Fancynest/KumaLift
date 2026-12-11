@@ -5,9 +5,12 @@ import com.bearbones.kumalift.core.localization.IdStrings
 import com.bearbones.kumalift.core.timer.RestTimer
 import com.bearbones.kumalift.core.util.OneRepMaxCalculator
 import com.bearbones.kumalift.core.util.VolumeCalculator
+import com.bearbones.kumalift.data.local.SettingsMigration
+import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.ExperienceLevel
 import com.bearbones.kumalift.domain.model.HealthSettings
 import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
@@ -23,11 +26,14 @@ import com.bearbones.kumalift.domain.model.Workout
 import com.bearbones.kumalift.domain.model.WorkoutExercise
 import com.bearbones.kumalift.domain.model.WorkoutWidgetSnapshot
 import com.bearbones.kumalift.domain.model.WorkoutWidgetSnapshotCalculator
+import com.bearbones.kumalift.domain.model.skippedOnboardingSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.datetime.TimeZone
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -540,5 +546,43 @@ class BugRegressionCommonTests {
             nowEpochMs = durPr.dateAchievedEpochMs
         ) as WorkoutWidgetSnapshot.Idle
         assertEquals("75 sec", snapshot.latestPrDetailText)
+    }
+
+    @Test
+    fun onboardingSkipResetsChosenFieldsToNeutralAndSurvivesJsonRoundTrip() {
+        val preSelected = UserSettings().let { base ->
+            base.copy(
+                appearance = base.appearance.copy(language = AppLanguage.ID),
+                profile = base.profile.copy(
+                    goal = TrainingGoal.STRENGTH,
+                    trainingDaysPerWeek = 5,
+                    selectedTrainingDays = listOf(1, 2, 3, 5, 6),
+                    experienceLevel = ExperienceLevel.ADVANCED,
+                    hasCompletedOnboarding = false
+                )
+            )
+        }
+
+        val skipped = skippedOnboardingSettings(preSelected)
+        assertEquals(AppLanguage.SYSTEM, skipped.appearance.language)
+        assertNull(skipped.profile.goal)
+        assertEquals(0, skipped.profile.trainingDaysPerWeek)
+        assertEquals(emptyList(), skipped.profile.selectedTrainingDays)
+        assertNull(skipped.profile.experienceLevel)
+        assertTrue(skipped.profile.hasCompletedOnboarding)
+
+        val encoded = Json { encodeDefaults = true; ignoreUnknownKeys = true }.encodeToString(skipped)
+        val decoded = SettingsMigration.decodeUserSettings(encoded)
+        assertEquals(AppLanguage.SYSTEM, decoded?.appearance?.language)
+        assertNull(decoded?.profile?.goal)
+        assertEquals(0, decoded?.profile?.trainingDaysPerWeek)
+        assertEquals(emptyList(), decoded?.profile?.selectedTrainingDays)
+        assertNull(decoded?.profile?.experienceLevel)
+        assertTrue(decoded?.profile?.hasCompletedOnboarding == true)
+
+        assertEquals("Not set", EnStrings.trainingDaysSubtitle(0))
+        assertEquals("Belum diatur", IdStrings.trainingDaysSubtitle(0))
+        assertEquals("3 d / week", EnStrings.trainingDaysSubtitle(3))
+        assertEquals("3 hari / minggu", IdStrings.trainingDaysSubtitle(3))
     }
 }

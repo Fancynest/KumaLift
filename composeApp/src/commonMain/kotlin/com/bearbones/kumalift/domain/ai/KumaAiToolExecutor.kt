@@ -837,9 +837,11 @@ class KumaAiToolExecutor(
             put("todayDayOfWeek", todayCtx.dayNameLocalized)
             put("todayDayOfWeekEn", todayCtx.dayNameEn)
             put("todayIsoDayNumber", todayCtx.isoDayNumber)
-            put("goal", settings.profile.goal.name)
-            put("experienceLevel", settings.profile.experienceLevel.name)
-            put("trainingDaysPerWeek", settings.profile.trainingDaysPerWeek)
+            settings.profile.goal?.let { put("goal", it.name) }
+            settings.profile.experienceLevel?.let { put("experienceLevel", it.name) }
+            if (settings.profile.trainingDaysPerWeek > 0) {
+                put("trainingDaysPerWeek", settings.profile.trainingDaysPerWeek)
+            }
             settings.profile.bodyweightKg?.let { put("bodyweightKg", it) }
             put("activeProgramId", activeProgram.id)
             put("activeProgramName", activeProgram.name)
@@ -1743,7 +1745,7 @@ class KumaAiToolExecutor(
             fieldChanges = listOf(
                 AiFieldChangePreview(
                     fieldKey = "goal",
-                    beforeValue = beforeGoal.name,
+                    beforeValue = beforeGoal?.name ?: "",
                     afterValue = goal.name
                 )
             )

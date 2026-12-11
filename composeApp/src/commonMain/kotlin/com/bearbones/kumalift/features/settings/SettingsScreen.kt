@@ -625,10 +625,10 @@ private fun ProfileSettingsPage(
     var selectedGoal by rememberSaveable(
         settings.profile.goal,
         stateSaver = Saver(
-            save = { it.name },
-            restore = { name -> TrainingGoal.entries.firstOrNull { it.name == name } ?: settings.profile.goal }
+            save = { it?.name ?: "" },
+            restore = { name -> TrainingGoal.entries.firstOrNull { it.name == name } }
         )
-    ) { mutableStateOf(settings.profile.goal) }
+    ) { mutableStateOf<TrainingGoal?>(settings.profile.goal) }
     var showScheduleModal by rememberSaveable { mutableStateOf(false) }
     var bwInput by rememberSaveable(settings.profile.bodyweightKg, settings.units.weightUnit) {
         mutableStateOf(

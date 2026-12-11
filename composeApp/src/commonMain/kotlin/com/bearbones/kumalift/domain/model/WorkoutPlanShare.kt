@@ -121,7 +121,7 @@ object WorkoutPlanShareCodec {
             planType = SharedPlanType.ROUTINE,
             title = spec.title,
             description = spec.muscleFocus,
-            goal = profile.goal,
+            goal = profile.goal ?: TrainingGoal.GENERAL,
             targetDaysPerWeek = routine.scheduledDays.size.coerceAtLeast(1),
             activeDays = routine.scheduledDays,
             creatorName = creatorFull,

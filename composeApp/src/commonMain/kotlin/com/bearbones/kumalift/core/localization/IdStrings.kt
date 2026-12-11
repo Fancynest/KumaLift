@@ -341,7 +341,7 @@ object IdStrings : AppStrings {
     override val measuresCardTitle = "Ukuran Tubuh"
     override val measuresCardSubtitle = "Metrik Fisik"
     override val calendarCardTitle = "Kalender"
-    override fun trainingDaysSubtitle(days: Int) = "$days hari / minggu"
+    override fun trainingDaysSubtitle(days: Int) = if (days <= 0) "Belum diatur" else "$days hari / minggu"
     override val allWorkoutsHeader = "Riwayat Latihan"
     override val viewAllButton = "Lihat Semua"
     override val noWorkoutsCompletedYet = "Belum ada sesi latihan selesai"

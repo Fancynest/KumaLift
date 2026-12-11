@@ -66,6 +66,7 @@ import com.bearbones.kumalift.domain.model.RpeTier
 import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
 import com.bearbones.kumalift.domain.model.TrainingGoal
 import com.bearbones.kumalift.domain.model.TrainingGoalConfig
+import com.bearbones.kumalift.domain.model.skippedOnboardingSettings
 
 @Composable
 fun OnboardingScreen(
@@ -90,85 +91,99 @@ fun OnboardingScreen(
 
     var currentStep by rememberSaveable { mutableStateOf(1) } // 1: Language, 2: Goal, 3: Days, 4: Experience
 
-    var selectedGoal by rememberSaveable { mutableStateOf(TrainingGoal.HYPERTROPHY) }
+    var selectedGoal by rememberSaveable { mutableStateOf<TrainingGoal?>(TrainingGoal.HYPERTROPHY) }
     var selectedDaysCount by rememberSaveable { mutableStateOf(4) }
     var selectedDays by rememberSaveable(
         stateSaver = listSaver<List<Int>, Int>(save = { it }, restore = { it })
     ) { mutableStateOf(listOf(1, 3, 5, 6)) }
-    var selectedExperience by rememberSaveable { mutableStateOf(ExperienceLevel.INTERMEDIATE) }
+    var selectedExperience by rememberSaveable { mutableStateOf<ExperienceLevel?>(ExperienceLevel.INTERMEDIATE) }
 
     KumaBackHandler(enabled = currentStep > 1) {
         currentStep--
     }
 
-    fun finishOnboarding(createStarterRoutine: Boolean) {
+    fun skipOnboarding() {
+        selectedLanguage = if (resolveIsEnglish(AppLanguage.SYSTEM)) AppLanguage.EN else AppLanguage.ID
+        selectedGoal = null
+        selectedDaysCount = 0
+        selectedDays = emptyList()
+        selectedExperience = null
+        settingsRepository.update(::skippedOnboardingSettings)
+        syncPlatformNotificationChannels(AppLanguage.SYSTEM)
+        onComplete()
+    }
+
+    fun finishOnboarding() {
+        val effectiveGoal = selectedGoal ?: TrainingGoal.HYPERTROPHY
+        val effectiveDays = selectedDays.ifEmpty { listOf(1, 3, 5, 6) }
+        val effectiveDaysCount = selectedDaysCount.takeIf { it > 0 } ?: effectiveDays.size
+        val effectiveExperience = selectedExperience ?: ExperienceLevel.INTERMEDIATE
+
         settingsRepository.update { current ->
             current.copy(
                 profile = current.profile.copy(
-                    goal = selectedGoal,
-                    trainingDaysPerWeek = selectedDaysCount,
-                    selectedTrainingDays = selectedDays,
-                    experienceLevel = selectedExperience,
+                    goal = effectiveGoal,
+                    trainingDaysPerWeek = effectiveDaysCount,
+                    selectedTrainingDays = effectiveDays,
+                    experienceLevel = effectiveExperience,
                     hasCompletedOnboarding = true
                 )
             )
         }
 
-        if (createStarterRoutine) {
-            val starterRoutines = when (selectedGoal) {
-                TrainingGoal.HYPERTROPHY -> listOf(
-                    RoutineBlueprint(
-                        id = "starter_push",
-                        title = s.routinePushDayTitle,
-                        splitCategory = "PPL Split",
-                        muscleFocus = "focus_push",
-                        estimatedDurationMinutes = 55,
-                        targetRpeTier = RpeTier.HEAVY.code,
-                        plannedSetsPerExercise = 3,
-                        presetKey = "starter_push",
-                        isUserRenamed = false
-                    ),
-                    RoutineBlueprint(
-                        id = "starter_pull",
-                        title = s.routinePullDayTitle,
-                        splitCategory = "PPL Split",
-                        muscleFocus = "focus_pull",
-                        estimatedDurationMinutes = 50,
-                        targetRpeTier = RpeTier.HEAVY.code,
-                        plannedSetsPerExercise = 3,
-                        presetKey = "starter_pull",
-                        isUserRenamed = false
-                    )
+        val starterRoutines = when (effectiveGoal) {
+            TrainingGoal.HYPERTROPHY -> listOf(
+                RoutineBlueprint(
+                    id = "starter_push",
+                    title = s.routinePushDayTitle,
+                    splitCategory = "PPL Split",
+                    muscleFocus = "focus_push",
+                    estimatedDurationMinutes = 55,
+                    targetRpeTier = RpeTier.HEAVY.code,
+                    plannedSetsPerExercise = 3,
+                    presetKey = "starter_push",
+                    isUserRenamed = false
+                ),
+                RoutineBlueprint(
+                    id = "starter_pull",
+                    title = s.routinePullDayTitle,
+                    splitCategory = "PPL Split",
+                    muscleFocus = "focus_pull",
+                    estimatedDurationMinutes = 50,
+                    targetRpeTier = RpeTier.HEAVY.code,
+                    plannedSetsPerExercise = 3,
+                    presetKey = "starter_pull",
+                    isUserRenamed = false
                 )
-                TrainingGoal.STRENGTH -> listOf(
-                    RoutineBlueprint(
-                        id = "starter_strength_a",
-                        title = s.routineFullBodyTitle,
-                        splitCategory = "Full Body",
-                        muscleFocus = "focus_compound",
-                        estimatedDurationMinutes = 65,
-                        targetRpeTier = RpeTier.HEAVY.code,
-                        plannedSetsPerExercise = 4,
-                        presetKey = "starter_strength_a",
-                        isUserRenamed = false
-                    )
+            )
+            TrainingGoal.STRENGTH -> listOf(
+                RoutineBlueprint(
+                    id = "starter_strength_a",
+                    title = s.routineFullBodyTitle,
+                    splitCategory = "Full Body",
+                    muscleFocus = "focus_compound",
+                    estimatedDurationMinutes = 65,
+                    targetRpeTier = RpeTier.HEAVY.code,
+                    plannedSetsPerExercise = 4,
+                    presetKey = "starter_strength_a",
+                    isUserRenamed = false
                 )
-                else -> listOf(
-                    RoutineBlueprint(
-                        id = "starter_general_full",
-                        title = s.routineUpperLowerTitle,
-                        splitCategory = "Upper / Lower",
-                        muscleFocus = "focus_conditioning",
-                        estimatedDurationMinutes = 45,
-                        targetRpeTier = RpeTier.MODERATE.code,
-                        plannedSetsPerExercise = 3,
-                        presetKey = "starter_general_full",
-                        isUserRenamed = false
-                    )
+            )
+            else -> listOf(
+                RoutineBlueprint(
+                    id = "starter_general_full",
+                    title = s.routineUpperLowerTitle,
+                    splitCategory = "Upper / Lower",
+                    muscleFocus = "focus_conditioning",
+                    estimatedDurationMinutes = 45,
+                    targetRpeTier = RpeTier.MODERATE.code,
+                    plannedSetsPerExercise = 3,
+                    presetKey = "starter_general_full",
+                    isUserRenamed = false
                 )
-            }
-            starterRoutines.forEach { routineRepository.addRoutine(it) }
+            )
         }
+        starterRoutines.forEach { routineRepository.addRoutine(it) }
 
         onComplete()
     }
@@ -228,7 +243,7 @@ fun OnboardingScreen(
                         .clickable(
                             interactionSource = skipInteraction,
                             indication = null
-                        ) { finishOnboarding(createStarterRoutine = false) }
+                        ) { skipOnboarding() }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
@@ -649,7 +664,7 @@ fun OnboardingScreen(
                 } else {
                     KumaPrimaryButton(
                         text = s.onboardingFinish,
-                        onClick = { finishOnboarding(createStarterRoutine = true) }
+                        onClick = { finishOnboarding() }
                     )
                 }
             }

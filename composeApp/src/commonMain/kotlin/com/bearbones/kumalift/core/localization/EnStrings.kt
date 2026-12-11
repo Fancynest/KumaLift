@@ -341,7 +341,7 @@ object EnStrings : AppStrings {
     override val measuresCardTitle = "Measures"
     override val measuresCardSubtitle = "Body Metrics"
     override val calendarCardTitle = "Calendar"
-    override fun trainingDaysSubtitle(days: Int) = "$days d / week"
+    override fun trainingDaysSubtitle(days: Int) = if (days <= 0) "Not set" else "$days d / week"
     override val allWorkoutsHeader = "Workout History"
     override val viewAllButton = "View All"
     override val noWorkoutsCompletedYet = "No completed workouts yet"

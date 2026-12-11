@@ -16,7 +16,7 @@ object AndroidWorkoutReminderScheduler {
     private const val KEY_DAYS = "reminder_days"
     private const val KEY_LANG = "language_code"
     const val ACTION_WORKOUT_REMINDER = "com.bearbones.kumalift.ACTION_WORKOUT_REMINDER"
-    const val REQUEST_CODE = 4001
+    const val REQUEST_CODE = NotificationRequestCodes.WORKOUT_REMINDER_ALARM
 
     fun saveAndSchedule(context: Context, settings: NotificationSettings, language: AppLanguage = AppLanguage.SYSTEM) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

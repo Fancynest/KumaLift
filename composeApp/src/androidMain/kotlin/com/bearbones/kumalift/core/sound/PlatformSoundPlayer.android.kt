@@ -115,7 +115,7 @@ actual object PlatformSoundPlayer {
 
             val openIntent = PendingIntent.getActivity(
                 context,
-                105,
+                com.bearbones.kumalift.core.notification.NotificationRequestCodes.SOUND_PLAYER_ALERT_CONTENT,
                 Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 },

@@ -246,10 +246,22 @@ class BugRegressionAndroidTests {
         }
     }
 
-    @Ignore("BUG-008: PendingIntent requestCode=0 collision & KumaWidgetWallpaper missing READ_EXTERNAL_STORAGE request")
     @Test
     fun bug008_pendingIntentCollisionsAndWallpaperStoragePermission_requiresAndroidHarness() {
-        fail("BUG-008: AutoBackupService:229 & WorkoutReminderReceiver:95 share rc=0; KumaWidgetWallpaper lacks permission grant")
+        val codes = com.bearbones.kumalift.core.notification.NotificationRequestCodes.all
+        assertEquals(codes.distinct().size, codes.size, "BUG-008: Duplicate PendingIntent requestCode detected")
+        assertFalse(0 in codes, "BUG-008: requestCode=0 must not be shared across notification PendingIntents")
+        assertTrue(
+            com.bearbones.kumalift.core.notification.NotificationRequestCodes.AUTO_BACKUP_FAILURE_CONTENT !=
+                com.bearbones.kumalift.core.notification.NotificationRequestCodes.WORKOUT_REMINDER_CONTENT
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.notification.NotificationRequestCodes.SOUND_PLAYER_ALERT_CONTENT !=
+                com.bearbones.kumalift.core.notification.NotificationRequestCodes.REST_TIMER_RESUME
+        )
+        assertTrue(com.bearbones.kumalift.widget.KumaWidgetWallpaper.requiresStoragePermissionForSdk(31))
+        assertTrue(com.bearbones.kumalift.widget.KumaWidgetWallpaper.requiresStoragePermissionForSdk(32))
+        assertFalse(com.bearbones.kumalift.widget.KumaWidgetWallpaper.requiresStoragePermissionForSdk(33))
     }
 
     @Ignore("BUG-009: recomputePersonalRecordsForExercise drops Set Vol PR when Weight PR exists")

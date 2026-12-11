@@ -3191,6 +3191,12 @@ private fun WidgetAppearanceSettingsPage(
     val dynamicSupported = remember {
         com.bearbones.kumalift.core.designsystem.isPlatformDynamicColorSupported()
     }
+    var hasWallpaperAccess by remember {
+        mutableStateOf(com.bearbones.kumalift.core.widget.hasWidgetWallpaperPermission())
+    }
+    val requestWallpaperPermission = com.bearbones.kumalift.core.widget.rememberWidgetWallpaperPermissionLauncher { granted ->
+        hasWallpaperAccess = granted
+    }
     val platformDynamicDark = if (dynamicSupported && settings.appearance.dynamicColor) {
         com.bearbones.kumalift.core.designsystem.rememberPlatformDynamicColorScheme(isDark = true)
     } else {
@@ -3362,6 +3368,10 @@ private fun WidgetAppearanceSettingsPage(
                                 settingsRepository.update {
                                     it.copy(appearance = it.appearance.copy(widgetGlassStyle = style))
                                 }
+                                if (!hasWallpaperAccess) {
+                                    requestWallpaperPermission()
+                                }
+                                com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
                             },
                         borderColor = if (isSelected) colors.accentText else colors.border
                     ) {

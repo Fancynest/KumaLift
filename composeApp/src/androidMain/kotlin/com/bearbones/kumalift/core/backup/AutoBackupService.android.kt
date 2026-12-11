@@ -227,7 +227,7 @@ class AutoBackupWorker(
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
-                0,
+                com.bearbones.kumalift.core.notification.NotificationRequestCodes.AUTO_BACKUP_FAILURE_CONTENT,
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )

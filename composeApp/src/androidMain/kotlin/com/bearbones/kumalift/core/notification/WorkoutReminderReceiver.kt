@@ -93,7 +93,7 @@ class WorkoutReminderReceiver : BroadcastReceiver() {
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
-                0,
+                NotificationRequestCodes.WORKOUT_REMINDER_CONTENT,
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )

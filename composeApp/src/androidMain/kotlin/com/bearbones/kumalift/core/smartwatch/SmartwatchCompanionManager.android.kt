@@ -149,7 +149,7 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
             val appIconRes = context.applicationInfo.icon.let { if (it != 0) it else android.R.drawable.ic_dialog_info }
             val contentIntent = PendingIntent.getActivity(
                 context,
-                110,
+                com.bearbones.kumalift.core.notification.NotificationRequestCodes.SMARTBAND_ALERT_CONTENT,
                 Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 },

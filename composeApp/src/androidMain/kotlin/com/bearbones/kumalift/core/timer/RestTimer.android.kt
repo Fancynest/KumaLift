@@ -12,6 +12,7 @@ import android.os.SystemClock
 import com.bearbones.kumalift.MainActivity
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.resolveAppStrings
+import com.bearbones.kumalift.core.notification.NotificationRequestCodes
 import com.bearbones.kumalift.core.notification.PlatformNotificationChannels
 import com.bearbones.kumalift.core.sound.AppForegroundTracker
 import com.bearbones.kumalift.core.sound.PlatformSoundPlayer
@@ -152,7 +153,7 @@ private fun restActionPendingIntent(context: Context, requestCode: Int, action: 
 private fun restTimerAlarmPendingIntent(context: Context): PendingIntent {
     return PendingIntent.getBroadcast(
         context,
-        106,
+        NotificationRequestCodes.REST_TIMER_EXPIRED_ALARM,
         Intent(context, RestTimerNotificationReceiver::class.java).apply {
             action = ACTION_REST_TIMER_EXPIRED
         },
@@ -304,7 +305,7 @@ private fun postSmartbandRestMirrorIfEnabled(
         val appIconRes = context.applicationInfo.icon.let { if (it != 0) it else android.R.drawable.ic_dialog_info }
         val contentIntent = PendingIntent.getActivity(
             context,
-            109,
+            NotificationRequestCodes.SMARTBAND_MIRROR_CONTENT,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
@@ -436,7 +437,7 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
 
         val contentIntent = PendingIntent.getActivity(
             context,
-            100,
+            NotificationRequestCodes.REST_TIMER_CONTENT,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
@@ -445,7 +446,7 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
 
         val resumeIntent = PendingIntent.getBroadcast(
             context,
-            105,
+            NotificationRequestCodes.REST_TIMER_RESUME,
             Intent(context, RestTimerNotificationReceiver::class.java).apply {
                 action = ACTION_REST_TIMER_RESUME
             },
@@ -454,7 +455,7 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
 
         val skipIntent = PendingIntent.getBroadcast(
             context,
-            102,
+            NotificationRequestCodes.REST_TIMER_SKIP,
             Intent(context, RestTimerNotificationReceiver::class.java).apply {
                 action = ACTION_REST_TIMER_SKIP
             },
@@ -599,7 +600,7 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
 
         val contentIntent = PendingIntent.getActivity(
             context,
-            100,
+            NotificationRequestCodes.REST_TIMER_CONTENT,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
@@ -611,7 +612,7 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
 
         val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
-            107,
+            NotificationRequestCodes.REST_TIMER_EXPIRED_FSI,
             Intent(context, RestTimerExpiredActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_NO_USER_ACTION or
@@ -623,8 +624,8 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val add60Intent = restActionPendingIntent(context, 108, ACTION_REST_TIMER_ADD_60)
-        val dismissIntent = restActionPendingIntent(context, 103, RestTimerNotificationReceiver.ACTION_REST_TIMER_DISMISS)
+        val add60Intent = restActionPendingIntent(context, NotificationRequestCodes.REST_TIMER_ADD_60, ACTION_REST_TIMER_ADD_60)
+        val dismissIntent = restActionPendingIntent(context, NotificationRequestCodes.REST_TIMER_DISMISS, RestTimerNotificationReceiver.ACTION_REST_TIMER_DISMISS)
 
         val title = strings.restTimerNotificationTitle
         val text = if (!exerciseName.isNullOrBlank()) {
@@ -751,15 +752,15 @@ internal fun buildOngoingRestTimerNotification(
         val appIconRes = context.applicationInfo.icon.let { if (it != 0) it else android.R.drawable.ic_dialog_info }
         val contentIntent = PendingIntent.getActivity(
             context,
-            100,
+            NotificationRequestCodes.REST_TIMER_CONTENT,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val pauseIntent = restActionPendingIntent(context, 104, ACTION_REST_TIMER_PAUSE)
-        val add30Intent = restActionPendingIntent(context, 101, ACTION_REST_TIMER_ADD_30)
-        val skipIntent = restActionPendingIntent(context, 102, ACTION_REST_TIMER_SKIP)
+        val pauseIntent = restActionPendingIntent(context, NotificationRequestCodes.REST_TIMER_PAUSE, ACTION_REST_TIMER_PAUSE)
+        val add30Intent = restActionPendingIntent(context, NotificationRequestCodes.REST_TIMER_ADD_30, ACTION_REST_TIMER_ADD_30)
+        val skipIntent = restActionPendingIntent(context, NotificationRequestCodes.REST_TIMER_SKIP, ACTION_REST_TIMER_SKIP)
 
         val strings = getStrings(context)
         val title = if (!exerciseName.isNullOrBlank()) "${strings.restTimerRestingSubtitle} · $exerciseName" else strings.restTimerChannelName

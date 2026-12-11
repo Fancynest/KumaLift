@@ -39,13 +39,79 @@ private const val NOTIF_ID_SMARTBAND_MIRROR = 2004
 private const val PREF_REST_TIMER_END_MS = "pending_rest_timer_end_ms"
 private const val PREF_REST_TIMER_ELAPSED_MS = "pending_rest_timer_elapsed_ms"
 private const val PREF_REST_TIMER_TOTAL_SEC = "pending_rest_timer_total_sec"
+private const val PREF_REST_TIMER_PAUSED_SEC = "pending_rest_timer_paused_sec"
+private const val PREF_REST_TIMER_BOOT_COUNT = "pending_rest_timer_boot_count"
 private const val PREF_REST_TIMER_EXERCISE = "pending_rest_timer_exercise"
 
+private val timerPrefsLock = Any()
 private var lastOngoingExerciseName: String? = null
 private var lastTotalSeconds: Int = 90
 private var lastTargetElapsedMs: Long = 0L
 private val alertDedupLock = Any()
 private var lastAlertTargetEndMs: Long = -1L
+
+actual fun monotonicElapsedRealtimeMs(): Long =
+    if (AndroidAppProvider.appContext == null) {
+        System.nanoTime() / 1_000_000L
+    } else {
+        try {
+            SystemClock.elapsedRealtime()
+        } catch (_: Throwable) {
+            System.nanoTime() / 1_000_000L
+        }
+    }
+
+private fun currentBootCount(context: Context): Int {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            android.provider.Settings.Global.getInt(
+                context.contentResolver,
+                android.provider.Settings.Global.BOOT_COUNT,
+                -1
+            )
+        } else {
+            -1
+        }
+    } catch (_: Throwable) {
+        -1
+    }
+}
+
+actual fun readPersistedRestTimer(): PersistedRestTimerSnapshot? {
+    val context = AndroidAppProvider.appContext ?: return null
+    return synchronized(timerPrefsLock) {
+        try {
+            val prefs = context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
+            val totalSec = prefs.getInt(PREF_REST_TIMER_TOTAL_SEC, 90).coerceAtLeast(1)
+            val exercise = prefs.getString(PREF_REST_TIMER_EXERCISE, null)
+            val pausedSec = prefs.getInt(PREF_REST_TIMER_PAUSED_SEC, -1)
+            if (pausedSec >= 0) {
+                return@synchronized PersistedRestTimerSnapshot(
+                    targetEndEpochMs = 0L,
+                    targetEndElapsedMs = 0L,
+                    totalSeconds = totalSec,
+                    pausedRemainingSeconds = pausedSec,
+                    exerciseName = exercise
+                )
+            }
+            val endMs = prefs.getLong(PREF_REST_TIMER_END_MS, 0L)
+            if (endMs <= 0L) return@synchronized null
+            val savedBootCount = prefs.getInt(PREF_REST_TIMER_BOOT_COUNT, -1)
+            val bootNow = currentBootCount(context)
+            val sameBoot = savedBootCount >= 0 && bootNow >= 0 && savedBootCount == bootNow
+            val elapsedMs = if (sameBoot) prefs.getLong(PREF_REST_TIMER_ELAPSED_MS, 0L) else 0L
+            PersistedRestTimerSnapshot(
+                targetEndEpochMs = endMs,
+                targetEndElapsedMs = elapsedMs,
+                totalSeconds = totalSec,
+                pausedRemainingSeconds = null,
+                exerciseName = exercise
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}
 
 private fun getStrings(context: Context): AppStrings {
     val prefs = context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
@@ -99,10 +165,15 @@ private fun scheduleRestTimerAlarm(context: Context, targetEndEpochMs: Long) {
     try {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pi = restTimerAlarmPendingIntent(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        if (!canExact) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetEndEpochMs, pi)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetEndEpochMs, pi)
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetEndEpochMs, pi)
+            } catch (_: SecurityException) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetEndEpochMs, pi)
+            }
         } else {
             alarmManager.setExact(AlarmManager.RTC_WAKEUP, targetEndEpochMs, pi)
         }
@@ -123,43 +194,81 @@ private fun persistPendingRestTimer(
     totalSeconds: Int,
     exerciseName: String?
 ) {
-    try {
-        context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
-            .edit()
-            .putLong(PREF_REST_TIMER_END_MS, targetEndEpochMs)
-            .putLong(PREF_REST_TIMER_ELAPSED_MS, targetElapsedMs)
-            .putInt(PREF_REST_TIMER_TOTAL_SEC, totalSeconds)
-            .putString(PREF_REST_TIMER_EXERCISE, exerciseName)
-            .apply()
-    } catch (_: Throwable) {}
+    synchronized(timerPrefsLock) {
+        try {
+            context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
+                .edit()
+                .putLong(PREF_REST_TIMER_END_MS, targetEndEpochMs)
+                .putLong(PREF_REST_TIMER_ELAPSED_MS, targetElapsedMs)
+                .putInt(PREF_REST_TIMER_TOTAL_SEC, totalSeconds)
+                .putInt(PREF_REST_TIMER_PAUSED_SEC, -1)
+                .putInt(PREF_REST_TIMER_BOOT_COUNT, currentBootCount(context))
+                .putString(PREF_REST_TIMER_EXERCISE, exerciseName)
+                .apply()
+        } catch (_: Throwable) {}
+    }
 }
 
-private fun clearPendingRestTimer(context: Context) {
+private fun persistPausedRestTimer(
+    context: Context,
+    remainingSeconds: Int,
+    totalSeconds: Int,
+    exerciseName: String?
+) {
+    synchronized(timerPrefsLock) {
+        try {
+            context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
+                .edit()
+                .remove(PREF_REST_TIMER_END_MS)
+                .remove(PREF_REST_TIMER_ELAPSED_MS)
+                .putInt(PREF_REST_TIMER_TOTAL_SEC, totalSeconds.coerceAtLeast(1))
+                .putInt(PREF_REST_TIMER_PAUSED_SEC, remainingSeconds.coerceAtLeast(0))
+                .remove(PREF_REST_TIMER_BOOT_COUNT)
+                .putString(PREF_REST_TIMER_EXERCISE, exerciseName)
+                .apply()
+        } catch (_: Throwable) {}
+    }
+}
+
+private fun clearPendingRestTimerUnlocked(context: Context) {
     try {
         context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
             .edit()
             .remove(PREF_REST_TIMER_END_MS)
             .remove(PREF_REST_TIMER_ELAPSED_MS)
             .remove(PREF_REST_TIMER_TOTAL_SEC)
+            .remove(PREF_REST_TIMER_PAUSED_SEC)
+            .remove(PREF_REST_TIMER_BOOT_COUNT)
             .remove(PREF_REST_TIMER_EXERCISE)
             .apply()
     } catch (_: Throwable) {}
 }
 
+private fun clearPendingRestTimer(context: Context) {
+    synchronized(timerPrefsLock) {
+        clearPendingRestTimerUnlocked(context)
+    }
+}
+
 internal fun consumePendingRestTimer(context: Context): Pair<Long, String?>? {
-    return try {
-        val prefs = context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
-        val endMs = prefs.getLong(PREF_REST_TIMER_END_MS, 0L)
-        if (endMs <= 0L) return null
-        val elapsedMs = prefs.getLong(PREF_REST_TIMER_ELAPSED_MS, 0L)
-        val totalSec = prefs.getInt(PREF_REST_TIMER_TOTAL_SEC, 90)
-        val exercise = prefs.getString(PREF_REST_TIMER_EXERCISE, null)
-        if (elapsedMs > 0L) lastTargetElapsedMs = elapsedMs
-        if (totalSec > 0) lastTotalSeconds = totalSec
-        clearPendingRestTimer(context)
-        endMs to exercise
-    } catch (_: Throwable) {
-        null
+    return synchronized(timerPrefsLock) {
+        try {
+            val prefs = context.getSharedPreferences("kumalift_reminders", Context.MODE_PRIVATE)
+            if (prefs.getInt(PREF_REST_TIMER_PAUSED_SEC, -1) >= 0) {
+                return@synchronized null
+            }
+            val endMs = prefs.getLong(PREF_REST_TIMER_END_MS, 0L)
+            if (endMs <= 0L) return@synchronized null
+            val elapsedMs = prefs.getLong(PREF_REST_TIMER_ELAPSED_MS, 0L)
+            val totalSec = prefs.getInt(PREF_REST_TIMER_TOTAL_SEC, 90)
+            val exercise = prefs.getString(PREF_REST_TIMER_EXERCISE, null)
+            if (elapsedMs > 0L) lastTargetElapsedMs = elapsedMs
+            if (totalSec > 0) lastTotalSeconds = totalSec
+            clearPendingRestTimerUnlocked(context)
+            endMs to exercise
+        } catch (_: Throwable) {
+            null
+        }
     }
 }
 
@@ -295,8 +404,9 @@ actual fun notifyRestTimerStopped() {
 
 actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
     val context = AndroidAppProvider.appContext ?: return
+    lastOngoingExerciseName = exerciseName
     lastTargetElapsedMs = 0L
-    clearPendingRestTimer(context)
+    persistPausedRestTimer(context, remainingSeconds, lastTotalSeconds, exerciseName)
     cancelRestTimerAlarm(context)
     RestTimerForegroundService.stop(context)
     cancelSmartbandRestMirror(context)

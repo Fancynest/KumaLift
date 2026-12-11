@@ -5,6 +5,7 @@ import com.bearbones.kumalift.core.sound.PlatformSoundPlayer
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.SoundProfile
+import platform.Foundation.NSProcessInfo
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionSound
 import platform.UserNotifications.UNMutableNotificationContent
@@ -47,6 +48,11 @@ private fun cancelIosRestNotification() {
     val center = UNUserNotificationCenter.currentNotificationCenter()
     center.removePendingNotificationRequestsWithIdentifiers(listOf(IOS_REST_TIMER_REQUEST_ID))
 }
+
+actual fun monotonicElapsedRealtimeMs(): Long =
+    (NSProcessInfo.processInfo.systemUptime * 1000.0).toLong()
+
+actual fun readPersistedRestTimer(): PersistedRestTimerSnapshot? = null
 
 actual fun playTimerCompletionFeedback() {
     PlatformSoundPlayer.playSystemDefaultSound(100)

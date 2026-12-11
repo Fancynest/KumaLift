@@ -28,6 +28,7 @@ import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -182,10 +183,67 @@ class BugRegressionAndroidTests {
         assertTrue(com.bearbones.kumalift.core.ai.AiWebUrlValidator.MAX_WEB_FETCH_BYTES <= 512 * 1024)
     }
 
-    @Ignore("BUG-007: Process death drops active timer UI while pending_rest_timer alarm remains armed")
     @Test
     fun bug007_restTimerProcessDeathAndExactAlarmRevoke_mustRehydrateOrCancelCleanly() {
-        fail("BUG-007: Confirmed on vivo 2019 via am crash (UI lost timer while ACTION_REST_TIMER_EXPIRED stayed armed)")
+        val nowEpoch = 1_800_000_000_000L
+        val nowElapsed = 500_000L
+        try {
+            // 1. Running timer with wall-clock shift must follow monotonic elapsed time cleanly
+            val runningSnapshot = com.bearbones.kumalift.core.timer.PersistedRestTimerSnapshot(
+                targetEndEpochMs = nowEpoch - 120_000L, // wall clock jumped earlier
+                targetEndElapsedMs = nowElapsed + 45_000L, // monotonic has 45s left
+                totalSeconds = 60,
+                pausedRemainingSeconds = null,
+                exerciseName = "Plank · 01:00"
+            )
+            val runningTimer = com.bearbones.kumalift.core.timer.RestTimerCoordinator.rehydrateFromSnapshot(
+                snapshot = runningSnapshot,
+                nowEpochMs = nowEpoch,
+                nowElapsedMs = nowElapsed,
+                resyncPlatform = false
+            )
+            assertEquals(com.bearbones.kumalift.core.timer.TimerStatus.RUNNING, runningTimer.state.value.status)
+            assertEquals(45, runningTimer.state.value.remainingSeconds)
+            assertEquals("Plank · 01:00", runningTimer.state.value.exerciseName)
+            assertEquals(runningTimer, com.bearbones.kumalift.core.timer.RestTimerCoordinator.activeRestTimer)
+
+            // 2. Paused timer restores to PAUSED state across process death
+            val pausedSnapshot = com.bearbones.kumalift.core.timer.PersistedRestTimerSnapshot(
+                targetEndEpochMs = 0L,
+                targetEndElapsedMs = 0L,
+                totalSeconds = 60,
+                pausedRemainingSeconds = 22,
+                exerciseName = "Squat"
+            )
+            val pausedTimer = com.bearbones.kumalift.core.timer.RestTimerCoordinator.rehydrateFromSnapshot(
+                snapshot = pausedSnapshot,
+                nowEpochMs = nowEpoch,
+                nowElapsedMs = nowElapsed,
+                resyncPlatform = false
+            )
+            assertEquals(com.bearbones.kumalift.core.timer.TimerStatus.PAUSED, pausedTimer.state.value.status)
+            assertEquals(22, pausedTimer.state.value.remainingSeconds)
+
+            // 3. Stale orphan timer (> 5 min past expiry after reboot) stays IDLE rather than resurrecting ghost UI
+            pausedTimer.stop()
+            val staleSnapshot = com.bearbones.kumalift.core.timer.PersistedRestTimerSnapshot(
+                targetEndEpochMs = nowEpoch - 600_000L,
+                targetEndElapsedMs = 0L,
+                totalSeconds = 60,
+                pausedRemainingSeconds = null,
+                exerciseName = "Dead Orphan"
+            )
+            val afterStale = com.bearbones.kumalift.core.timer.RestTimerCoordinator.rehydrateFromSnapshot(
+                snapshot = staleSnapshot,
+                nowEpochMs = nowEpoch,
+                nowElapsedMs = nowElapsed,
+                resyncPlatform = false
+            )
+            assertEquals(com.bearbones.kumalift.core.timer.TimerStatus.IDLE, afterStale.state.value.status)
+            assertNull(com.bearbones.kumalift.core.timer.RestTimerCoordinator.activeRestTimer)
+        } finally {
+            com.bearbones.kumalift.core.timer.RestTimerCoordinator.dismiss()
+        }
     }
 
     @Ignore("BUG-008: PendingIntent requestCode=0 collision & KumaWidgetWallpaper missing READ_EXTERNAL_STORAGE request")

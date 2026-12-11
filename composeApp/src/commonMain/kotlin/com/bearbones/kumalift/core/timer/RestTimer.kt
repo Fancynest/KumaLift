@@ -52,9 +52,21 @@ data class RestTimerState(
         }
 }
 
+data class PersistedRestTimerSnapshot(
+    val targetEndEpochMs: Long,
+    val targetEndElapsedMs: Long,
+    val totalSeconds: Int,
+    val pausedRemainingSeconds: Int? = null,
+    val exerciseName: String? = null
+)
+
 object RestTimerCoordinator {
     private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sharedTimer: RestTimer by lazy { RestTimer(coordinatorScope) }
+    private val rehydrateLock = Any()
+
+    @Volatile
+    private var rehydrateAttempted = false
 
     @Volatile
     var activeRestTimer: RestTimer? = null
@@ -62,6 +74,82 @@ object RestTimerCoordinator {
 
     fun getOrCreateTimer(): RestTimer {
         return activeRestTimer ?: sharedTimer
+    }
+
+    /**
+     * Rehydrates a persisted rest timer once after process startup so killed background
+     * timers resume cleanly instead of leaving orphan system alarms armed.
+     */
+    fun rehydrateIfNeeded(): RestTimer {
+        val snapshot = synchronized(rehydrateLock) {
+            if (rehydrateAttempted) return@synchronized null
+            rehydrateAttempted = true
+            readPersistedRestTimer()
+        }
+        val current = activeRestTimer ?: sharedTimer
+        if (snapshot != null && current.state.value.status == TimerStatus.IDLE) {
+            rehydrateFromSnapshot(snapshot)
+        }
+        return activeRestTimer ?: sharedTimer
+    }
+
+    internal fun markPersistedTimerHandled() {
+        synchronized(rehydrateLock) {
+            rehydrateAttempted = true
+        }
+    }
+
+    fun rehydrateFromSnapshot(
+        snapshot: PersistedRestTimerSnapshot,
+        nowEpochMs: Long = currentEpochMillis(),
+        nowElapsedMs: Long = monotonicElapsedRealtimeMs(),
+        resyncPlatform: Boolean = true
+    ): RestTimer {
+        val timer = activeRestTimer ?: sharedTimer
+        val paused = snapshot.pausedRemainingSeconds
+        if (paused != null) {
+            timer.restorePaused(
+                remainingSeconds = paused,
+                totalSeconds = snapshot.totalSeconds,
+                exerciseName = snapshot.exerciseName,
+                resyncPlatform = resyncPlatform
+            )
+            return timer
+        }
+        val remainingMs = if (snapshot.targetEndElapsedMs > 0L) {
+            snapshot.targetEndElapsedMs - nowElapsedMs
+        } else {
+            snapshot.targetEndEpochMs - nowEpochMs
+        }
+        when {
+            remainingMs > 0L -> {
+                timer.restoreRunning(
+                    remainingMs = remainingMs,
+                    totalSeconds = snapshot.totalSeconds,
+                    exerciseName = snapshot.exerciseName,
+                    nowEpochMs = nowEpochMs,
+                    nowElapsedMs = nowElapsedMs,
+                    resyncPlatform = resyncPlatform
+                )
+            }
+            remainingMs >= -300_000L -> {
+                timer.markCompletedFromRecovery(
+                    totalSeconds = snapshot.totalSeconds,
+                    exerciseName = snapshot.exerciseName,
+                    nowEpochMs = nowEpochMs,
+                    nowElapsedMs = nowElapsedMs
+                )
+                if (resyncPlatform) {
+                    notifyRestTimerCompleted(snapshot.exerciseName, snapshot.targetEndEpochMs)
+                }
+            }
+            else -> {
+                if (resyncPlatform) {
+                    notifyRestTimerStopped()
+                }
+            }
+        }
+        return timer
     }
 
     fun addSeconds(seconds: Int) {
@@ -89,6 +177,8 @@ object RestTimerCoordinator {
     }
 }
 
+expect fun monotonicElapsedRealtimeMs(): Long
+expect fun readPersistedRestTimer(): PersistedRestTimerSnapshot?
 expect fun playTimerCompletionFeedback()
 expect fun playTimerTickFeedback(secondsRemaining: Int)
 expect fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exerciseName: String?)
@@ -110,6 +200,8 @@ class RestTimer(private val scope: CoroutineScope) {
     @Volatile
     var targetEndEpochMs: Long = 0L
         private set
+    @Volatile
+    private var targetEndElapsedMs: Long = 0L
 
     fun start(seconds: Int = 90, exerciseName: String? = null) {
         val safeSeconds = seconds.coerceAtLeast(0)
@@ -120,9 +212,13 @@ class RestTimer(private val scope: CoroutineScope) {
         countdownJob?.cancel()
         val gen = ++runGeneration
         lastTickedSecond = -1
-        val now = currentEpochMillis()
-        val endMs = now + seconds * 1000L
-        targetEndEpochMs = endMs
+        val nowEpoch = currentEpochMillis()
+        val nowElapsed = monotonicElapsedRealtimeMs()
+        val durationMs = seconds * 1000L
+        val endEpochMs = nowEpoch + durationMs
+        val endElapsedMs = nowElapsed + durationMs
+        targetEndEpochMs = endEpochMs
+        targetEndElapsedMs = endElapsedMs
         _state.value = RestTimerState(
             totalSeconds = totalSeconds,
             remainingSeconds = seconds,
@@ -131,7 +227,86 @@ class RestTimer(private val scope: CoroutineScope) {
         )
 
         RestTimerCoordinator.activeRestTimer = this
-        notifyRestTimerStarted(endMs, totalSeconds, exerciseName)
+        RestTimerCoordinator.markPersistedTimerHandled()
+        notifyRestTimerStarted(endEpochMs, totalSeconds, exerciseName)
+        launchCountdownLoop(gen)
+    }
+
+    internal fun restoreRunning(
+        remainingMs: Long,
+        totalSeconds: Int,
+        exerciseName: String?,
+        nowEpochMs: Long,
+        nowElapsedMs: Long,
+        resyncPlatform: Boolean
+    ) {
+        countdownJob?.cancel()
+        val gen = ++runGeneration
+        lastTickedSecond = -1
+        val safeRemainingMs = remainingMs.coerceAtLeast(1L)
+        val remSec = ((safeRemainingMs + 999L) / 1000L).toInt()
+        val safeTotal = maxOf(totalSeconds.coerceAtLeast(1), remSec)
+        val endEpochMs = nowEpochMs + safeRemainingMs
+        val endElapsedMs = nowElapsedMs + safeRemainingMs
+        targetEndEpochMs = endEpochMs
+        targetEndElapsedMs = endElapsedMs
+        _state.value = RestTimerState(
+            totalSeconds = safeTotal,
+            remainingSeconds = remSec,
+            status = TimerStatus.RUNNING,
+            exerciseName = exerciseName
+        )
+        RestTimerCoordinator.activeRestTimer = this
+        if (resyncPlatform) {
+            notifyRestTimerStarted(endEpochMs, safeTotal, exerciseName)
+        }
+        launchCountdownLoop(gen)
+    }
+
+    internal fun restorePaused(
+        remainingSeconds: Int,
+        totalSeconds: Int,
+        exerciseName: String?,
+        resyncPlatform: Boolean
+    ) {
+        countdownJob?.cancel()
+        ++runGeneration
+        lastTickedSecond = -1
+        val safeRemaining = remainingSeconds.coerceAtLeast(0)
+        val safeTotal = maxOf(totalSeconds.coerceAtLeast(1), safeRemaining)
+        targetEndEpochMs = 0L
+        targetEndElapsedMs = 0L
+        _state.value = RestTimerState(
+            totalSeconds = safeTotal,
+            remainingSeconds = safeRemaining,
+            status = TimerStatus.PAUSED,
+            exerciseName = exerciseName
+        )
+        RestTimerCoordinator.activeRestTimer = this
+        if (resyncPlatform) {
+            notifyRestTimerPaused(safeRemaining, exerciseName)
+        }
+    }
+
+    internal fun markCompletedFromRecovery(
+        totalSeconds: Int,
+        exerciseName: String?,
+        nowEpochMs: Long,
+        nowElapsedMs: Long
+    ) {
+        countdownJob?.cancel()
+        val gen = ++runGeneration
+        lastTickedSecond = -1
+        val safeTotal = totalSeconds.coerceAtLeast(1)
+        targetEndEpochMs = nowEpochMs
+        targetEndElapsedMs = nowElapsedMs
+        _state.value = RestTimerState(
+            totalSeconds = safeTotal,
+            remainingSeconds = 0,
+            status = TimerStatus.COMPLETED,
+            exerciseName = exerciseName
+        )
+        RestTimerCoordinator.activeRestTimer = this
         launchCountdownLoop(gen)
     }
 
@@ -142,7 +317,7 @@ class RestTimer(private val scope: CoroutineScope) {
                 if (!isActive || gen != runGeneration) break
                 val current = _state.value
                 if (current.status != TimerStatus.RUNNING && current.status != TimerStatus.COMPLETED) break
-                val diffMs = targetEndEpochMs - currentEpochMillis()
+                val diffMs = targetEndElapsedMs - monotonicElapsedRealtimeMs()
                 val remaining = (if (diffMs >= 0L) (diffMs + 999L) / 1000L else diffMs / 1000L).toInt()
                 if (current.status == TimerStatus.RUNNING && remaining <= 0) {
                     completeFromRunningIfNeeded(gen)
@@ -191,7 +366,8 @@ class RestTimer(private val scope: CoroutineScope) {
 
     fun onAlarmExpired() {
         val cur = _state.value
-        if (cur.status == TimerStatus.RUNNING && currentEpochMillis() >= targetEndEpochMs) {
+        val expired = monotonicElapsedRealtimeMs() >= targetEndElapsedMs || currentEpochMillis() >= targetEndEpochMs
+        if (cur.status == TimerStatus.RUNNING && expired) {
             val gen = runGeneration
             if (completeFromRunningIfNeeded(gen) && countdownJob?.isActive != true) {
                 launchCountdownLoop(gen)
@@ -207,6 +383,8 @@ class RestTimer(private val scope: CoroutineScope) {
                 runGeneration++
                 countdownJob?.cancel()
                 countdownJob = null
+                targetEndEpochMs = 0L
+                targetEndElapsedMs = 0L
                 notifyRestTimerPaused(cur.remainingSeconds, cur.exerciseName)
                 return
             }
@@ -222,6 +400,7 @@ class RestTimer(private val scope: CoroutineScope) {
             } else {
                 val gen = ++runGeneration
                 targetEndEpochMs = currentEpochMillis()
+                targetEndElapsedMs = monotonicElapsedRealtimeMs()
                 if (_state.compareAndSet(cur, cur.copy(remainingSeconds = 0, status = TimerStatus.COMPLETED))) {
                     playTimerCompletionFeedback()
                     val watchCfg = RestTimerCoordinator.userSettingsProvider?.invoke()?.smartwatch
@@ -247,9 +426,12 @@ class RestTimer(private val scope: CoroutineScope) {
             }
             val newRemaining = (current.remainingSeconds + seconds).coerceAtLeast(0)
             val newTotal = (current.totalSeconds + seconds).coerceAtLeast(newRemaining)
+            val nowEpoch = currentEpochMillis()
+            val nowElapsed = monotonicElapsedRealtimeMs()
             if (newRemaining <= 0 && current.status == TimerStatus.RUNNING) {
                 if (_state.compareAndSet(current, current.copy(totalSeconds = newTotal))) {
-                    targetEndEpochMs = currentEpochMillis()
+                    targetEndEpochMs = nowEpoch
+                    targetEndElapsedMs = nowElapsed
                     lastTickedSecond = -1
                     completeFromRunningIfNeeded(runGeneration)
                     return
@@ -257,7 +439,8 @@ class RestTimer(private val scope: CoroutineScope) {
             } else {
                 val updated = current.copy(totalSeconds = newTotal, remainingSeconds = newRemaining)
                 if (_state.compareAndSet(current, updated)) {
-                    targetEndEpochMs = if (newRemaining <= 0) currentEpochMillis() else targetEndEpochMs + seconds * 1000L
+                    targetEndEpochMs = if (newRemaining <= 0) nowEpoch else targetEndEpochMs + seconds * 1000L
+                    targetEndElapsedMs = if (newRemaining <= 0) nowElapsed else targetEndElapsedMs + seconds * 1000L
                     lastTickedSecond = -1
                     if (current.status == TimerStatus.RUNNING) {
                         notifyRestTimerUpdated(targetEndEpochMs, newRemaining)

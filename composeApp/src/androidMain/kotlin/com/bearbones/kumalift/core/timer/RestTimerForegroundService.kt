@@ -25,9 +25,17 @@ class RestTimerForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START, null -> {
-                val targetEndEpochMs = intent?.getLongExtra(EXTRA_TARGET_END_MS, 0L) ?: 0L
-                val exerciseName = intent?.getStringExtra(EXTRA_EXERCISE_NAME)
-                val safeEndMs = if (targetEndEpochMs > 0L) targetEndEpochMs else (System.currentTimeMillis() + 1_000L)
+                var targetEndEpochMs = intent?.getLongExtra(EXTRA_TARGET_END_MS, 0L) ?: 0L
+                var exerciseName = intent?.getStringExtra(EXTRA_EXERCISE_NAME)
+                if (intent == null || targetEndEpochMs <= 0L) {
+                    val persisted = readPersistedRestTimer()
+                    if (persisted != null && persisted.pausedRemainingSeconds == null) {
+                        targetEndEpochMs = persisted.targetEndEpochMs
+                        exerciseName = persisted.exerciseName
+                    }
+                }
+                val isStillFuture = targetEndEpochMs > System.currentTimeMillis()
+                val safeEndMs = if (isStillFuture) targetEndEpochMs else (System.currentTimeMillis() + 1_000L)
                 val notification = buildOngoingRestTimerNotification(this, safeEndMs, exerciseName)
                 if (notification != null) {
                     try {
@@ -45,11 +53,12 @@ class RestTimerForegroundService : Service() {
                         return START_NOT_STICKY
                     }
                 }
-                if (targetEndEpochMs <= 0L || notification == null) {
+                if (!isStillFuture || notification == null) {
                     stopForegroundCompat()
                     stopSelf()
                     return START_NOT_STICKY
                 }
+                return START_REDELIVER_INTENT
             }
         }
         return START_NOT_STICKY

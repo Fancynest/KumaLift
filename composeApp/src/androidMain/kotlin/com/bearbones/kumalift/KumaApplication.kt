@@ -29,6 +29,7 @@ class KumaApplication : Application(), ImageLoaderFactory {
         AppForegroundTracker.register(this)
         KumaSoundPlayer.initialize(this)
         appInitScope.launch {
+            com.bearbones.kumalift.core.timer.RestTimerCoordinator.rehydrateIfNeeded()
             PlatformNotificationChannels.ensureChannels(this@KumaApplication, AppLanguage.SYSTEM)
             ShareImageExporter.cleanupOldSharedImages(maxKeep = 20)
             com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.scheduleNextMidnightRefresh(this@KumaApplication)

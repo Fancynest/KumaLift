@@ -179,9 +179,14 @@ fun RoutinesScreen(
         programs.find { it.id == activeProgramId } ?: programs.firstOrNull() ?: TrainingProgram.DEFAULT_HYPERTROPHY
     }
 
-    // Routines belonging strictly to the active program
-    val programRoutines = remember(routines, activeProgram.id) {
-        routines.filter { it.programId == activeProgram.id }
+    val firstDayOfWeek = currentSettings?.units?.firstDayOfWeek ?: FirstDayOfWeek.MONDAY
+
+    // Routines belonging strictly to the active program, ordered by scheduled day-of-week
+    val programRoutines = remember(routines, activeProgram.id, firstDayOfWeek) {
+        sortRoutinesByScheduleDay(
+            routines.filter { it.programId == activeProgram.id },
+            firstDayOfWeek
+        )
     }
 
     // Mapping routines count per program for selector modal
@@ -193,7 +198,6 @@ fun RoutinesScreen(
 
     // Weekly adherence computation aligned identically with HomeScreen and Glance Widget
     val (nowInstant, tz) = com.bearbones.kumalift.core.designsystem.rememberLiveClockState()
-    val firstDayOfWeek = currentSettings?.units?.firstDayOfWeek ?: FirstDayOfWeek.MONDAY
     val fallbackDays = currentSettings?.profile?.trainingDaysPerWeek ?: activeProgram.targetDaysPerWeek
     val weekSummary = remember(
         completedWorkouts,
@@ -1155,5 +1159,22 @@ fun RoutineCardItem(
 }
 
 private enum class RoutinesOverlayStage { DETAIL, CREATE }
+
+internal fun sortRoutinesByScheduleDay(
+    routines: List<RoutineBlueprint>,
+    firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY
+): List<RoutineBlueprint> {
+    val startDay = when (firstDayOfWeek) {
+        FirstDayOfWeek.MONDAY -> 1
+        FirstDayOfWeek.SUNDAY -> 7
+        FirstDayOfWeek.SATURDAY -> 6
+    }
+    return routines.sortedBy { routine ->
+        routine.scheduledDays
+            .filter { it in 1..7 }
+            .minOfOrNull { day -> (day - startDay + 7) % 7 }
+            ?: Int.MAX_VALUE
+    }
+}
 
 

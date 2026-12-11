@@ -377,4 +377,23 @@ class BugRegressionCommonTests {
         assertEquals(EnStrings.enterValidHeightHint(isInches = true), errorHint)
         assertFalse(errorHint?.contains("weight", ignoreCase = true) == true)
     }
+
+    @Test
+    fun sortRoutinesByScheduleDay_followsWeekdayOrder() {
+        val sample = listOf(
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_sat", title = "Sat", splitCategory = "Legs", muscleFocus = "Legs", estimatedDurationMinutes = 60, targetRpeTier = "Heavy", scheduledDays = listOf(6)),
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_unsched", title = "Free", splitCategory = "Full", muscleFocus = "Full", estimatedDurationMinutes = 45, targetRpeTier = "Moderate", scheduledDays = emptyList()),
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_fri", title = "Fri", splitCategory = "Pull", muscleFocus = "Back", estimatedDurationMinutes = 60, targetRpeTier = "Heavy", scheduledDays = listOf(5)),
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_mon", title = "Mon", splitCategory = "Upper", muscleFocus = "Upper", estimatedDurationMinutes = 60, targetRpeTier = "Heavy", scheduledDays = listOf(1)),
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_thu", title = "Thu", splitCategory = "Push", muscleFocus = "Push", estimatedDurationMinutes = 60, targetRpeTier = "Heavy", scheduledDays = listOf(4))
+        )
+        assertEquals(
+            listOf("r_mon", "r_thu", "r_fri", "r_sat", "r_unsched"),
+            com.bearbones.kumalift.features.routines.sortRoutinesByScheduleDay(sample, com.bearbones.kumalift.domain.model.FirstDayOfWeek.MONDAY).map { it.id }
+        )
+        assertEquals(
+            listOf("r_sat", "r_mon", "r_thu", "r_fri", "r_unsched"),
+            com.bearbones.kumalift.features.routines.sortRoutinesByScheduleDay(sample, com.bearbones.kumalift.domain.model.FirstDayOfWeek.SATURDAY).map { it.id }
+        )
+    }
 }

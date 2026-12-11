@@ -138,7 +138,6 @@ class BugRegressionAndroidTests {
         assertEquals(null, repository.getLatestSafetySnapshot(), "BUG-004: safety_snapshots must be cleared during full wipe")
     }
 
-    @Ignore("BUG-005: KumaDatabaseRepository.kt:556-563 truncates activeDays via .take(3)")
     @Test
     fun bug005_trainingProgramActiveDays_mustNotTruncatePastThreeDays() {
         val sixDaySplit = TrainingProgram(

@@ -587,12 +587,12 @@ class KumaDatabaseRepository(
     // ==========================================
 
     private fun parseActiveDays(raw: String): List<Int> {
-        val days = raw.split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.distinct().take(3)
+        val days = raw.split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.distinct().sorted()
         return days.ifEmpty { listOf(1, 3, 5) }
     }
 
     private fun formatActiveDays(days: List<Int>): String {
-        return days.filter { it in 1..7 }.distinct().take(3).sorted().joinToString(",")
+        return days.filter { it in 1..7 }.distinct().sorted().joinToString(",")
     }
 
     fun getAllTrainingPrograms(): List<TrainingProgram> {

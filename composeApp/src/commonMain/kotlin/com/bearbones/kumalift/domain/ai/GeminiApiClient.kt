@@ -108,14 +108,27 @@ class GeminiApiClient(
         ignoreUnknownKeys = true
         isLenient = true
     }
-    // Keys where Search Grounding is unsupported/zero-quota (e.g. Free Tier); cleared on Test Connection
+    // Hashed key fingerprints where Search Grounding is unsupported/zero-quota (never retains raw keys in RAM)
     private val searchBlockMutex = Mutex()
     private val searchBlockedKeys = mutableSetOf<String>()
+
+    private fun keyFingerprint(apiKey: String): String {
+        val bytes = apiKey.encodeToByteArray()
+        var h1 = -3750763034362895579L
+        var h2 = 0x9E3779B97F4A7C15UL
+        for (b in bytes) {
+            val v = b.toLong() and 0xFFL
+            h1 = (h1 xor v) * 1099511628211L
+            h2 = (h2 xor v.toULong()) * 0xBF58476D1CE4E5B9UL
+        }
+        return "${h1.toULong().toString(16)}_${h2.toString(16)}"
+    }
 
     suspend fun isSearchBlockedForKey(apiKey: String): Boolean {
         val clean = apiKey.trim()
         if (clean.isBlank()) return true
-        return searchBlockMutex.withLock { searchBlockedKeys.contains(clean) }
+        val fp = keyFingerprint(clean)
+        return searchBlockMutex.withLock { searchBlockedKeys.contains(fp) }
     }
 
     suspend fun generateContent(
@@ -194,8 +207,9 @@ class GeminiApiClient(
             throw mapTransportFailure(e)
         }
 
+        val cleanKeyFp = keyFingerprint(cleanKey)
         var useExtras = true
-        val isSearchBlocked = searchBlockMutex.withLock { searchBlockedKeys.contains(cleanKey) }
+        val isSearchBlocked = searchBlockMutex.withLock { searchBlockedKeys.contains(cleanKeyFp) }
         var useSearch = enableWebSearch && !isSearchBlocked
         var useUrlContext = enableUrlContext && !isSearchBlocked
         var response = send(buildBody(useExtras, useSearch, useUrlContext))
@@ -242,7 +256,7 @@ class GeminiApiClient(
                     useSearch = false
                     response = send(buildBody(useExtras, false, false))
                     if ((searchStatus == 429 || searchStatus == 403) && response.statusCode in 200..299) {
-                        searchBlockMutex.withLock { searchBlockedKeys.add(cleanKey) }
+                        searchBlockMutex.withLock { searchBlockedKeys.add(cleanKeyFp) }
                     }
                 }
             } else {
@@ -250,7 +264,7 @@ class GeminiApiClient(
                 useUrlContext = false
                 response = send(buildBody(useExtras, false, false))
                 if ((originalStatus == 429 || originalStatus == 403) && response.statusCode in 200..299) {
-                    searchBlockMutex.withLock { searchBlockedKeys.add(cleanKey) }
+                    searchBlockMutex.withLock { searchBlockedKeys.add(cleanKeyFp) }
                 }
             }
         }
@@ -569,7 +583,7 @@ class GeminiApiClient(
             if (cleanKey.isBlank()) {
                 return Result.failure(GeminiApiException(GeminiErrorType.INVALID_KEY, "Empty API key"))
             }
-            searchBlockMutex.withLock { searchBlockedKeys.remove(cleanKey) }
+            searchBlockMutex.withLock { searchBlockedKeys.remove(keyFingerprint(cleanKey)) }
             val cleanModel = normalizeModelId(modelId)
 
             val listResult = listAvailableModels(cleanKey)

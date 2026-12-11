@@ -156,10 +156,30 @@ class BugRegressionAndroidTests {
         )
     }
 
-    @Ignore("BUG-006: KumaAiAgentService.kt:892-929 / AiHttpClient allow unfiltered SSRF URLs & unbounded response reads")
     @Test
     fun bug006_fetchWebPage_mustRejectPrivateIpsAndCapResponseSize() {
-        fail("BUG-006: Requires extractable URL/size validator in AiHttpClient.android.kt")
+        val blockedUrls = listOf(
+            "http://example.com",
+            "https://localhost/admin",
+            "https://127.0.0.1:8080/health",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.1/",
+            "https://192.168.1.1/",
+            "https://172.16.0.1/",
+            "https://[::1]/",
+            "https://user:pass@example.com/"
+        )
+        blockedUrls.forEach { bad ->
+            assertTrue(
+                com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl(bad) != null,
+                "BUG-006: Expected SSRF/scheme guard to reject $bad"
+            )
+        }
+        assertEquals(
+            null,
+            com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl("https://en.wikipedia.org/wiki/Bench_press")
+        )
+        assertTrue(com.bearbones.kumalift.core.ai.AiWebUrlValidator.MAX_WEB_FETCH_BYTES <= 512 * 1024)
     }
 
     @Ignore("BUG-007: Process death drops active timer UI while pending_rest_timer alarm remains armed")

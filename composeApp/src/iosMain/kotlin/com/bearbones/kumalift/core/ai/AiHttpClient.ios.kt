@@ -31,6 +31,27 @@ actual object PlatformAiHttpTransport : AiHttpTransport {
         timeoutMs = timeoutMs
     )
 
+    override suspend fun getBounded(
+        url: String,
+        headers: Map<String, String>,
+        timeoutMs: Int,
+        maxResponseBytes: Int
+    ): AiHttpResponse {
+        val urlError = AiWebUrlValidator.validateExternalWebUrl(url)
+        if (urlError != null) {
+            throw IllegalArgumentException(urlError)
+        }
+        val res = executeRequest(
+            url = url,
+            method = "GET",
+            headers = headers,
+            body = null,
+            timeoutMs = timeoutMs
+        )
+        val bounded = if (res.body.length > maxResponseBytes) res.body.take(maxResponseBytes) else res.body
+        return res.copy(body = bounded)
+    }
+
     override suspend fun postJson(
         url: String,
         headers: Map<String, String>,

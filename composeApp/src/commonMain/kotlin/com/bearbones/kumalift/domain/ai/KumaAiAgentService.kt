@@ -894,17 +894,19 @@ class KumaAiAgentService(
         session: KumaAiToolSessionState
     ): kotlinx.serialization.json.JsonElement {
         val url = (args["url"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        if (!url.startsWith("https://", ignoreCase = true) && !url.startsWith("http://", ignoreCase = true)) {
-            return buildJsonObject { put("error", "Only http:// or https:// URLs are supported") }
+        val validationError = com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl(url)
+        if (validationError != null) {
+            return buildJsonObject { put("error", validationError) }
         }
         if (!httpTransport.isNetworkOnline()) {
             return buildJsonObject { put("error", "Device is offline") }
         }
         return try {
-            val res = httpTransport.get(
+            val res = httpTransport.getBounded(
                 url = url,
                 headers = mapOf("Accept" to "text/html,application/xhtml+xml,text/plain,application/json"),
-                timeoutMs = 15_000
+                timeoutMs = 15_000,
+                maxResponseBytes = com.bearbones.kumalift.core.ai.AiWebUrlValidator.MAX_WEB_FETCH_BYTES
             )
             if (res.statusCode !in 200..299) {
                 return buildJsonObject { put("error", "HTTP ${res.statusCode}") }

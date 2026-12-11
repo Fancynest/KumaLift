@@ -434,6 +434,31 @@ class BugRegressionAndroidTests {
                 doNotDisturbActive = false
             )
         )
+        assertTrue(
+            com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
+                volumePercent = 80,
+                ringerMode = com.bearbones.kumalift.core.sound.RingerMode.VIBRATE,
+                doNotDisturbActive = false
+            ),
+            "Preview Sounds must remain audible over Media stream even when phone ringer is in Vibrate mode"
+        )
+        assertFalse(
+            com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
+                volumePercent = 80,
+                ringerMode = com.bearbones.kumalift.core.sound.RingerMode.SILENT,
+                doNotDisturbActive = false
+            )
+        )
+        assertFalse(
+            com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
+                volumePercent = 80,
+                ringerMode = com.bearbones.kumalift.core.sound.RingerMode.VIBRATE,
+                doNotDisturbActive = true
+            )
+        )
     }
 
     @Test
@@ -576,5 +601,106 @@ class BugRegressionAndroidTests {
             com.bearbones.kumalift.core.localization.EnStrings.csvFileSavedSuccess !=
                 com.bearbones.kumalift.core.localization.EnStrings.backupFileSavedSuccess
         )
+    }
+
+    @Test
+    fun bug021_audioStreamRoutingAndBatchWorkoutRoutineReads() {
+        // 1. Foreground timer & previews honor Media stream (Bluetooth/In-App Volume) unless Media is 0 & Alarm > 0
+        assertFalse(
+            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
+                preferAlarmStream = false,
+                alarmVolume = 5,
+                mediaVolume = 8
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
+                preferAlarmStream = false,
+                alarmVolume = 5,
+                mediaVolume = 0
+            )
+        )
+        // Background / locked timer prefers Alarm stream, but falls back to Media if Alarm is 0 & Media > 0
+        assertTrue(
+            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
+                preferAlarmStream = true,
+                alarmVolume = 5,
+                mediaVolume = 8
+            )
+        )
+        assertFalse(
+            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
+                preferAlarmStream = true,
+                alarmVolume = 0,
+                mediaVolume = 8
+            )
+        )
+
+        // 2. Batch SQLite loading preserves exact exercise orderIndex & setNumber ordering across multi-workout DB
+        val w1 = Workout(
+            id = "w_batch_1",
+            title = "Upper Batch",
+            startTimeEpochMs = 1_796_900_000_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_b1_1",
+                    exercise = Exercise(
+                        id = "ex_b1",
+                        name = "Incline Press",
+                        primaryMuscle = MuscleGroup.CHEST,
+                        equipment = Equipment.DUMBBELL,
+                        movementType = MovementType.COMPOUND
+                    ),
+                    sets = listOf(
+                        SetLog(id = "s_b1_1", setNumber = 1, weightKg = 20.0, reps = 12, isCompleted = true),
+                        SetLog(id = "s_b1_2", setNumber = 2, weightKg = 22.5, reps = 10, isCompleted = true)
+                    )
+                ),
+                WorkoutExercise(
+                    id = "we_b1_2",
+                    exercise = Exercise(
+                        id = "ex_b2",
+                        name = "Lateral Raise",
+                        primaryMuscle = MuscleGroup.SHOULDERS,
+                        equipment = Equipment.DUMBBELL,
+                        movementType = MovementType.ISOLATION
+                    ),
+                    sets = listOf(
+                        SetLog(id = "s_b2_1", setNumber = 1, weightKg = 10.0, reps = 15, isCompleted = true)
+                    )
+                )
+            )
+        )
+        val w2 = Workout(
+            id = "w_batch_2",
+            title = "Lower Batch",
+            startTimeEpochMs = 1_796_950_000_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_b2_1",
+                    exercise = Exercise(
+                        id = "ex_b3",
+                        name = "Squat",
+                        primaryMuscle = MuscleGroup.LEGS,
+                        equipment = Equipment.BARBELL,
+                        movementType = MovementType.COMPOUND
+                    ),
+                    sets = listOf(
+                        SetLog(id = "s_b3_1", setNumber = 1, weightKg = 100.0, reps = 5, isCompleted = true),
+                        SetLog(id = "s_b3_2", setNumber = 2, weightKg = 105.0, reps = 5, isCompleted = true)
+                    )
+                )
+            )
+        )
+        repository.saveCompletedWorkout(w1)
+        repository.saveCompletedWorkout(w2)
+
+        val loadedWorkouts = repository.getCompletedWorkouts()
+        assertEquals(listOf("w_batch_2", "w_batch_1"), loadedWorkouts.map { it.id })
+        assertEquals(listOf("ex_b1", "ex_b2"), loadedWorkouts[1].exercises.map { it.exercise.id })
+        assertEquals(listOf(1, 2), loadedWorkouts[1].exercises[0].sets.map { it.setNumber })
+        assertEquals(listOf(1, 2), loadedWorkouts[0].exercises[0].sets.map { it.setNumber })
     }
 }

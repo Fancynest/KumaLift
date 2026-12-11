@@ -74,11 +74,19 @@ class KumaDatabaseRepository(
 
     fun getCompletedWorkouts(): List<Workout> {
         val workoutRows = queries.selectAllCompletedWorkouts().executeAsList()
+        if (workoutRows.isEmpty()) return emptyList()
         val prSourceSetIds = queries.selectAllPrs().executeAsList().mapNotNull { it.sourceSetId }.toSet()
+        val exercisesByWorkoutId = queries.selectAllCompletedWorkoutExercises()
+            .executeAsList()
+            .groupBy { it.workoutId }
+        val setsByWorkoutExerciseId = queries.selectAllCompletedSets()
+            .executeAsList()
+            .groupBy { it.workoutExerciseId }
+
         return workoutRows.map { wRow ->
-            val weRows = queries.selectWorkoutExercises(wRow.id).executeAsList()
+            val weRows = exercisesByWorkoutId[wRow.id].orEmpty()
             val exercises = weRows.map { weRow ->
-                val setRows = queries.selectSetsByWorkoutExerciseId(weRow.id).executeAsList()
+                val setRows = setsByWorkoutExerciseId[weRow.id].orEmpty()
                 val sets = setRows.map { sRow ->
                     SetLog(
                         id = sRow.id,
@@ -394,48 +402,12 @@ class KumaDatabaseRepository(
 
     fun getAllCustomRoutines(exerciseLookup: (String) -> Exercise?): List<RoutineBlueprint> {
         val routineRows = queries.selectAllRoutines().executeAsList()
+        if (routineRows.isEmpty()) return emptyList()
+        val exercisesByRoutineId = queries.selectAllRoutineExercises()
+            .executeAsList()
+            .groupBy { it.routineId }
         return routineRows.map { rRow ->
-            val reRows = queries.selectRoutineExercises(rRow.id).executeAsList()
-            val configs = reRows.mapNotNull { reRow ->
-                val ex = exerciseLookup(reRow.exerciseId) ?: return@mapNotNull null
-                val ssId = if (reRow.id.contains("__SS_")) reRow.id.substringAfter("__SS_") else null
-                val sets: List<RoutineSetConfig> = try {
-                    if (reRow.setConfigsJson.isNotBlank()) {
-                        json.decodeFromString(reRow.setConfigsJson)
-                    } else emptyList()
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                RoutineExerciseConfig(
-                    exercise = ex,
-                    targetSets = reRow.targetSets.toInt(),
-                    targetReps = reRow.targetReps.toInt(),
-                    targetWeightKg = reRow.targetWeightKg,
-                    restTimerSeconds = reRow.restTimerSeconds.toInt(),
-                    supersetGroupId = ssId,
-                    setConfigs = sets
-                )
-            }
-            val exercises = configs.map { it.exercise }
-            val scheduledDays = rRow.scheduledDays.split(",").mapNotNull { it.trim().toIntOrNull() }
-
-            RoutineBlueprint(
-                id = rRow.id,
-                programId = rRow.programId,
-                title = rRow.title,
-                splitCategory = rRow.splitCategory,
-                muscleFocus = rRow.muscleFocus,
-                estimatedDurationMinutes = rRow.estimatedDurationMinutes.toInt(),
-                targetRpeTier = rRow.targetRpeTier,
-                exerciseTemplates = exercises,
-                exerciseConfigs = configs,
-                plannedSetsPerExercise = rRow.plannedSetsPerExercise.toInt(),
-                scheduledDays = scheduledDays,
-                presetKey = rRow.presetKey,
-                isUserRenamed = rRow.isUserRenamed == 1L,
-                sharedByCreator = rRow.sharedByCreator,
-                sharedSourceTitle = rRow.sharedSourceTitle
-            )
+            mapRoutineRow(rRow, exercisesByRoutineId[rRow.id].orEmpty(), exerciseLookup)
         }
     }
 
@@ -443,47 +415,55 @@ class KumaDatabaseRepository(
         val routineRows = queries.selectRoutinesByProgram(programId).executeAsList()
         return routineRows.map { rRow ->
             val reRows = queries.selectRoutineExercises(rRow.id).executeAsList()
-            val configs = reRows.mapNotNull { reRow ->
-                val ex = exerciseLookup(reRow.exerciseId) ?: return@mapNotNull null
-                val ssId = if (reRow.id.contains("__SS_")) reRow.id.substringAfter("__SS_") else null
-                val sets: List<RoutineSetConfig> = try {
-                    if (reRow.setConfigsJson.isNotBlank()) {
-                        json.decodeFromString(reRow.setConfigsJson)
-                    } else emptyList()
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                RoutineExerciseConfig(
-                    exercise = ex,
-                    targetSets = reRow.targetSets.toInt(),
-                    targetReps = reRow.targetReps.toInt(),
-                    targetWeightKg = reRow.targetWeightKg,
-                    restTimerSeconds = reRow.restTimerSeconds.toInt(),
-                    supersetGroupId = ssId,
-                    setConfigs = sets
-                )
-            }
-            val exercises = configs.map { it.exercise }
-            val scheduledDays = rRow.scheduledDays.split(",").mapNotNull { it.trim().toIntOrNull() }
+            mapRoutineRow(rRow, reRows, exerciseLookup)
+        }
+    }
 
-            RoutineBlueprint(
-                id = rRow.id,
-                programId = rRow.programId,
-                title = rRow.title,
-                splitCategory = rRow.splitCategory,
-                muscleFocus = rRow.muscleFocus,
-                estimatedDurationMinutes = rRow.estimatedDurationMinutes.toInt(),
-                targetRpeTier = rRow.targetRpeTier,
-                exerciseTemplates = exercises,
-                exerciseConfigs = configs,
-                plannedSetsPerExercise = rRow.plannedSetsPerExercise.toInt(),
-                scheduledDays = scheduledDays,
-                presetKey = rRow.presetKey,
-                isUserRenamed = rRow.isUserRenamed == 1L,
-                sharedByCreator = rRow.sharedByCreator,
-                sharedSourceTitle = rRow.sharedSourceTitle
+    private fun mapRoutineRow(
+        rRow: com.bearbones.kumalift.database.Routines,
+        reRows: List<com.bearbones.kumalift.database.Routine_exercises>,
+        exerciseLookup: (String) -> Exercise?
+    ): RoutineBlueprint {
+        val configs = reRows.mapNotNull { reRow ->
+            val ex = exerciseLookup(reRow.exerciseId) ?: return@mapNotNull null
+            val ssId = if (reRow.id.contains("__SS_")) reRow.id.substringAfter("__SS_") else null
+            val sets: List<RoutineSetConfig> = try {
+                if (reRow.setConfigsJson.isNotBlank()) {
+                    json.decodeFromString(reRow.setConfigsJson)
+                } else emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            RoutineExerciseConfig(
+                exercise = ex,
+                targetSets = reRow.targetSets.toInt(),
+                targetReps = reRow.targetReps.toInt(),
+                targetWeightKg = reRow.targetWeightKg,
+                restTimerSeconds = reRow.restTimerSeconds.toInt(),
+                supersetGroupId = ssId,
+                setConfigs = sets
             )
         }
+        val exercises = configs.map { it.exercise }
+        val scheduledDays = rRow.scheduledDays.split(",").mapNotNull { it.trim().toIntOrNull() }
+
+        return RoutineBlueprint(
+            id = rRow.id,
+            programId = rRow.programId,
+            title = rRow.title,
+            splitCategory = rRow.splitCategory,
+            muscleFocus = rRow.muscleFocus,
+            estimatedDurationMinutes = rRow.estimatedDurationMinutes.toInt(),
+            targetRpeTier = rRow.targetRpeTier,
+            exerciseTemplates = exercises,
+            exerciseConfigs = configs,
+            plannedSetsPerExercise = rRow.plannedSetsPerExercise.toInt(),
+            scheduledDays = scheduledDays,
+            presetKey = rRow.presetKey,
+            isUserRenamed = rRow.isUserRenamed == 1L,
+            sharedByCreator = rRow.sharedByCreator,
+            sharedSourceTitle = rRow.sharedSourceTitle
+        )
     }
 
     fun saveCustomRoutine(routine: RoutineBlueprint) {

@@ -21,28 +21,35 @@ object KumaDatabaseMigration {
         }
     }
 
-    private fun hasColumn(driver: SqlDriver, table: String, column: String): Boolean {
+    private fun tableColumns(driver: SqlDriver, table: String): Set<String> {
         return driver.executeQuery(
             identifier = null,
             sql = "PRAGMA table_info($table);",
             mapper = { cursor ->
-                var found = false
+                val cols = mutableSetOf<String>()
                 while (cursor.next().value) {
-                    if (cursor.getString(1).equals(column, ignoreCase = true)) {
-                        found = true
-                        break
-                    }
+                    cursor.getString(1)?.lowercase()?.let { cols.add(it) }
                 }
-                QueryResult.Value(found)
+                QueryResult.Value(cols)
             },
             parameters = 0
         ).value
     }
 
-    private fun ensureColumn(driver: SqlDriver, table: String, column: String, alterSql: String) {
-        if (!hasColumn(driver, table, column)) {
-            driver.execute(null, alterSql, 0)
+    private fun ensureColumns(
+        driver: SqlDriver,
+        table: String,
+        required: List<Pair<String, String>>
+    ): Boolean {
+        val existing = tableColumns(driver, table)
+        var addedAny = false
+        for ((colName, alterSql) in required) {
+            if (!existing.contains(colName.lowercase())) {
+                driver.execute(null, alterSql, 0)
+                addedAny = true
+            }
         }
+        return addedAny
     }
 
     private fun migrateSchemaAdditively(driver: SqlDriver) {
@@ -65,21 +72,45 @@ object KumaDatabaseMigration {
             0
         )
 
-        ensureColumn(driver, "training_programs", "activeDays", "ALTER TABLE training_programs ADD COLUMN activeDays TEXT NOT NULL DEFAULT '1,3,5';")
-        ensureColumn(driver, "training_programs", "presetKey", "ALTER TABLE training_programs ADD COLUMN presetKey TEXT DEFAULT NULL;")
-        ensureColumn(driver, "training_programs", "isUserRenamed", "ALTER TABLE training_programs ADD COLUMN isUserRenamed INTEGER NOT NULL DEFAULT 0;")
+        ensureColumns(
+            driver,
+            "training_programs",
+            listOf(
+                "activeDays" to "ALTER TABLE training_programs ADD COLUMN activeDays TEXT NOT NULL DEFAULT '1,3,5';",
+                "presetKey" to "ALTER TABLE training_programs ADD COLUMN presetKey TEXT DEFAULT NULL;",
+                "isUserRenamed" to "ALTER TABLE training_programs ADD COLUMN isUserRenamed INTEGER NOT NULL DEFAULT 0;"
+            )
+        )
 
-        ensureColumn(driver, "routines", "programId", "ALTER TABLE routines ADD COLUMN programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default';")
-        ensureColumn(driver, "routines", "scheduledDays", "ALTER TABLE routines ADD COLUMN scheduledDays TEXT NOT NULL DEFAULT '';")
-        ensureColumn(driver, "routines", "presetKey", "ALTER TABLE routines ADD COLUMN presetKey TEXT DEFAULT NULL;")
-        ensureColumn(driver, "routines", "isUserRenamed", "ALTER TABLE routines ADD COLUMN isUserRenamed INTEGER NOT NULL DEFAULT 0;")
-        ensureColumn(driver, "routines", "sharedByCreator", "ALTER TABLE routines ADD COLUMN sharedByCreator TEXT DEFAULT NULL;")
-        ensureColumn(driver, "routines", "sharedSourceTitle", "ALTER TABLE routines ADD COLUMN sharedSourceTitle TEXT DEFAULT NULL;")
+        ensureColumns(
+            driver,
+            "routines",
+            listOf(
+                "programId" to "ALTER TABLE routines ADD COLUMN programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default';",
+                "scheduledDays" to "ALTER TABLE routines ADD COLUMN scheduledDays TEXT NOT NULL DEFAULT '';",
+                "presetKey" to "ALTER TABLE routines ADD COLUMN presetKey TEXT DEFAULT NULL;",
+                "isUserRenamed" to "ALTER TABLE routines ADD COLUMN isUserRenamed INTEGER NOT NULL DEFAULT 0;",
+                "sharedByCreator" to "ALTER TABLE routines ADD COLUMN sharedByCreator TEXT DEFAULT NULL;",
+                "sharedSourceTitle" to "ALTER TABLE routines ADD COLUMN sharedSourceTitle TEXT DEFAULT NULL;"
+            )
+        )
 
-        ensureColumn(driver, "routine_exercises", "restTimerSeconds", "ALTER TABLE routine_exercises ADD COLUMN restTimerSeconds INTEGER NOT NULL DEFAULT 90;")
-        ensureColumn(driver, "routine_exercises", "setConfigsJson", "ALTER TABLE routine_exercises ADD COLUMN setConfigsJson TEXT NOT NULL DEFAULT '';")
+        ensureColumns(
+            driver,
+            "routine_exercises",
+            listOf(
+                "restTimerSeconds" to "ALTER TABLE routine_exercises ADD COLUMN restTimerSeconds INTEGER NOT NULL DEFAULT 90;",
+                "setConfigsJson" to "ALTER TABLE routine_exercises ADD COLUMN setConfigsJson TEXT NOT NULL DEFAULT '';"
+            )
+        )
 
-        ensureColumn(driver, "sets", "isPr", "ALTER TABLE sets ADD COLUMN isPr INTEGER NOT NULL DEFAULT 0;")
+        ensureColumns(
+            driver,
+            "sets",
+            listOf(
+                "isPr" to "ALTER TABLE sets ADD COLUMN isPr INTEGER NOT NULL DEFAULT 0;"
+            )
+        )
 
         driver.execute(
             null,
@@ -205,9 +236,15 @@ object KumaDatabaseMigration {
             """.trimIndent(),
             0
         )
-        ensureColumn(driver, "ai_chat_messages", "threadId", "ALTER TABLE ai_chat_messages ADD COLUMN threadId TEXT NOT NULL DEFAULT 'thread_default';")
-        ensureColumn(driver, "ai_chat_messages", "imagePathsJson", "ALTER TABLE ai_chat_messages ADD COLUMN imagePathsJson TEXT NOT NULL DEFAULT '[]';")
-        ensureColumn(driver, "ai_chat_messages", "taskExecutionJson", "ALTER TABLE ai_chat_messages ADD COLUMN taskExecutionJson TEXT DEFAULT NULL;")
+        ensureColumns(
+            driver,
+            "ai_chat_messages",
+            listOf(
+                "threadId" to "ALTER TABLE ai_chat_messages ADD COLUMN threadId TEXT NOT NULL DEFAULT 'thread_default';",
+                "imagePathsJson" to "ALTER TABLE ai_chat_messages ADD COLUMN imagePathsJson TEXT NOT NULL DEFAULT '[]';",
+                "taskExecutionJson" to "ALTER TABLE ai_chat_messages ADD COLUMN taskExecutionJson TEXT DEFAULT NULL;"
+            )
+        )
         driver.execute(null, "CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_thread ON ai_chat_messages(threadId, createdAtEpochMs);", 0)
 
         driver.execute(
@@ -354,12 +391,12 @@ object KumaDatabaseMigration {
     }
 
     private fun cleanupLegacyOrphans(driver: SqlDriver) {
-        driver.execute(null, "DELETE FROM sets WHERE workoutExerciseId NOT IN (SELECT id FROM workout_exercises);", 0)
-        driver.execute(null, "DELETE FROM workout_exercises WHERE workoutId NOT IN (SELECT id FROM workouts);", 0)
-        driver.execute(null, "DELETE FROM routine_exercises WHERE routineId NOT IN (SELECT id FROM routines);", 0)
+        driver.execute(null, "DELETE FROM sets WHERE NOT EXISTS (SELECT 1 FROM workout_exercises we WHERE we.id = sets.workoutExerciseId);", 0)
+        driver.execute(null, "DELETE FROM workout_exercises WHERE NOT EXISTS (SELECT 1 FROM workouts w WHERE w.id = workout_exercises.workoutId);", 0)
+        driver.execute(null, "DELETE FROM routine_exercises WHERE NOT EXISTS (SELECT 1 FROM routines r WHERE r.id = routine_exercises.routineId);", 0)
         driver.execute(
             null,
-            "UPDATE workout_schedule_events SET linkedWorkoutId = NULL WHERE linkedWorkoutId IS NOT NULL AND linkedWorkoutId NOT IN (SELECT id FROM workouts);",
+            "UPDATE workout_schedule_events SET linkedWorkoutId = NULL WHERE linkedWorkoutId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workouts w WHERE w.id = workout_schedule_events.linkedWorkoutId);",
             0
         )
     }

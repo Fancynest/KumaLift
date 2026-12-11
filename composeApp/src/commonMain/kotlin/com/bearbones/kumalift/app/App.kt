@@ -357,9 +357,11 @@ private fun AppContent(graph: AppGraph) {
         }
     }
 
-    LifecycleResumeEffect(Unit) {
-        coroutineScope.launch {
-            syncHealthBodyMetricsSilently(settingsRepository)
+    LifecycleResumeEffect(settings.health.healthEnabled, settings.health.syncBodyMetrics) {
+        if (settings.health.healthEnabled && settings.health.syncBodyMetrics) {
+            coroutineScope.launch {
+                syncHealthBodyMetricsSilently(settingsRepository)
+            }
         }
         onPauseOrDispose {}
     }
@@ -480,12 +482,12 @@ private fun AppContent(graph: AppGraph) {
                         pageCount = { Tab.entries.size }
                     )
                     var navbarDragSlot by remember { mutableStateOf<Float?>(null) }
-                    var warmBeyondPageCount by remember { mutableIntStateOf(1) }
+                    var warmBeyondPageCount by remember { mutableIntStateOf(0) }
                     var isProgrammaticScroll by remember { mutableStateOf(false) }
 
                     LaunchedEffect(Unit) {
-                        delay(1500)
-                        warmBeyondPageCount = Tab.entries.lastIndex
+                        delay(650)
+                        warmBeyondPageCount = 1
                     }
 
                     LaunchedEffect(pagerState) {

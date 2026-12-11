@@ -93,6 +93,11 @@ suspend fun syncHealthBodyMetricsSilently(
     settingsRepository: SettingsRepository,
     enableIfPermissionsGranted: Boolean = false
 ): HealthSyncStatus {
+    val initialSettings = settingsRepository.settings.value
+    if (!enableIfPermissionsGranted && !shouldAutoSyncBodyMetrics(initialSettings)) {
+        return HealthSyncStatus.NOT_CONFIGURED
+    }
+
     val status = withContext(Dispatchers.Default) { HealthSyncManager.refreshStatus() }
     val hasRead = HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()
     if (!hasRead || status == HealthSyncStatus.UNAVAILABLE) return status

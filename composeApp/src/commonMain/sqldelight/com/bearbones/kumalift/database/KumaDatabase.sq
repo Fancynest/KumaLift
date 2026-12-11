@@ -302,6 +302,11 @@ DELETE FROM workouts WHERE id = ?;
 selectWorkoutExercises:
 SELECT * FROM workout_exercises WHERE workoutId = ? ORDER BY orderIndex ASC;
 
+selectAllCompletedWorkoutExercises:
+SELECT * FROM workout_exercises
+WHERE workoutId IN (SELECT id FROM workouts WHERE isFinished = 1)
+ORDER BY orderIndex ASC;
+
 insertWorkoutExercise:
 INSERT OR REPLACE INTO workout_exercises (
     id, workoutId, exerciseId, exerciseName, primaryMuscle, equipment, movementType, orderIndex, pinnedNote
@@ -313,6 +318,11 @@ DELETE FROM workout_exercises WHERE workoutId = ?;
 -- Queries for Sets
 selectSetsByWorkoutExerciseId:
 SELECT * FROM sets WHERE workoutExerciseId = ? ORDER BY setNumber ASC;
+
+selectAllCompletedSets:
+SELECT * FROM sets
+WHERE workoutId IN (SELECT id FROM workouts WHERE isFinished = 1)
+ORDER BY setNumber ASC;
 
 selectSetsByWorkoutId:
 SELECT * FROM sets WHERE workoutId = ? ORDER BY setNumber ASC;
@@ -429,6 +439,9 @@ DELETE FROM routines WHERE programId = ?;
 -- Queries for Routine Exercises
 selectRoutineExercises:
 SELECT * FROM routine_exercises WHERE routineId = ? ORDER BY orderIndex ASC;
+
+selectAllRoutineExercises:
+SELECT * FROM routine_exercises ORDER BY orderIndex ASC;
 
 insertRoutineExercise:
 INSERT OR REPLACE INTO routine_exercises (

@@ -1,15 +1,18 @@
 package com.bearbones.kumalift.qa
 
 import com.bearbones.kumalift.core.localization.EnStrings
+import com.bearbones.kumalift.core.localization.IdStrings
 import com.bearbones.kumalift.core.timer.RestTimer
 import com.bearbones.kumalift.core.util.OneRepMaxCalculator
 import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.HealthSettings
 import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.MuscleVolumeCalculator
+import com.bearbones.kumalift.domain.model.ProfileSettings
 import com.bearbones.kumalift.domain.model.ProgressionAdvisor
 import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.SetType
@@ -29,6 +32,7 @@ import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -234,10 +238,71 @@ class BugRegressionCommonTests {
         }
     }
 
-    @Ignore("BUG-015: Dead settings & missing FirstDayOfWeek.SATURDAY selector require Compose/Helper instrumentation")
     @Test
-    fun bug015_deadSettingsAndHealthSyncBypass_requiresUiHarness() {
-        fail("BUG-015: plateCalculatorEnabled/smartSupersetScrolling/distanceUnit unwired & HealthSync null-metric bypass")
+    fun bug015_deadSettingsBirthdayUnlockAndHealthSyncGuards() {
+        // 1. Profile birthday edit unlock (explicitBirthYear = null when birthday changes)
+        val initialYear = StrengthLevelEvaluator.extractBirthYear(
+            birthday = "1998-04-12",
+            explicitBirthYear = 1998
+        )
+        assertEquals(1998, initialYear)
+        val updatedYear = StrengthLevelEvaluator.extractBirthYear(
+            birthday = "2001-09-20",
+            explicitBirthYear = null
+        )
+        assertEquals(2001, updatedYear)
+
+        // 2. FirstDayOfWeek.SATURDAY has distinct day labels (Sat/Sun/Mon vs Sab/Min/Sen)
+        val enDays = EnStrings.dayNamesShort
+        val idDays = IdStrings.dayNamesShort
+        assertEquals(3, listOf(enDays[0], enDays[5], enDays[6]).distinct().size)
+        assertEquals(3, listOf(idDays[0], idDays[5], idDays[6]).distinct().size)
+
+        // 3. HealthSync auto/manual guards must NOT bypass when profile metrics are null
+        val disabledHealthNullMetrics = UserSettings(
+            profile = ProfileSettings(bodyweightKg = null, heightCm = null),
+            health = HealthSettings(healthEnabled = false, syncBodyMetrics = false, readBodyWeight = false)
+        )
+        assertFalse(
+            com.bearbones.kumalift.features.settings.shouldAutoSyncBodyMetrics(disabledHealthNullMetrics),
+            "BUG-015: null profile metrics must not bypass disabled healthEnabled toggle"
+        )
+        assertFalse(
+            com.bearbones.kumalift.features.settings.canExecuteManualBodySync(disabledHealthNullMetrics)
+        )
+        val enabledHealth = disabledHealthNullMetrics.copy(
+            health = HealthSettings(healthEnabled = true, syncBodyMetrics = true)
+        )
+        assertTrue(com.bearbones.kumalift.features.settings.shouldAutoSyncBodyMetrics(enabledHealth))
+
+        // 4. Smart superset scrolling advances circularly to next incomplete exercise in same superset
+        val ssExercises = listOf(
+            WorkoutExercise(
+                id = "we1",
+                exercise = sampleExercise(),
+                supersetGroupId = "A",
+                sets = listOf(SetLog(id = "s1", setNumber = 1, weightKg = 60.0, reps = 8, isCompleted = true))
+            ),
+            WorkoutExercise(
+                id = "we2",
+                exercise = sampleExercise(),
+                supersetGroupId = null,
+                sets = listOf(SetLog(id = "s2", setNumber = 1, weightKg = 40.0, reps = 10, isCompleted = false))
+            ),
+            WorkoutExercise(
+                id = "we3",
+                exercise = sampleExercise(),
+                supersetGroupId = "A",
+                sets = listOf(SetLog(id = "s3", setNumber = 1, weightKg = 20.0, reps = 12, isCompleted = false))
+            )
+        )
+        assertEquals(
+            2,
+            com.bearbones.kumalift.features.logger.findNextSupersetScrollTargetIndex(ssExercises, "we1")
+        )
+        assertNull(
+            com.bearbones.kumalift.features.logger.findNextSupersetScrollTargetIndex(ssExercises, "we2")
+        )
     }
 
     @Ignore("BUG-016: MuscleVolumeCalculator.kt:13 omits upper time bound <= currentEpochMs")

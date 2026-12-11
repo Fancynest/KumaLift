@@ -169,7 +169,6 @@ import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.AppTheme
 import com.bearbones.kumalift.domain.model.AthleteSex
 import com.bearbones.kumalift.domain.model.BodyMeasurementUnit
-import com.bearbones.kumalift.domain.model.DistanceUnit
 import com.bearbones.kumalift.domain.model.ExperienceLevel
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.OneRepMaxFormula
@@ -753,16 +752,21 @@ private fun ProfileSettingsPage(
                             return@Button
                         }
                         settingsRepository.update { current ->
+                            val trimmedBirthday = birthdayInput.trim()
                             val resolvedBirthYear = com.bearbones.kumalift.domain.model.StrengthLevelEvaluator.extractBirthYear(
-                                birthday = birthdayInput,
-                                explicitBirthYear = current.profile.birthYear
+                                birthday = trimmedBirthday,
+                                explicitBirthYear = if (trimmedBirthday == current.profile.birthday.trim()) {
+                                    current.profile.birthYear
+                                } else {
+                                    null
+                                }
                             )
                             current.copy(
                                 profile = current.profile.copy(
                                     avatarUri = avatarUriState,
                                     name = nameInput.trim(),
                                     bio = bioInput.trim(),
-                                    birthday = birthdayInput.trim(),
+                                    birthday = trimmedBirthday,
                                     birthYear = resolvedBirthYear,
                                     sex = selectedSex,
                                     goal = selectedGoal,
@@ -2426,38 +2430,6 @@ private fun WorkoutSettingsPage(
                 item {
                     KumaCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            // Sounds
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = s.soundVibrationTitle,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        color = colors.textPrimary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                )
-                                Switch(
-                                    checked = settings.logging.soundAlerts,
-                                    onCheckedChange = { checked ->
-                                        settingsRepository.update {
-                                            it.copy(logging = it.logging.copy(soundAlerts = checked))
-                                        }
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = colors.accentText,
-                                        checkedTrackColor = colors.accentText.copy(alpha = 0.35f)
-                                    )
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-                            SettingsDivider()
-                            Spacer(modifier = Modifier.height(14.dp))
-
                             // Default Rest Timer
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2539,8 +2511,12 @@ private fun WorkoutSettingsPage(
                                         fontWeight = FontWeight.Medium
                                     )
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(FirstDayOfWeek.MONDAY to s.daysMondayStart[0], FirstDayOfWeek.SUNDAY to s.daysSundayStart[0]).forEach { (day, label) ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        FirstDayOfWeek.MONDAY to s.dayNamesShort[0],
+                                        FirstDayOfWeek.SATURDAY to s.dayNamesShort[5],
+                                        FirstDayOfWeek.SUNDAY to s.dayNamesShort[6]
+                                    ).forEach { (day, label) ->
                                         val isSel = settings.units.firstDayOfWeek == day
                                         Box(
                                             modifier = Modifier
@@ -2884,18 +2860,6 @@ private fun UnitsSettingsPage(
                     onSelect = { unit ->
                         settingsRepository.update {
                             it.copy(units = it.units.copy(weightUnit = unit))
-                        }
-                    }
-                )
-
-                // Distance (kilometers / miles)
-                UnitOptionGroup(
-                    title = s.distanceUnitTitle,
-                    options = listOf(DistanceUnit.KILOMETERS to s.distanceUnitKm, DistanceUnit.MILES to s.distanceUnitMiles),
-                    selected = settings.units.distanceUnit,
-                    onSelect = { unit ->
-                        settingsRepository.update {
-                            it.copy(units = it.units.copy(distanceUnit = unit))
                         }
                     }
                 )

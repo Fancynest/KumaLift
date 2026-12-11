@@ -86,11 +86,7 @@ fun HealthSettingsPage(
     LaunchedEffect(Unit) {
         syncStatus = HealthSyncManager.refreshStatus()
         val hasBodyPerm = HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()
-        if (hasBodyPerm && (
-                (settings.health.healthEnabled && settings.health.syncBodyMetrics) ||
-                    (settings.profile.bodyweightKg == null || settings.profile.heightCm == null)
-                )
-        ) {
+        if (hasBodyPerm && shouldAutoSyncBodyMetrics(settings)) {
             bodySyncController.syncNow()
         }
     }
@@ -459,18 +455,21 @@ fun HealthSettingsPage(
                             }
                         }
 
+                        val canManualSync = syncStatus != HealthSyncStatus.UNAVAILABLE &&
+                            !bodySyncController.isSyncing &&
+                            canExecuteManualBodySync(settings)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (syncStatus != HealthSyncStatus.UNAVAILABLE && !bodySyncController.isSyncing) {
+                                    if (canManualSync) {
                                         colors.accentFill
                                     } else {
                                         KumaColors.SurfaceContainer
                                     }
                                 )
-                                .clickable(enabled = syncStatus != HealthSyncStatus.UNAVAILABLE && !bodySyncController.isSyncing) {
+                                .clickable(enabled = canManualSync) {
                                     bodySyncController.syncNow()
                                 }
                                 .padding(vertical = 10.dp),
@@ -483,7 +482,7 @@ fun HealthSettingsPage(
                                 Icon(
                                     imageVector = Icons.Default.Sync,
                                     contentDescription = null,
-                                    tint = if (syncStatus != HealthSyncStatus.UNAVAILABLE && !bodySyncController.isSyncing) {
+                                    tint = if (canManualSync) {
                                         colors.onAccentFill
                                     } else {
                                         colors.textSecondary
@@ -494,7 +493,7 @@ fun HealthSettingsPage(
                                     text = s.healthSyncBodyMetricsNowButton,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (syncStatus != HealthSyncStatus.UNAVAILABLE && !bodySyncController.isSyncing) {
+                                        color = if (canManualSync) {
                                             colors.onAccentFill
                                         } else {
                                             colors.textSecondary

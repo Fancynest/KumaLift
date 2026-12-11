@@ -87,6 +87,7 @@ import kotlin.math.roundToInt
 fun WeightInputDialog(
     initialWeight: Double,
     unit: WeightUnit,
+    showPlateCalculatorButton: Boolean = true,
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
@@ -221,24 +222,26 @@ fun WeightInputDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                if (showPlateCalculatorButton) {
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.accentFill.copy(alpha = 0.12f))
-                        .clickable { showPlateCalcModal = true }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = s.plateCalculatorTitle,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accentText
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.accentFill.copy(alpha = 0.12f))
+                            .clickable { showPlateCalcModal = true }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = s.plateCalculatorTitle,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accentText
+                            )
                         )
-                    )
+                    }
                 }
             }
         },
@@ -1386,6 +1389,7 @@ fun ExerciseRestTimerDialog(
 @Composable
 fun ExerciseOptionsMenuButton(
     isSupersetGrouped: Boolean,
+    showPlateCalculator: Boolean = true,
     onAddWarmupSets: () -> Unit,
     onReplaceExercise: () -> Unit,
     onOpenPlateCalculator: () -> Unit,
@@ -1443,20 +1447,22 @@ fun ExerciseOptionsMenuButton(
                     )
                 }
             )
-            DropdownMenuItem(
-                text = { Text(s.plateCalculatorTitle, style = MaterialTheme.typography.bodyMedium) },
-                onClick = {
-                    showMenu = false
-                    onOpenPlateCalculator()
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.FitnessCenter,
-                        contentDescription = null,
-                        tint = colors.info
-                    )
-                }
-            )
+            if (showPlateCalculator) {
+                DropdownMenuItem(
+                    text = { Text(s.plateCalculatorTitle, style = MaterialTheme.typography.bodyMedium) },
+                    onClick = {
+                        showMenu = false
+                        onOpenPlateCalculator()
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.FitnessCenter,
+                            contentDescription = null,
+                            tint = colors.info
+                        )
+                    }
+                )
+            }
             DropdownMenuItem(
                 text = { Text(s.customRestTimerTitle, style = MaterialTheme.typography.bodyMedium) },
                 onClick = {

@@ -61,10 +61,12 @@ import com.bearbones.kumalift.core.designsystem.rememberKumaOriginTrigger
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -94,6 +96,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -338,6 +341,8 @@ fun ActiveWorkoutLoggerScreen(
             }
         } else {
             val metrics = KumaTheme.metrics
+            val listState = rememberLazyListState()
+            val coroutineScope = rememberCoroutineScope()
             Column(modifier = Modifier.fillMaxSize()) {
                 // Top App Bar with statusBarsPadding
                 Row(
@@ -433,6 +438,7 @@ fun ActiveWorkoutLoggerScreen(
 
                 // Scrollable Content
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .kumaKeyboardAvoidance()
@@ -799,6 +805,20 @@ fun ActiveWorkoutLoggerScreen(
                                                     settings.logging.restTimerDefaultSec
                                                 }
                                             restTimer.start(durationSec.coerceAtLeast(1), liveExercise.exercise.name)
+                                        }
+
+                                        if (settings.logging.smartSupersetScrolling) {
+                                            val liveWorkout = workoutRepository.activeWorkout.value ?: workout
+                                            val targetExIdx = findNextSupersetScrollTargetIndex(
+                                                exercises = liveWorkout.exercises,
+                                                currentExerciseId = we.id
+                                            )
+                                            if (targetExIdx != null) {
+                                                val headerCount = 2 + if (liveWorkout.title.contains("[Deload]", ignoreCase = true)) 1 else 0
+                                                coroutineScope.launch {
+                                                    listState.animateScrollToItem(headerCount + targetExIdx)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1424,9 +1444,10 @@ fun ExerciseLoggingCard(
 
                 ExerciseOptionsMenuButton(
                     isSupersetGrouped = workoutExercise.supersetGroupId != null,
+                    showPlateCalculator = settings.logging.plateCalculatorEnabled,
                     onAddWarmupSets = onAddWarmupSets,
                     onReplaceExercise = { showAlternativesModal = true },
-                    onOpenPlateCalculator = { showPlateCalcModal = true },
+                    onOpenPlateCalculator = { if (settings.logging.plateCalculatorEnabled) showPlateCalcModal = true },
                     onOpenCustomRestTimer = { showRestTimerModal = true },
                     onToggleSuperset = onToggleSuperset,
                     onRemoveExercise = { showRemoveExerciseConfirm = true }
@@ -1873,6 +1894,7 @@ fun SetRowItem(
         WeightInputDialog(
             initialWeight = displayWeight,
             unit = unit,
+            showPlateCalculatorButton = settings.logging.plateCalculatorEnabled,
             onDismiss = { showWeightDialog = false },
             onConfirm = { newWeight ->
                 val newStorageKg = UnitConverters.toStorageWeightKg(newWeight, unit)
@@ -2315,4 +2337,28 @@ fun FloatingRestTimerCard(
             }
         }
     }
+}
+
+/**
+ * Returns the circular next exercise index within the same superset group that still has at least
+ * one uncompleted set, or null when the exercise is not in a multi-exercise superset or no
+ * uncompleted peer remains.
+ */
+internal fun findNextSupersetScrollTargetIndex(
+    exercises: List<WorkoutExercise>,
+    currentExerciseId: String
+): Int? {
+    val currentIndex = exercises.indexOfFirst { it.id == currentExerciseId }
+    if (currentIndex < 0) return null
+    val groupId = exercises[currentIndex].supersetGroupId ?: return null
+    if (exercises.count { it.supersetGroupId == groupId } < 2) return null
+
+    for (offset in 1 until exercises.size) {
+        val candidateIdx = (currentIndex + offset) % exercises.size
+        val candidate = exercises[candidateIdx]
+        if (candidate.supersetGroupId == groupId && candidate.sets.any { !it.isCompleted }) {
+            return candidateIdx
+        }
+    }
+    return null
 }

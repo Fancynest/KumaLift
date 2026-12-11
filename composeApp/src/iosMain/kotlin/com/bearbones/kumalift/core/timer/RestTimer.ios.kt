@@ -74,7 +74,10 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
     cancelIosRestNotification()
 }
 
-actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int) {
+actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int, exerciseName: String?) {
+    if (exerciseName != null) {
+        lastScheduledExerciseName = exerciseName
+    }
     scheduleIosRestNotification(targetEndEpochMs, lastScheduledExerciseName)
 }
 

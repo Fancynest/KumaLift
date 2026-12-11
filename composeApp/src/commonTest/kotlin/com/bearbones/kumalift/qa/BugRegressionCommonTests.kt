@@ -208,7 +208,6 @@ class BugRegressionCommonTests {
         assertEquals(2031, future2036Birth, "BUG-012: StrengthLevelEvaluator regex must support 2030+ birth years")
     }
 
-    @Ignore("BUG-013: RestTimer header string stays frozen after addSeconds(+30s)")
     @Test
     fun bug013_restTimerAddTime_mustRefreshHeaderDurationLabel() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -223,6 +222,12 @@ class BugRegressionCommonTests {
                 updated.exerciseName,
                 "BUG-013: Floating timer header remained frozen at '${updated.exerciseName}' after +30s extension"
             )
+            // Un-suffixed exercise names remain unchanged
+            val exTimer = RestTimer(scope)
+            exTimer.start(seconds = 60, exerciseName = "Bench Press")
+            exTimer.addSeconds(30)
+            assertEquals("Bench Press", exTimer.state.value.exerciseName)
+            exTimer.stop()
             timer.stop()
         } finally {
             scope.cancel()

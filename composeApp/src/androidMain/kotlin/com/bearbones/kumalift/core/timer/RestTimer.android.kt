@@ -366,8 +366,12 @@ actual fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exe
     com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
 }
 
-actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int) {
+actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int, exerciseName: String?) {
     val context = AndroidAppProvider.appContext ?: return
+    if (exerciseName != null) {
+        lastOngoingExerciseName = exerciseName
+    }
+    lastTotalSeconds = maxOf(lastTotalSeconds, remainingSeconds.coerceAtLeast(1))
     val deltaMs = (targetEndEpochMs - System.currentTimeMillis()).coerceAtLeast(0L)
     lastTargetElapsedMs = SystemClock.elapsedRealtime() + deltaMs
     synchronized(alertDedupLock) {

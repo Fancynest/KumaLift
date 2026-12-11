@@ -183,7 +183,11 @@ expect fun playTimerCompletionFeedback()
 expect fun playTimerTickFeedback(secondsRemaining: Int)
 expect fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exerciseName: String?)
 expect fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?)
-expect fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int)
+expect fun notifyRestTimerUpdated(
+    targetEndEpochMs: Long,
+    remainingSeconds: Int,
+    exerciseName: String? = null
+)
 expect fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Long = currentEpochMillis())
 expect fun notifyRestTimerStopped()
 
@@ -420,16 +424,17 @@ class RestTimer(private val scope: CoroutineScope) {
             if (current.status == TimerStatus.IDLE || current.status == TimerStatus.DISMISSED) return
             if (current.status == TimerStatus.COMPLETED) {
                 if (seconds > 0) {
-                    start(seconds, current.exerciseName)
+                    start(seconds, rebuildTimerContextLabel(current.exerciseName, seconds))
                 }
                 return
             }
             val newRemaining = (current.remainingSeconds + seconds).coerceAtLeast(0)
             val newTotal = (current.totalSeconds + seconds).coerceAtLeast(newRemaining)
+            val newExerciseName = rebuildTimerContextLabel(current.exerciseName, newTotal)
             val nowEpoch = currentEpochMillis()
             val nowElapsed = monotonicElapsedRealtimeMs()
             if (newRemaining <= 0 && current.status == TimerStatus.RUNNING) {
-                if (_state.compareAndSet(current, current.copy(totalSeconds = newTotal))) {
+                if (_state.compareAndSet(current, current.copy(totalSeconds = newTotal, exerciseName = newExerciseName))) {
                     targetEndEpochMs = nowEpoch
                     targetEndElapsedMs = nowElapsed
                     lastTickedSecond = -1
@@ -437,20 +442,41 @@ class RestTimer(private val scope: CoroutineScope) {
                     return
                 }
             } else {
-                val updated = current.copy(totalSeconds = newTotal, remainingSeconds = newRemaining)
+                val updated = current.copy(
+                    totalSeconds = newTotal,
+                    remainingSeconds = newRemaining,
+                    exerciseName = newExerciseName
+                )
                 if (_state.compareAndSet(current, updated)) {
                     targetEndEpochMs = if (newRemaining <= 0) nowEpoch else targetEndEpochMs + seconds * 1000L
                     targetEndElapsedMs = if (newRemaining <= 0) nowElapsed else targetEndElapsedMs + seconds * 1000L
                     lastTickedSecond = -1
                     if (current.status == TimerStatus.RUNNING) {
-                        notifyRestTimerUpdated(targetEndEpochMs, newRemaining)
+                        notifyRestTimerUpdated(targetEndEpochMs, newRemaining, newExerciseName)
                     } else if (current.status == TimerStatus.PAUSED) {
-                        notifyRestTimerPaused(newRemaining, current.exerciseName)
+                        notifyRestTimerPaused(newRemaining, newExerciseName)
                     }
                     return
                 }
             }
         }
+    }
+
+    private fun rebuildTimerContextLabel(exerciseName: String?, newTotalSeconds: Int): String? {
+        if (exerciseName.isNullOrBlank()) return exerciseName
+        val sepIdx = exerciseName.lastIndexOf(" · ")
+        if (sepIdx < 0) return exerciseName
+        val suffix = exerciseName.substring(sepIdx + 3).trim()
+        val isClockSuffix = suffix.matches(Regex("""^\d{1,2}:\d{2}(:\d{2})?$"""))
+        if (!isClockSuffix) return exerciseName
+        val safe = newTotalSeconds.coerceAtLeast(1)
+        val hours = safe / 3600
+        val mins = (safe % 3600) / 60
+        val secs = safe % 60
+        val mm = mins.toString().padStart(2, '0')
+        val ss = secs.toString().padStart(2, '0')
+        val clockStr = if (hours > 0) "$hours:$mm:$ss" else "$mm:$ss"
+        return "${exerciseName.substring(0, sepIdx)} · $clockStr"
     }
 
     fun stop() = halt(TimerStatus.IDLE)

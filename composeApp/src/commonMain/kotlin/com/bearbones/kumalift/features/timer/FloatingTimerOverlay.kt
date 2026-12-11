@@ -553,8 +553,17 @@ private fun FloatingTimerSetupContent(
 
         // Manual Min / Sec inline editor when user taps countdown clock
         KumaAnimatedVisibility(visible = showManualTimeEditor) {
-            var minInput by remember(configuredSeconds) { mutableStateOf("${configuredSeconds / 60}") }
-            var secInput by remember(configuredSeconds) { mutableStateOf("${configuredSeconds % 60}") }
+            var minInput by rememberSaveable(showManualTimeEditor) { mutableStateOf("${configuredSeconds / 60}") }
+            var secInput by rememberSaveable(showManualTimeEditor) { mutableStateOf("${configuredSeconds % 60}") }
+            var lastPushedSeconds by remember(showManualTimeEditor) { mutableIntStateOf(configuredSeconds) }
+
+            LaunchedEffect(configuredSeconds) {
+                if (configuredSeconds != lastPushedSeconds) {
+                    lastPushedSeconds = configuredSeconds
+                    minInput = "${configuredSeconds / 60}"
+                    secInput = "${configuredSeconds % 60}"
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -566,8 +575,10 @@ private fun FloatingTimerSetupContent(
                         if (raw.isEmpty() || raw.matches(Regex("""^\d{1,2}$"""))) {
                             minInput = raw
                             val m = raw.toIntOrNull() ?: 0
-                            val sec = secInput.toIntOrNull() ?: 0
-                            onManualSecondsChanged(m * 60 + sec)
+                            val sec = (secInput.toIntOrNull() ?: 0).coerceAtMost(59)
+                            val coerced = (m * 60 + sec).coerceIn(2, 3600)
+                            lastPushedSeconds = coerced
+                            onManualSecondsChanged(coerced)
                         }
                     },
                     label = { Text(s.customRestTimerMinutes) },
@@ -589,7 +600,9 @@ private fun FloatingTimerSetupContent(
                             secInput = raw
                             val m = minInput.toIntOrNull() ?: 0
                             val sec = (raw.toIntOrNull() ?: 0).coerceAtMost(59)
-                            onManualSecondsChanged(m * 60 + sec)
+                            val coerced = (m * 60 + sec).coerceIn(2, 3600)
+                            lastPushedSeconds = coerced
+                            onManualSecondsChanged(coerced)
                         }
                     },
                     label = { Text(s.customRestTimerSeconds) },

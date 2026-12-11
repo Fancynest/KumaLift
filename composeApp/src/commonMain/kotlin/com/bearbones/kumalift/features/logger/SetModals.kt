@@ -1102,64 +1102,69 @@ fun ExerciseRestTimerDialog(
                 ) { tabMode ->
                 if (tabMode == 0) {
                     // ALL SETS MODE
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(KumaColors.SurfaceContainer)
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = s.secondsRestLabel(globalSeconds),
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.accentText
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    FlowRow(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        presets.forEach { secPreset ->
-                            val isSelected = globalSeconds == secPreset
-                            val (presetInteraction, presetScale) = rememberKumaPressScale(targetScale = 0.93f)
-                            val presetBg = animateColorAsState(
-                                targetValue = if (isSelected) colors.accentFill else KumaColors.SurfaceContainer,
-                                animationSpec = KumaMotion.effectsSpec(160)
-                            ).value
-                            val presetText = animateColorAsState(
-                                targetValue = if (isSelected) colors.onAccentFill else colors.textPrimary,
-                                animationSpec = KumaMotion.effectsSpec(160)
-                            ).value
-                            Box(
-                                modifier = Modifier
-                                    .kumaScale(presetScale)
-                                    .clip(PillShape)
-                                    .background(presetBg)
-                                    .clickable(
-                                        interactionSource = presetInteraction,
-                                        indication = null
-                                    ) {
-                                        globalSeconds = secPreset
-                                        // update all per-set maps as well
-                                        sets.forEach { (id, _, _) -> setTimerMap.value[id] = secPreset }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = s.secondsShort(secPreset),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = presetText
-                                    )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(KumaColors.SurfaceContainer)
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.secondsRestLabel(globalSeconds),
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = colors.accentText
                                 )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            presets.forEach { secPreset ->
+                                val isSelected = globalSeconds == secPreset
+                                val (presetInteraction, presetScale) = rememberKumaPressScale(targetScale = 0.93f)
+                                val presetBg = animateColorAsState(
+                                    targetValue = if (isSelected) colors.accentFill else KumaColors.SurfaceContainer,
+                                    animationSpec = KumaMotion.effectsSpec(160)
+                                ).value
+                                val presetText = animateColorAsState(
+                                    targetValue = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                                    animationSpec = KumaMotion.effectsSpec(160)
+                                ).value
+                                Box(
+                                    modifier = Modifier
+                                        .kumaScale(presetScale)
+                                        .clip(PillShape)
+                                        .background(presetBg)
+                                        .clickable(
+                                            interactionSource = presetInteraction,
+                                            indication = null
+                                        ) {
+                                            globalSeconds = secPreset
+                                            // update all per-set maps as well
+                                            sets.forEach { (id, _, _) -> setTimerMap.value[id] = secPreset }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = s.secondsShort(secPreset),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = presetText
+                                        )
+                                    )
+                                }
                             }
                         }
                     }

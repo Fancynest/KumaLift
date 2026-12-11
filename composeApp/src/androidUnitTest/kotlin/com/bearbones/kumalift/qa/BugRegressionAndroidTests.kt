@@ -3,6 +3,7 @@ package com.bearbones.kumalift.qa
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.bearbones.kumalift.data.export.DataBackupManager
+import com.bearbones.kumalift.data.local.KumaDatabaseMigration
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.kumaIoDispatcher
@@ -44,6 +45,7 @@ class BugRegressionAndroidTests {
     fun setup() {
         driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         KumaDatabase.Schema.create(driver)
+        KumaDatabaseMigration.configureAndMigrate(driver)
         database = KumaDatabase(driver)
         repository = KumaDatabaseRepository(database)
     }
@@ -62,7 +64,6 @@ class BugRegressionAndroidTests {
         )
     }
 
-    @Ignore("BUG-002: DatabaseDriverFactory.android.kt never enables PRAGMA foreign_keys = ON and uses 0 .sqm migrations")
     @Test
     fun bug002_sqliteForeignKeysPragma_mustNotCascadeOrphanChildWhenDisabled() {
         val fkEnabled = driver.executeQuery(
@@ -74,7 +75,39 @@ class BugRegressionAndroidTests {
             },
             parameters = 0
         ).value
-        assertEquals(1L, fkEnabled, "BUG-002: SQLite PRAGMA foreign_keys is OFF by default")
+        assertEquals(1L, fkEnabled, "BUG-002: SQLite PRAGMA foreign_keys must be ON after KumaDatabaseMigration")
+
+        val workout = Workout(
+            id = "w_fk_parent",
+            title = "FK Test",
+            startTimeEpochMs = 1_796_900_000_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_fk_child",
+                    exercise = Exercise(
+                        id = "ex_fk",
+                        name = "Bench",
+                        primaryMuscle = MuscleGroup.CHEST,
+                        equipment = Equipment.BARBELL,
+                        movementType = MovementType.COMPOUND
+                    ),
+                    sets = listOf(SetLog(id = "set_fk_grandchild", setNumber = 1, weightKg = 60.0, reps = 5, isCompleted = true))
+                )
+            )
+        )
+        repository.saveCompletedWorkout(workout)
+        database.kumaDatabaseQueries.deleteWorkout("w_fk_parent")
+
+        val remainingChildren = driver.executeQuery(
+            identifier = null,
+            sql = "SELECT COUNT(*) FROM workout_exercises WHERE workoutId = 'w_fk_parent';",
+            mapper = { cursor ->
+                QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: -1L else -1L)
+            },
+            parameters = 0
+        ).value
+        assertEquals(0L, remainingChildren, "BUG-002: Deleting parent workout must cascade-delete child rows via FK")
     }
 
     @Ignore("BUG-003: AutoBackupRunner exports plaintext KLBK (password=null); pinHash & safety_snapshots plaintext")

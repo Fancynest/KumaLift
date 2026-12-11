@@ -139,13 +139,14 @@ class KumaDatabaseRepository(
     }
 
     fun saveCompletedWorkout(workout: Workout) {
+        val endMs = workout.endTimeEpochMs ?: currentEpochMillis()
         database.transaction {
             queries.insertWorkout(
                 id = workout.id,
                 title = workout.title,
                 splitType = workout.splitType,
                 startTimeEpochMs = workout.startTimeEpochMs,
-                endTimeEpochMs = workout.endTimeEpochMs ?: currentEpochMillis(),
+                endTimeEpochMs = endMs,
                 durationSeconds = workout.durationSeconds,
                 sessionRpe = workout.sessionRpe,
                 notes = workout.notes,
@@ -153,6 +154,20 @@ class KumaDatabaseRepository(
                 avgHeartRateBpm = workout.avgHeartRateBpm?.toLong(),
                 peakHeartRateBpm = workout.peakHeartRateBpm?.toLong(),
                 activeCaloriesKcal = workout.activeCaloriesKcal
+            )
+            queries.updateWorkoutById(
+                title = workout.title,
+                splitType = workout.splitType,
+                startTimeEpochMs = workout.startTimeEpochMs,
+                endTimeEpochMs = endMs,
+                durationSeconds = workout.durationSeconds,
+                sessionRpe = workout.sessionRpe,
+                notes = workout.notes,
+                isFinished = 1L,
+                avgHeartRateBpm = workout.avgHeartRateBpm?.toLong(),
+                peakHeartRateBpm = workout.peakHeartRateBpm?.toLong(),
+                activeCaloriesKcal = workout.activeCaloriesKcal,
+                id = workout.id
             )
 
             // Remove existing associations if updating
@@ -462,6 +477,8 @@ class KumaDatabaseRepository(
     }
 
     fun saveCustomRoutine(routine: RoutineBlueprint) {
+        val scheduledDaysCsv = routine.scheduledDays.joinToString(",")
+        val renamedFlag = if (routine.isUserRenamed) 1L else 0L
         database.transaction {
             queries.insertRoutine(
                 id = routine.id,
@@ -474,11 +491,27 @@ class KumaDatabaseRepository(
                 plannedSetsPerExercise = routine.plannedSetsPerExercise.toLong(),
                 isCustom = 1L,
                 createdAtEpochMs = currentEpochMillis(),
-                scheduledDays = routine.scheduledDays.joinToString(","),
+                scheduledDays = scheduledDaysCsv,
                 presetKey = routine.presetKey,
-                isUserRenamed = if (routine.isUserRenamed) 1L else 0L,
+                isUserRenamed = renamedFlag,
                 sharedByCreator = routine.sharedByCreator,
                 sharedSourceTitle = routine.sharedSourceTitle
+            )
+            queries.updateRoutineById(
+                programId = routine.programId,
+                title = routine.title,
+                splitCategory = routine.splitCategory,
+                muscleFocus = routine.muscleFocus,
+                estimatedDurationMinutes = routine.estimatedDurationMinutes.toLong(),
+                targetRpeTier = routine.targetRpeTier,
+                plannedSetsPerExercise = routine.plannedSetsPerExercise.toLong(),
+                isCustom = 1L,
+                scheduledDays = scheduledDaysCsv,
+                presetKey = routine.presetKey,
+                isUserRenamed = renamedFlag,
+                sharedByCreator = routine.sharedByCreator,
+                sharedSourceTitle = routine.sharedSourceTitle,
+                id = routine.id
             )
 
             val configs = routine.effectiveConfigs
@@ -738,12 +771,15 @@ class KumaDatabaseRepository(
     }
 
     fun insertScheduleEvent(event: WorkoutScheduleEvent) {
+        val validLinkedWorkoutId = event.linkedWorkoutId?.takeIf {
+            queries.selectWorkoutById(it).executeAsOneOrNull() != null
+        }
         queries.insertScheduleEvent(
             id = event.id,
             routineId = event.routineId,
             scheduledDate = event.scheduledDate,
             status = event.status.name,
-            linkedWorkoutId = event.linkedWorkoutId,
+            linkedWorkoutId = validLinkedWorkoutId,
             routineTitleSnapshot = event.routineTitleSnapshot,
             splitTypeSnapshot = event.splitTypeSnapshot,
             notes = event.notes,
@@ -776,9 +812,12 @@ class KumaDatabaseRepository(
         linkedWorkoutId: String? = null,
         updatedAtEpochMs: Long = currentEpochMillis()
     ) {
+        val validLinkedWorkoutId = linkedWorkoutId?.takeIf {
+            queries.selectWorkoutById(it).executeAsOneOrNull() != null
+        }
         queries.updateScheduleEventStatus(
             status = status.name,
-            linkedWorkoutId = linkedWorkoutId,
+            linkedWorkoutId = validLinkedWorkoutId,
             updatedAtEpochMs = updatedAtEpochMs,
             id = id
         )

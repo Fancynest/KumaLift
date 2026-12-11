@@ -153,7 +153,6 @@ CREATE TABLE workout_schedule_events (
     notes TEXT,
     createdAtEpochMs INTEGER NOT NULL,
     updatedAtEpochMs INTEGER NOT NULL,
-    FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE SET NULL,
     FOREIGN KEY (linkedWorkoutId) REFERENCES workouts(id) ON DELETE SET NULL
 );
 
@@ -283,11 +282,18 @@ selectWorkoutById:
 SELECT * FROM workouts WHERE id = ?;
 
 insertWorkout:
-INSERT OR REPLACE INTO workouts (
+INSERT OR IGNORE INTO workouts (
     id, title, splitType, startTimeEpochMs, endTimeEpochMs,
     durationSeconds, sessionRpe, notes, isFinished,
     avgHeartRateBpm, peakHeartRateBpm, activeCaloriesKcal
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateWorkoutById:
+UPDATE workouts
+SET title = ?, splitType = ?, startTimeEpochMs = ?, endTimeEpochMs = ?,
+    durationSeconds = ?, sessionRpe = ?, notes = ?, isFinished = ?,
+    avgHeartRateBpm = ?, peakHeartRateBpm = ?, activeCaloriesKcal = ?
+WHERE id = ?;
 
 deleteWorkout:
 DELETE FROM workouts WHERE id = ?;
@@ -397,9 +403,16 @@ selectRoutineById:
 SELECT * FROM routines WHERE id = ?;
 
 insertRoutine:
-INSERT OR REPLACE INTO routines (
+INSERT OR IGNORE INTO routines (
     id, programId, title, splitCategory, muscleFocus, estimatedDurationMinutes, targetRpeTier, plannedSetsPerExercise, isCustom, createdAtEpochMs, scheduledDays, presetKey, isUserRenamed, sharedByCreator, sharedSourceTitle
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateRoutineById:
+UPDATE routines
+SET programId = ?, title = ?, splitCategory = ?, muscleFocus = ?, estimatedDurationMinutes = ?,
+    targetRpeTier = ?, plannedSetsPerExercise = ?, isCustom = ?, scheduledDays = ?,
+    presetKey = ?, isUserRenamed = ?, sharedByCreator = ?, sharedSourceTitle = ?
+WHERE id = ?;
 
 deleteRoutine:
 DELETE FROM routines WHERE id = ?;

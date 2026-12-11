@@ -103,6 +103,7 @@ import com.bearbones.kumalift.domain.model.ReadinessRecommendation
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.TrainingGoal
 import com.bearbones.kumalift.domain.model.TrainingProgram
+import com.bearbones.kumalift.domain.model.WeeklyAdherenceCalculator
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.localizedRpeTier
 import com.bearbones.kumalift.domain.model.localizedTitle
@@ -256,20 +257,29 @@ fun HomeScreen(
     }
 
     val tz = TimeZone.currentSystemDefault()
-    val daysSinceWeekStart = when (settings.units.firstDayOfWeek) {
-        FirstDayOfWeek.MONDAY -> nowDt.dayOfWeek.ordinal
-        FirstDayOfWeek.SUNDAY -> (nowDt.dayOfWeek.ordinal + 1) % 7
-        FirstDayOfWeek.SATURDAY -> (nowDt.dayOfWeek.ordinal + 2) % 7
+    val weekSummary = remember(
+        completedWorkouts,
+        programs,
+        routines,
+        scheduledEvents,
+        settings.units.firstDayOfWeek,
+        settings.profile.trainingDaysPerWeek,
+        nowMs,
+        tz
+    ) {
+        WeeklyAdherenceCalculator.calculate(
+            completedWorkouts = completedWorkouts,
+            programs = programs,
+            routines = routines,
+            scheduledEvents = scheduledEvents,
+            firstDayOfWeek = settings.units.firstDayOfWeek,
+            fallbackDaysPerWeek = settings.profile.trainingDaysPerWeek,
+            nowEpochMs = nowMs,
+            timeZone = tz
+        )
     }
-    val weekStartDate = remember(nowDt.date, settings.units.firstDayOfWeek) {
-        nowDt.date.minus(DatePeriod(days = daysSinceWeekStart))
-    }
-    val startOfWeekMs = remember(weekStartDate, tz) {
-        weekStartDate.atStartOfDayIn(tz).toEpochMilliseconds()
-    }
-    val thisWeekWorkouts = remember(completedWorkouts, startOfWeekMs) {
-        completedWorkouts.filter { it.startTimeEpochMs >= startOfWeekMs }
-    }
+    val weekStartDate = weekSummary.weekStartDate
+    val thisWeekWorkouts = weekSummary.thisWeekWorkouts
     val thisWeekVolumeKg = remember(thisWeekWorkouts, settings.calculations, settings.profile.bodyweightKg) {
         thisWeekWorkouts.sumOf {
             VolumeCalculator.calculateWorkoutVolumeKg(it, settings.calculations, settings.profile.bodyweightKg)
@@ -288,23 +298,9 @@ fun HomeScreen(
         }
     }
 
-    val targetWeeklyDays = remember(programs, routines, scheduledEvents, weekStartDate, settings.profile.trainingDaysPerWeek) {
-        val weekEndDate = weekStartDate.plus(DatePeriod(days = 7))
-        val explicitEventDays = scheduledEvents.mapNotNull { ev ->
-            if (ev.isCancelled) null
-            else runCatching { LocalDate.parse(ev.scheduledDate) }.getOrNull()
-                ?.takeIf { d -> d >= weekStartDate && d < weekEndDate }
-                ?.let { it.dayOfWeek.ordinal + 1 }
-        }
-        resolveWeeklyTargetDays(
-            programs = programs,
-            routines = routines,
-            fallbackDaysPerWeek = settings.profile.trainingDaysPerWeek,
-            explicitScheduledDaysInWeek = explicitEventDays
-        )
-    }
-    val weekWorkoutsCount = thisWeekWorkouts.size
-    val targetPct = minOf(100, (weekWorkoutsCount * 100) / targetWeeklyDays)
+    val targetWeeklyDays = weekSummary.targetWeeklyDays
+    val weekWorkoutsCount = weekSummary.completedSessionsCount
+    val targetPct = weekSummary.adherencePct
 
     var bannerDismissedByUser by remember { mutableStateOf(false) }
     val backupReminderDays = settings.dataBackup.backupReminderDays

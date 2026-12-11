@@ -3,13 +3,8 @@ package com.bearbones.kumalift.domain.model
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
-import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.Instant
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.minus
-import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
 data class TodayWidgetPlan(
@@ -155,17 +150,19 @@ object WorkoutWidgetSnapshotCalculator {
         }
 
         val nowDt = Instant.fromEpochMilliseconds(nowEpochMs).toLocalDateTime(timeZone)
-        val daysSinceWeekStart = when (settings.units.firstDayOfWeek) {
-            FirstDayOfWeek.MONDAY -> nowDt.dayOfWeek.ordinal
-            FirstDayOfWeek.SUNDAY -> (nowDt.dayOfWeek.ordinal + 1) % 7
-            FirstDayOfWeek.SATURDAY -> (nowDt.dayOfWeek.ordinal + 2) % 7
-        }
-        val weekStartDate = nowDt.date.minus(DatePeriod(days = daysSinceWeekStart))
-        val weekEndDate = weekStartDate.plus(DatePeriod(days = 7))
-        val startOfWeekMs = weekStartDate.atStartOfDayIn(timeZone).toEpochMilliseconds()
-
-        val thisWeekWorkouts = completedWorkouts.filter { it.startTimeEpochMs >= startOfWeekMs }
-        val thisWeekCompleted = thisWeekWorkouts.size
+        val weekSummary = WeeklyAdherenceCalculator.calculate(
+            completedWorkouts = completedWorkouts,
+            programs = programs,
+            routines = routines,
+            scheduledEvents = scheduledEvents,
+            firstDayOfWeek = settings.units.firstDayOfWeek,
+            fallbackDaysPerWeek = settings.profile.trainingDaysPerWeek,
+            nowEpochMs = nowEpochMs,
+            timeZone = timeZone
+        )
+        val thisWeekWorkouts = weekSummary.thisWeekWorkouts
+        val thisWeekCompleted = weekSummary.completedSessionsCount
+        val targetWeeklyDays = weekSummary.targetWeeklyDays
         val dayIndices = when (settings.units.firstDayOfWeek) {
             FirstDayOfWeek.MONDAY -> listOf(1, 2, 3, 4, 5, 6, 7)
             FirstDayOfWeek.SUNDAY -> listOf(7, 1, 2, 3, 4, 5, 6)
@@ -188,18 +185,6 @@ object WorkoutWidgetSnapshotCalculator {
                 isToday = dayNum == todayDayOfWeek
             )
         }
-        val explicitEventDays = scheduledEvents.mapNotNull { ev ->
-            if (ev.isCancelled) null
-            else runCatching { LocalDate.parse(ev.scheduledDate) }.getOrNull()
-                ?.takeIf { d -> d >= weekStartDate && d < weekEndDate }
-                ?.let { it.dayOfWeek.ordinal + 1 }
-        }
-        val targetWeeklyDays = resolveWeeklyTargetDays(
-            programs = programs,
-            routines = routines,
-            fallbackDaysPerWeek = settings.profile.trainingDaysPerWeek,
-            explicitScheduledDaysInWeek = explicitEventDays
-        ).coerceAtLeast(1)
 
         val todayPlan = resolveTodayPlan(
             programs = programs,

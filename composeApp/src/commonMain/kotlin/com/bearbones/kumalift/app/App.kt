@@ -600,6 +600,7 @@ private fun AppContent(graph: AppGraph) {
                                             trainingProgramRepository = trainingProgramRepository,
                                             exerciseRepository = exerciseRepository,
                                             settingsRepository = settingsRepository,
+                                            workoutScheduleRepository = workoutScheduleRepository,
                                             listState = routinesListState,
                                             initialSharedPlanInput = pendingDeepLinkPlan,
                                             onConsumeSharedPlanInput = { WorkoutPlanDeepLinkBus.consume() },

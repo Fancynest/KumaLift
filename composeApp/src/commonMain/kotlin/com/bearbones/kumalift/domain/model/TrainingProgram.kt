@@ -1,6 +1,14 @@
 package com.bearbones.kumalift.domain.model
 
 import com.bearbones.kumalift.core.localization.AppStrings
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 
 const val DEFAULT_PROGRAM_ID = "program_hypertrophy_default"
@@ -66,5 +74,86 @@ fun resolveWeeklyTargetDays(
     }.flatMap { it.activeDays }
     val uniqueDays = (routineDays + fallbackProgramDays + explicitScheduledDaysInWeek).toSet().size
     return (if (uniqueDays > 0) uniqueDays else fallbackDaysPerWeek).coerceAtLeast(1)
+}
+
+data class WeeklyAdherenceSummary(
+    val weekStartDate: LocalDate,
+    val weekEndDate: LocalDate,
+    val startOfWeekMs: Long,
+    val endOfWeekMs: Long,
+    val thisWeekWorkouts: List<Workout>,
+    val completedSessionsCount: Int,
+    val completedDaysCount: Int,
+    val targetWeeklyDays: Int,
+    val adherencePct: Int,
+    val progressFraction: Float
+)
+
+object WeeklyAdherenceCalculator {
+    fun weekStartDateFor(
+        date: LocalDate,
+        firstDayOfWeek: FirstDayOfWeek
+    ): LocalDate {
+        val daysSinceWeekStart = when (firstDayOfWeek) {
+            FirstDayOfWeek.MONDAY -> date.dayOfWeek.ordinal
+            FirstDayOfWeek.SUNDAY -> (date.dayOfWeek.ordinal + 1) % 7
+            FirstDayOfWeek.SATURDAY -> (date.dayOfWeek.ordinal + 2) % 7
+        }
+        return date.minus(DatePeriod(days = daysSinceWeekStart))
+    }
+
+    fun calculate(
+        completedWorkouts: List<Workout>,
+        programs: List<TrainingProgram>,
+        routines: List<RoutineBlueprint>,
+        scheduledEvents: List<WorkoutScheduleEvent> = emptyList(),
+        firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
+        fallbackDaysPerWeek: Int = 3,
+        nowEpochMs: Long,
+        timeZone: TimeZone = TimeZone.currentSystemDefault()
+    ): WeeklyAdherenceSummary {
+        val nowDt = Instant.fromEpochMilliseconds(nowEpochMs).toLocalDateTime(timeZone)
+        val weekStartDate = weekStartDateFor(nowDt.date, firstDayOfWeek)
+        val weekEndDate = weekStartDate.plus(DatePeriod(days = 7))
+        val startOfWeekMs = weekStartDate.atStartOfDayIn(timeZone).toEpochMilliseconds()
+        val endOfWeekMs = weekEndDate.atStartOfDayIn(timeZone).toEpochMilliseconds()
+
+        val thisWeekWorkouts = completedWorkouts.filter {
+            it.startTimeEpochMs >= startOfWeekMs && it.startTimeEpochMs < endOfWeekMs
+        }
+        val completedSessionsCount = thisWeekWorkouts.size
+        val completedDaysCount = thisWeekWorkouts.map { w ->
+            Instant.fromEpochMilliseconds(w.startTimeEpochMs).toLocalDateTime(timeZone).date
+        }.distinct().size
+
+        val explicitEventDays = scheduledEvents.mapNotNull { ev ->
+            if (ev.isCancelled) null
+            else runCatching { LocalDate.parse(ev.scheduledDate) }.getOrNull()
+                ?.takeIf { d -> d >= weekStartDate && d < weekEndDate }
+                ?.let { it.dayOfWeek.ordinal + 1 }
+        }
+        val targetWeeklyDays = resolveWeeklyTargetDays(
+            programs = programs,
+            routines = routines,
+            fallbackDaysPerWeek = fallbackDaysPerWeek,
+            explicitScheduledDaysInWeek = explicitEventDays
+        ).coerceAtLeast(1)
+
+        val adherencePct = minOf(100, (completedSessionsCount * 100) / targetWeeklyDays)
+        val progressFraction = (completedSessionsCount.toFloat() / targetWeeklyDays.toFloat()).coerceIn(0f, 1f)
+
+        return WeeklyAdherenceSummary(
+            weekStartDate = weekStartDate,
+            weekEndDate = weekEndDate,
+            startOfWeekMs = startOfWeekMs,
+            endOfWeekMs = endOfWeekMs,
+            thisWeekWorkouts = thisWeekWorkouts,
+            completedSessionsCount = completedSessionsCount,
+            completedDaysCount = completedDaysCount,
+            targetWeeklyDays = targetWeeklyDays,
+            adherencePct = adherencePct,
+            progressFraction = progressFraction
+        )
+    }
 }
 

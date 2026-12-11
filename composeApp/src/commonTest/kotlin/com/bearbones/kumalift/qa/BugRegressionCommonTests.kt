@@ -46,7 +46,6 @@ class BugRegressionCommonTests {
         movementType = MovementType.COMPOUND
     )
 
-    @Ignore("BUG-010: WorkoutWidgetSnapshotCalculator.kt:167 omits < weekEndMs bound")
     @Test
     fun bug010_weeklyWidgetSnapshot_mustExcludeFutureWorkouts() {
         val nowMs = 1_796_964_000_000L
@@ -67,6 +66,19 @@ class BugRegressionCommonTests {
             )
         )
 
+        val settings = UserSettings()
+        val adherence = com.bearbones.kumalift.domain.model.WeeklyAdherenceCalculator.calculate(
+            completedWorkouts = listOf(futureWorkout),
+            programs = emptyList(),
+            routines = emptyList(),
+            scheduledEvents = emptyList(),
+            firstDayOfWeek = settings.units.firstDayOfWeek,
+            fallbackDaysPerWeek = settings.profile.trainingDaysPerWeek,
+            nowEpochMs = nowMs,
+            timeZone = TimeZone.UTC
+        )
+        assertEquals(0, adherence.completedSessionsCount, "BUG-010: future workouts must not count in WeeklyAdherenceCalculator")
+
         val snapshot = WorkoutWidgetSnapshotCalculator.calculate(
             activeWorkout = null,
             completedWorkouts = listOf(futureWorkout),
@@ -74,12 +86,14 @@ class BugRegressionCommonTests {
             programs = emptyList(),
             routines = emptyList(),
             scheduledEvents = emptyList(),
-            settings = UserSettings(),
+            settings = settings,
             strings = EnStrings,
             nowEpochMs = nowMs,
             timeZone = TimeZone.UTC
         ) as WorkoutWidgetSnapshot.Idle
 
+        assertEquals(adherence.completedSessionsCount, snapshot.weeklyCompletedWorkouts)
+        assertEquals(adherence.targetWeeklyDays, snapshot.weeklyTargetWorkouts)
         assertEquals(0, snapshot.weeklyCompletedWorkouts, "BUG-010: future workouts must not inflate current week count")
         assertTrue(snapshot.weeklyDays.none { it.isCompleted }, "BUG-010: future workouts must not mark current weekday dots done")
     }

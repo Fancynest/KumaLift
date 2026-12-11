@@ -94,12 +94,14 @@ import com.bearbones.kumalift.data.repository.RoutineRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.TrainingProgramRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
+import com.bearbones.kumalift.data.repository.WorkoutScheduleRepository
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.ProfileSettings
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.SharedWorkoutPlanPackage
 import com.bearbones.kumalift.domain.model.TrainingGoal
 import com.bearbones.kumalift.domain.model.TrainingProgram
+import com.bearbones.kumalift.domain.model.WeeklyAdherenceCalculator
 import com.bearbones.kumalift.domain.model.WorkoutPlanShareCodec
 import com.bearbones.kumalift.domain.model.localizedTitle
 import com.bearbones.kumalift.domain.model.localizedMuscleFocus
@@ -132,6 +134,7 @@ fun RoutinesScreen(
     trainingProgramRepository: TrainingProgramRepository,
     exerciseRepository: ExerciseRepository = remember { ExerciseRepository() },
     settingsRepository: SettingsRepository? = null,
+    workoutScheduleRepository: WorkoutScheduleRepository? = null,
     listState: LazyListState = rememberLazyListState(),
     initialSharedPlanInput: String? = null,
     onConsumeSharedPlanInput: () -> Unit = {},
@@ -146,6 +149,7 @@ fun RoutinesScreen(
     val completedWorkouts by workoutRepository.completedWorkouts.collectAsState()
     val programs by trainingProgramRepository.programs.collectAsState()
     val activeProgramId by trainingProgramRepository.activeProgramId.collectAsState()
+    val scheduledEvents by (workoutScheduleRepository?.events ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsState()
     val currentSettings = settingsRepository?.settings?.collectAsState()?.value
     val currentProfile = currentSettings?.profile ?: ProfileSettings()
 
@@ -187,43 +191,40 @@ fun RoutinesScreen(
         }
     }
 
-    // Weekly adherence computation (calendar week aligned with firstDayOfWeek and HomeScreen)
+    // Weekly adherence computation aligned identically with HomeScreen and Glance Widget
     var nowInstant by remember { mutableStateOf(Clock.System.now()) }
     LifecycleResumeEffect(Unit) {
         nowInstant = Clock.System.now()
         onPauseOrDispose {}
     }
-    val tz = remember { TimeZone.currentSystemDefault() }
-    val nowDt = remember(nowInstant, tz) { nowInstant.toLocalDateTime(tz) }
+    val tz = TimeZone.currentSystemDefault()
     val firstDayOfWeek = currentSettings?.units?.firstDayOfWeek ?: FirstDayOfWeek.MONDAY
-    val daysSinceWeekStart = when (firstDayOfWeek) {
-        FirstDayOfWeek.MONDAY -> nowDt.dayOfWeek.ordinal
-        FirstDayOfWeek.SUNDAY -> (nowDt.dayOfWeek.ordinal + 1) % 7
-        FirstDayOfWeek.SATURDAY -> (nowDt.dayOfWeek.ordinal + 2) % 7
-    }
-    val startOfWeekMs = remember(nowDt.date, daysSinceWeekStart, tz) {
-        nowDt.date.minus(DatePeriod(days = daysSinceWeekStart))
-            .atStartOfDayIn(tz)
-            .toEpochMilliseconds()
-    }
-    val thisWeekWorkouts = remember(completedWorkouts, startOfWeekMs) {
-        completedWorkouts.filter { it.startTimeEpochMs >= startOfWeekMs }
-    }
-    val completedDaysCount = remember(thisWeekWorkouts, tz) {
-        thisWeekWorkouts.map { w ->
-            Instant.fromEpochMilliseconds(w.startTimeEpochMs)
-                .toLocalDateTime(tz).date
-        }.distinct().size
-    }
-    val targetDays = remember(activeProgram, programRoutines) {
-        resolveWeeklyTargetDays(
-            programs = listOf(activeProgram),
-            routines = programRoutines,
-            fallbackDaysPerWeek = activeProgram.targetDaysPerWeek
+    val fallbackDays = currentSettings?.profile?.trainingDaysPerWeek ?: activeProgram.targetDaysPerWeek
+    val weekSummary = remember(
+        completedWorkouts,
+        programs,
+        routines,
+        scheduledEvents,
+        firstDayOfWeek,
+        fallbackDays,
+        nowInstant,
+        tz
+    ) {
+        WeeklyAdherenceCalculator.calculate(
+            completedWorkouts = completedWorkouts,
+            programs = programs,
+            routines = routines,
+            scheduledEvents = scheduledEvents,
+            firstDayOfWeek = firstDayOfWeek,
+            fallbackDaysPerWeek = fallbackDays,
+            nowEpochMs = nowInstant.toEpochMilliseconds(),
+            timeZone = tz
         )
     }
-    val adherencePct = minOf(100, (completedDaysCount * 100) / targetDays)
-    val progressFraction = (completedDaysCount.toFloat() / targetDays.toFloat()).coerceIn(0f, 1f)
+    val completedDaysCount = weekSummary.completedSessionsCount
+    val targetDays = weekSummary.targetWeeklyDays
+    val adherencePct = weekSummary.adherencePct
+    val progressFraction = weekSummary.progressFraction
 
     val allCategoryLabel = s.allProgramsCategory
     var selectedCategory by rememberSaveable(s.allProgramsCategory, activeProgram.id) { mutableStateOf(allCategoryLabel) }

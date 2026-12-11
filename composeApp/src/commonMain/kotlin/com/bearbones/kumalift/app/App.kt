@@ -280,6 +280,8 @@ private fun AppContent(graph: AppGraph) {
     val settings by settingsRepository.settings.collectAsState()
     val appStrings = resolveAppStrings(settings.appearance.language)
 
+    com.bearbones.kumalift.core.designsystem.HideInAppSwitcher(settings.security.hideInAppSwitcher)
+
     val pendingDeepLinkPlan by WorkoutPlanDeepLinkBus.pendingPlanInput.collectAsState()
     LaunchedEffect(pendingDeepLinkPlan, settings.profile.hasCompletedOnboarding) {
         if (!pendingDeepLinkPlan.isNullOrBlank() && settings.profile.hasCompletedOnboarding) {

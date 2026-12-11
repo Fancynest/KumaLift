@@ -110,7 +110,6 @@ class BugRegressionAndroidTests {
         assertEquals(0L, remainingChildren, "BUG-002: Deleting parent workout must cascade-delete child rows via FK")
     }
 
-    @Ignore("BUG-003: AutoBackupRunner exports plaintext KLBK (password=null); pinHash & safety_snapshots plaintext")
     @Test
     fun bug003_autoBackupDefaultExportPackage_mustNotExposePlaintextPinHash() {
         val backupManager = DataBackupManager(repository)
@@ -120,8 +119,12 @@ class BugRegressionAndroidTests {
         val exportedText = backupManager.exportPackage(settingsWithPin, password = null).decodeToString()
         assertFalse(
             exportedText.contains("secret_sha256_pin_98765"),
-            "BUG-003: AutoBackup/unencrypted export exposes security.pinHash in plaintext"
+            "BUG-003: Backup/snapshot export must strip security.pinHash before encoding"
         )
+        // Safety snapshot generated during replace must also strip pinHash.
+        backupManager.importBackup(backupManager.exportJson(settingsWithPin), com.bearbones.kumalift.data.export.ImportMode.REPLACE, settingsWithPin)
+        val snapshot = repository.getLatestSafetySnapshot().orEmpty()
+        assertFalse(snapshot.contains("secret_sha256_pin_98765"), "BUG-003: safety_snapshots must not retain plaintext pinHash")
     }
 
     @Ignore("BUG-004: wipeAllUserData leaves kumalift_ai_secrets, kumalift_reminders, and filesDir/custom_sounds intact")

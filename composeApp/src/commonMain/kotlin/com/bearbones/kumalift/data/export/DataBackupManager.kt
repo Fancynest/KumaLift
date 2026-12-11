@@ -13,6 +13,7 @@ import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.data.local.ExerciseDataset
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
 import com.bearbones.kumalift.data.local.SettingsMigration
+import com.bearbones.kumalift.domain.model.AppLockType
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.PersonalRecord
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
@@ -99,11 +100,17 @@ class DataBackupManager(
         val exerciseNotes = databaseRepo.getAllExerciseNotes().entries
             .sortedBy { it.key }
             .map { (exerciseId, note) -> ExerciseNoteBackup(exerciseId = exerciseId, note = note) }
+        val sanitizedSettings = settings.copy(
+            security = settings.security.copy(
+                appLock = AppLockType.NONE,
+                pinHash = null
+            )
+        )
         return KumaBackupData(
             schemaVersion = 1,
             exportedAtEpochMs = currentEpochMillis(),
             appVersion = "2.0.0",
-            settings = settings,
+            settings = sanitizedSettings,
             workouts = workouts,
             personalRecords = prs,
             customRoutines = customRoutines,
@@ -245,12 +252,16 @@ class DataBackupManager(
         return files
     }
 
-    fun exportPackage(settings: UserSettings, password: String? = null): ByteArray {
+    fun exportPackage(
+        settings: UserSettings,
+        password: String? = null,
+        useKeystoreEncryption: Boolean = false
+    ): ByteArray {
         val jsonBytes = exportJson(settings).encodeToByteArray()
-        return if (!password.isNullOrBlank()) {
-            BackupCrypto.encryptWithPassword(jsonBytes, password)
-        } else {
-            BackupCrypto.createUnencryptedContainer(jsonBytes)
+        return when {
+            !password.isNullOrBlank() -> BackupCrypto.encryptWithPassword(jsonBytes, password)
+            useKeystoreEncryption -> BackupCrypto.encryptWithKeystore(jsonBytes)
+            else -> BackupCrypto.createUnencryptedContainer(jsonBytes)
         }
     }
 
@@ -367,6 +378,12 @@ class DataBackupManager(
 
         return when (mode) {
             ImportMode.REPLACE -> {
+                val restoredSettings = backup.settings.copy(
+                    security = backup.settings.security.copy(
+                        appLock = currentSettings.security.appLock,
+                        pinHash = currentSettings.security.pinHash
+                    )
+                )
                 val currentSnapshot = exportJson(currentSettings)
                 databaseRepo.runInTransaction {
                     databaseRepo.saveSafetySnapshot(currentSnapshot)
@@ -380,9 +397,9 @@ class DataBackupManager(
                     backup.mesocycles.forEach { databaseRepo.insertOrReplaceMesocycle(it) }
                     backup.dailyReadiness.forEach { databaseRepo.insertOrReplaceDailyReadiness(it) }
                     backup.exerciseNotes.forEach { databaseRepo.saveExercisePinnedNote(it.exerciseId, it.note) }
-                    databaseRepo.saveUserSettings(backup.settings)
+                    databaseRepo.saveUserSettings(restoredSettings)
                 }
-                onSettingsRestored(backup.settings)
+                onSettingsRestored(restoredSettings)
 
                 val totalSets = backup.workouts.sumOf { it.totalSets }
                 ImportResult(

@@ -13,3 +13,8 @@ actual fun KeepScreenOn(keepOn: Boolean) {
         }
     }
 }
+
+@Composable
+actual fun HideInAppSwitcher(hide: Boolean) {
+    // System app-switcher privacy snapshot masking is Android-specific.
+}

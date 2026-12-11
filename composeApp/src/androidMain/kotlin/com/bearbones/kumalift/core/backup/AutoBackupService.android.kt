@@ -105,7 +105,7 @@ object AutoBackupRunner {
                 )
             }
             val contentHash = backupManager.computeContentHash(settings)
-            val packageBytes = backupManager.exportPackage(settings)
+            val packageBytes = backupManager.exportPackage(settings, useKeystoreEncryption = true)
 
             val sdf = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             val timestampStr = sdf.format(Date())

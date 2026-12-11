@@ -1,5 +1,6 @@
 package com.bearbones.kumalift.core.util
 
+import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.BodyMeasurementUnit
 import com.bearbones.kumalift.domain.model.WeightUnit
@@ -70,4 +71,62 @@ object UnitConverters {
     fun formatWeight(weightKg: Double, unit: WeightUnit, language: AppLanguage = AppLanguage.EN): String {
         return NumberFormatUtils.formatWeight(weightKg, unit, language)
     }
+}
+
+data class BodyMetricValidationResult(
+    val bodyweightKg: Double?,
+    val heightCm: Double?,
+    val weightInvalid: Boolean,
+    val heightInvalid: Boolean
+) {
+    val isValid: Boolean get() = !weightInvalid && !heightInvalid
+}
+
+fun validateBodyMetricInputs(
+    weightRaw: String,
+    heightRaw: String,
+    weightUnit: WeightUnit,
+    lengthUnit: BodyMeasurementUnit
+): BodyMetricValidationResult {
+    val trimmedW = weightRaw.trim()
+    val parsedBwKg = if (trimmedW.isEmpty()) {
+        null
+    } else {
+        NumberFormatUtils.parseDecimalInput(trimmedW)
+            ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
+            ?.let { UnitConverters.toStorageWeightKg(it, weightUnit) }
+    }
+    val trimmedH = heightRaw.trim()
+    val parsedHtCm = if (trimmedH.isEmpty()) {
+        null
+    } else {
+        NumberFormatUtils.parseDecimalInput(trimmedH)
+            ?.takeIf { it.isFinite() }
+            ?.let { UnitConverters.toStorageLengthCm(it, lengthUnit) }
+            ?.takeIf { it in 50.0..280.0 }
+    }
+    return BodyMetricValidationResult(
+        bodyweightKg = parsedBwKg,
+        heightCm = parsedHtCm,
+        weightInvalid = trimmedW.isNotEmpty() && parsedBwKg == null,
+        heightInvalid = trimmedH.isNotEmpty() && parsedHtCm == null
+    )
+}
+
+fun formatBodyHeightFieldLabel(strings: AppStrings, unit: BodyMeasurementUnit): String {
+    val unitStr = if (unit == BodyMeasurementUnit.IN) strings.sizeUnitIn else strings.sizeUnitCm
+    return "${strings.bodyHeightMeasureLabel} ($unitStr)"
+}
+
+fun resolveBodyMetricErrorHint(
+    strings: AppStrings,
+    weightInvalid: Boolean,
+    heightInvalid: Boolean,
+    lengthUnit: BodyMeasurementUnit
+): String? = when {
+    weightInvalid && heightInvalid ->
+        "${strings.enterValidWeightHint} · ${strings.enterValidHeightHint(lengthUnit == BodyMeasurementUnit.IN)}"
+    heightInvalid -> strings.enterValidHeightHint(lengthUnit == BodyMeasurementUnit.IN)
+    weightInvalid -> strings.enterValidWeightHint
+    else -> null
 }

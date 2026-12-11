@@ -1508,7 +1508,8 @@ private fun MeasuresModal(
             } ?: ""
         )
     }
-    var hasValidationError by remember { mutableStateOf(false) }
+    var weightValidationError by remember { mutableStateOf(false) }
+    var heightValidationError by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1565,7 +1566,7 @@ private fun MeasuresModal(
                 value = weightInput,
                 onValueChange = {
                     weightInput = it
-                    hasValidationError = false
+                    weightValidationError = false
                 },
                 placeholder = "0.0"
             )
@@ -1573,19 +1574,24 @@ private fun MeasuresModal(
             Spacer(modifier = Modifier.height(12.dp))
 
             ProfileField(
-                label = "${s.bodyHeightMeasureLabel} ($lengthUnitStr)",
+                label = com.bearbones.kumalift.core.util.formatBodyHeightFieldLabel(s, lengthUnit),
                 value = heightInput,
                 onValueChange = {
                     heightInput = it
-                    hasValidationError = false
+                    heightValidationError = false
                 },
                 placeholder = "0"
             )
 
-            if (hasValidationError) {
+            com.bearbones.kumalift.core.util.resolveBodyMetricErrorHint(
+                strings = s,
+                weightInvalid = weightValidationError,
+                heightInvalid = heightValidationError,
+                lengthUnit = lengthUnit
+            )?.let { errorText ->
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = s.enterValidWeightHint,
+                    text = errorText,
                     style = MaterialTheme.typography.bodySmall.copy(color = colors.error)
                 )
             }
@@ -1594,26 +1600,18 @@ private fun MeasuresModal(
 
             Button(
                 onClick = {
-                    val trimmedW = weightInput.trim()
-                    val trimmedH = heightInput.trim()
-                    val parsedW = if (trimmedW.isEmpty()) {
-                        null
+                    val validation = com.bearbones.kumalift.core.util.validateBodyMetricInputs(
+                        weightRaw = weightInput,
+                        heightRaw = heightInput,
+                        weightUnit = settings.units.weightUnit,
+                        lengthUnit = lengthUnit
+                    )
+                    if (!validation.isValid) {
+                        weightValidationError = validation.weightInvalid
+                        heightValidationError = validation.heightInvalid
                     } else {
-                        NumberFormatUtils.parseDecimalInput(trimmedW)
-                            ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
-                            ?.let { UnitConverters.toStorageWeightKg(it, settings.units.weightUnit) }
-                    }
-                    val parsedH = if (trimmedH.isEmpty()) {
-                        null
-                    } else {
-                        NumberFormatUtils.parseDecimalInput(trimmedH)
-                            ?.takeIf { it.isFinite() }
-                            ?.let { UnitConverters.toStorageLengthCm(it, lengthUnit) }
-                            ?.takeIf { it in 50.0..280.0 }
-                    }
-                    if ((trimmedW.isNotEmpty() && parsedW == null) || (trimmedH.isNotEmpty() && parsedH == null)) {
-                        hasValidationError = true
-                    } else {
+                        val parsedW = validation.bodyweightKg
+                        val parsedH = validation.heightCm
                         val currentHealth = settings.health
                         settingsRepository.update { current ->
                             current.copy(

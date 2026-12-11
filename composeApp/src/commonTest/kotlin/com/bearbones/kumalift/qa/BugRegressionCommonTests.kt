@@ -340,9 +340,41 @@ class BugRegressionCommonTests {
         assertTrue(waitMs in 1_000L..86_400_250L)
     }
 
-    @Ignore("BUG-018: SettingsScreen.kt:955 / MeScreen.kt:1576 render 'Height (cm) (in)' double unit")
     @Test
-    fun bug018_heightLabelAndValidationHint_requiresComposeUiTest() {
-        fail("BUG-018: Compose UI renders double-unit Height label and weight error hint on height validation")
+    fun bug018_heightLabelAndValidationHint_mustNotDuplicateUnits() {
+        val labelCmEn = com.bearbones.kumalift.core.util.formatBodyHeightFieldLabel(
+            EnStrings,
+            com.bearbones.kumalift.domain.model.BodyMeasurementUnit.CM
+        )
+        val labelInEn = com.bearbones.kumalift.core.util.formatBodyHeightFieldLabel(
+            EnStrings,
+            com.bearbones.kumalift.domain.model.BodyMeasurementUnit.IN
+        )
+        val labelInId = com.bearbones.kumalift.core.util.formatBodyHeightFieldLabel(
+            IdStrings,
+            com.bearbones.kumalift.domain.model.BodyMeasurementUnit.IN
+        )
+        assertEquals("Height (cm)", labelCmEn)
+        assertEquals("Height (in)", labelInEn)
+        assertEquals("Tinggi Badan (inci)", labelInId)
+
+        val validation = com.bearbones.kumalift.core.util.validateBodyMetricInputs(
+            weightRaw = "75",
+            heightRaw = "999",
+            weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+            lengthUnit = com.bearbones.kumalift.domain.model.BodyMeasurementUnit.IN
+        )
+        assertFalse(validation.isValid)
+        assertFalse(validation.weightInvalid)
+        assertTrue(validation.heightInvalid)
+
+        val errorHint = com.bearbones.kumalift.core.util.resolveBodyMetricErrorHint(
+            strings = EnStrings,
+            weightInvalid = validation.weightInvalid,
+            heightInvalid = validation.heightInvalid,
+            lengthUnit = com.bearbones.kumalift.domain.model.BodyMeasurementUnit.IN
+        )
+        assertEquals(EnStrings.enterValidHeightHint(isInches = true), errorHint)
+        assertFalse(errorHint?.contains("weight", ignoreCase = true) == true)
     }
 }

@@ -374,7 +374,7 @@ object EnStrings : AppStrings {
     override val sexFemale = "Female"
     override val birthdayFieldLabel = "Birthday"
     override val birthdayFieldPlaceholder = "e.g. 15 January 2000"
-    override val bodyHeightMeasureLabel = "Height (cm)"
+    override val bodyHeightMeasureLabel = "Height"
     override fun workoutSummaryMovements(count: Int) = "$count Movements"
     override val updateButton = "Update"
 
@@ -518,6 +518,8 @@ object EnStrings : AppStrings {
     override val editWeightTitle = "Edit Weight"
     override val editRepsTitle = "Edit Reps"
     override val enterValidWeightHint = "Enter weight (0.1 - 999.9)"
+    override fun enterValidHeightHint(isInches: Boolean) =
+        if (isInches) "Enter height (20 - 110 in)" else "Enter height (50 - 280 cm)"
     override val enterValidRepsHint = "Enter repetitions (1 - 999)"
 
     // Enums - Muscle Groups

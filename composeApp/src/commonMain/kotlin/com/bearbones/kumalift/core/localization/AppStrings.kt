@@ -502,6 +502,7 @@ interface AppStrings {
     val editWeightTitle: String
     val editRepsTitle: String
     val enterValidWeightHint: String
+    fun enterValidHeightHint(isInches: Boolean): String
     val enterValidRepsHint: String
 
     // Enums - Muscle Groups

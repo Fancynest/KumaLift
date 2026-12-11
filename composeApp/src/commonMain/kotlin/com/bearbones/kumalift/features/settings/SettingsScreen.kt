@@ -646,7 +646,8 @@ private fun ProfileSettingsPage(
             } ?: ""
         )
     }
-    var measureValidationError by remember { mutableStateOf(false) }
+    var weightValidationError by remember { mutableStateOf(false) }
+    var heightValidationError by remember { mutableStateOf(false) }
     var avatarUriState by remember { mutableStateOf(settings.profile.avatarUri) }
     var showAvatarPreview by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<String?>(null) }
@@ -728,29 +729,19 @@ private fun ProfileSettingsPage(
                 Button(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     onClick = {
-                        val trimmedW = bwInput.trim()
-                        val trimmedH = htInput.trim()
-                        val parsedBwKg = if (trimmedW.isEmpty()) {
-                            null
-                        } else {
-                            NumberFormatUtils.parseDecimalInput(trimmedW)
-                                ?.takeIf { it.isFinite() && it > 0.0 && it <= 1000.0 }
-                                ?.let { UnitConverters.toStorageWeightKg(it, settings.units.weightUnit) }
-                        }
-                        val parsedHtCm = if (trimmedH.isEmpty()) {
-                            null
-                        } else {
-                            NumberFormatUtils.parseDecimalInput(trimmedH)
-                                ?.takeIf { it.isFinite() }
-                                ?.let { UnitConverters.toStorageLengthCm(it, settings.units.bodyMeasurementUnit) }
-                                ?.takeIf { it in 50.0..280.0 }
-                        }
-                        if ((trimmedW.isNotEmpty() && parsedBwKg == null) ||
-                            (trimmedH.isNotEmpty() && parsedHtCm == null)
-                        ) {
-                            measureValidationError = true
+                        val validation = com.bearbones.kumalift.core.util.validateBodyMetricInputs(
+                            weightRaw = bwInput,
+                            heightRaw = htInput,
+                            weightUnit = settings.units.weightUnit,
+                            lengthUnit = settings.units.bodyMeasurementUnit
+                        )
+                        if (!validation.isValid) {
+                            weightValidationError = validation.weightInvalid
+                            heightValidationError = validation.heightInvalid
                             return@Button
                         }
+                        val parsedBwKg = validation.bodyweightKg
+                        val parsedHtCm = validation.heightCm
                         settingsRepository.update { current ->
                             val trimmedBirthday = birthdayInput.trim()
                             val resolvedBirthYear = com.bearbones.kumalift.domain.model.StrengthLevelEvaluator.extractBirthYear(
@@ -942,7 +933,6 @@ private fun ProfileSettingsPage(
                 item {
                     val weightUnitStr = if (settings.units.weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
                     val lengthUnit = settings.units.bodyMeasurementUnit
-                    val lengthUnitStr = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -954,26 +944,31 @@ private fun ProfileSettingsPage(
                                     value = bwInput,
                                     onValueChange = {
                                         bwInput = it
-                                        measureValidationError = false
+                                        weightValidationError = false
                                     },
                                     placeholder = "75.0"
                                 )
                             }
                             Box(modifier = Modifier.weight(1f)) {
                                 KumaInputField(
-                                    label = "${s.bodyHeightMeasureLabel} ($lengthUnitStr)",
+                                    label = com.bearbones.kumalift.core.util.formatBodyHeightFieldLabel(s, lengthUnit),
                                     value = htInput,
                                     onValueChange = {
                                         htInput = it
-                                        measureValidationError = false
+                                        heightValidationError = false
                                     },
                                     placeholder = if (lengthUnit == BodyMeasurementUnit.IN) "68.9" else "175.0"
                                 )
                             }
                         }
-                        if (measureValidationError) {
+                        com.bearbones.kumalift.core.util.resolveBodyMetricErrorHint(
+                            strings = s,
+                            weightInvalid = weightValidationError,
+                            heightInvalid = heightValidationError,
+                            lengthUnit = lengthUnit
+                        )?.let { errorText ->
                             Text(
-                                text = s.enterValidWeightHint,
+                                text = errorText,
                                 style = MaterialTheme.typography.bodySmall.copy(color = colors.error)
                             )
                         }

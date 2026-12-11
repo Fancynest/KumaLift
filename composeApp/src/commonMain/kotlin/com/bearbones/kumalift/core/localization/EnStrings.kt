@@ -318,6 +318,7 @@ object EnStrings : AppStrings {
     override val avgPrefix = "Avg"
     override fun progressActualLiftLabel(liftSummary: String) = "Best set: $liftSummary"
     override fun progressRecentSessionsCount(count: Int) = "Last $count sessions"
+    override fun progressRecentWeeksCount(count: Int) = "Last $count weeks"
     override val todayShortLabel = "Today"
     override fun avgMinutesLabel(mins: Int) = "$mins min avg"
     override val prRecordsStatLabel = "PR Records"

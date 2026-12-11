@@ -25,6 +25,15 @@ data class Workout(
     val totalVolumeKg: Double
         get() = exercises.sumOf { it.totalVolumeKg }
 
+    fun totalVolumeKg(
+        calcSettings: CalculationSettings,
+        userBodyweightKg: Double? = null
+    ): Double = com.bearbones.kumalift.core.util.VolumeCalculator.calculateWorkoutVolumeKg(
+        workout = this,
+        calcSettings = calcSettings,
+        userBodyweightKg = userBodyweightKg
+    )
+
     val totalCompletedSets: Int
         get() = exercises.sumOf { it.completedSetsCount }
 

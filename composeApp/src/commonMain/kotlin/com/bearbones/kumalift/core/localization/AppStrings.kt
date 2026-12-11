@@ -310,6 +310,7 @@ interface AppStrings {
     val avgPrefix: String
     fun progressActualLiftLabel(liftSummary: String): String
     fun progressRecentSessionsCount(count: Int): String
+    fun progressRecentWeeksCount(count: Int): String
     val todayShortLabel: String
     fun avgMinutesLabel(mins: Int): String
     val prRecordsStatLabel: String

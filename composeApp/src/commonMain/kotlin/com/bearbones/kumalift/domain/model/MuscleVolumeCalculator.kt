@@ -1,5 +1,7 @@
 package com.bearbones.kumalift.domain.model
 
+import com.bearbones.kumalift.core.util.VolumeCalculator
+
 object MuscleVolumeCalculator {
 
     const val DAYS_WINDOW_MS = 7 * 86_400_000L
@@ -7,7 +9,9 @@ object MuscleVolumeCalculator {
     fun calculateWeeklyVolume(
         completedWorkouts: List<Workout>,
         currentEpochMs: Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
-        windowMs: Long = DAYS_WINDOW_MS
+        windowMs: Long = DAYS_WINDOW_MS,
+        calcSettings: CalculationSettings = CalculationSettings(),
+        userBodyweightKg: Double? = null
     ): Map<MuscleGroup, MuscleVolumeStats> {
         val minTimeMs = currentEpochMs - windowMs
         val recentWorkouts = completedWorkouts.filter { (it.endTimeEpochMs ?: it.startTimeEpochMs) >= minTimeMs }
@@ -19,11 +23,21 @@ object MuscleVolumeCalculator {
 
         for (workout in recentWorkouts) {
             for (we in workout.exercises) {
-                val completedWorkingSets = we.sets.filter { it.isCompleted && it.setType != SetType.WARMUP }
-                val count = completedWorkingSets.size
+                val includedSets = we.sets.filter {
+                    it.isCompleted && VolumeCalculator.isSetIncluded(it.setType, calcSettings)
+                }
+                val count = includedSets.size
                 if (count == 0) continue
 
-                val exerciseVol = completedWorkingSets.sumOf { it.weightKg * it.reps }
+                val exerciseVol = includedSets.sumOf {
+                    VolumeCalculator.effectiveSetVolumeKg(
+                        equipment = we.exercise.equipment,
+                        setWeightKg = it.weightKg,
+                        reps = it.reps,
+                        calcSettings = calcSettings,
+                        userBodyweightKg = userBodyweightKg
+                    )
+                }
                 val primary = we.exercise.primaryMuscle
 
                 // Primary muscle gets direct working set credit

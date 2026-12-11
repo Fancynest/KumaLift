@@ -465,6 +465,8 @@ fun WorkoutCalendarSection(
                     unitSuffix = unitSuffix,
                     timeZone = timeZone,
                     strings = s,
+                    calculationSettings = calculationSettings,
+                    userBodyweightKg = userBodyweightKg,
                     onScheduleClick = {
                         editingScheduleEvent = null
                         showScheduleDialog = true
@@ -712,6 +714,8 @@ private fun SelectedDayDetailCard(
     unitSuffix: String,
     timeZone: TimeZone,
     strings: AppStrings,
+    calculationSettings: CalculationSettings = CalculationSettings(),
+    userBodyweightKg: Double? = null,
     onScheduleClick: () -> Unit,
     onEditEvent: (WorkoutScheduleEvent) -> Unit,
     onStartScheduledWorkout: ((eventId: String, routineId: String) -> Unit)?,
@@ -1076,8 +1080,13 @@ private fun SelectedDayDetailCard(
                     val startTimeFormatted = "$hour:$min"
 
                     val durMin = w.durationSeconds / 60
+                    val rawVolKg = com.bearbones.kumalift.core.util.VolumeCalculator.calculateWorkoutVolumeKg(
+                        workout = w,
+                        calcSettings = calculationSettings,
+                        userBodyweightKg = userBodyweightKg
+                    )
                     val volDisplay = UnitConverters.toDisplayVolume(
-                        w.totalVolumeKg,
+                        rawVolKg,
                         if (isLb) WeightUnit.LB else WeightUnit.KG
                     )
 

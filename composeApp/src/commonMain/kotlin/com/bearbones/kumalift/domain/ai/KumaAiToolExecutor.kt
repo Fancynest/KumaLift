@@ -778,6 +778,12 @@ class KumaAiToolExecutor(
             todayCtx.yesterdayDate -> "YESTERDAY"
             else -> dateStr
         }
+        val userSettings = settingsRepository.settings.value
+        val volumeKg = com.bearbones.kumalift.core.util.VolumeCalculator.calculateWorkoutVolumeKg(
+            workout = w,
+            calcSettings = userSettings.calculations,
+            userBodyweightKg = userSettings.profile.bodyweightKg
+        )
         return buildJsonObject {
             put("id", w.id)
             put("title", w.title)
@@ -786,7 +792,7 @@ class KumaAiToolExecutor(
             put("time", hhMm)
             put("relativeDay", relativeDay)
             put("durationMin", (w.durationSeconds / 60).coerceAtLeast(1))
-            put("volumeKg", w.totalVolumeKg)
+            put("volumeKg", volumeKg)
             put("completedSets", w.totalCompletedSets)
             putJsonArray("exercises") {
                 w.exercises.forEach { we ->
@@ -1019,8 +1025,13 @@ class KumaAiToolExecutor(
                 }
             }
             if (sortedWorkouts.isNotEmpty()) {
+                val userSettings = settingsRepository.settings.value
                 val recovery = MuscleRecoveryTracker.calculateRecovery(sortedWorkouts)
-                val volume = MuscleVolumeCalculator.calculateWeeklyVolume(sortedWorkouts)
+                val volume = MuscleVolumeCalculator.calculateWeeklyVolume(
+                    completedWorkouts = sortedWorkouts,
+                    calcSettings = userSettings.calculations,
+                    userBodyweightKg = userSettings.profile.bodyweightKg
+                )
                 val notableMuscles = recovery.filter {
                     it.readinessPercentage < 95 || (volume[it.muscleGroup]?.weeklySets ?: 0) > 0
                 }.take(8)
@@ -1205,8 +1216,13 @@ class KumaAiToolExecutor(
 
     private fun handleGetMuscleRecoveryAndVolume(): JsonElement {
         val workouts = workoutRepository.completedWorkouts.value
+        val userSettings = settingsRepository.settings.value
         val recovery = MuscleRecoveryTracker.calculateRecovery(workouts)
-        val volume = MuscleVolumeCalculator.calculateWeeklyVolume(workouts)
+        val volume = MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = workouts,
+            calcSettings = userSettings.calculations,
+            userBodyweightKg = userSettings.profile.bodyweightKg
+        )
         return buildJsonObject {
             putJsonArray("muscles") {
                 recovery.forEach { rec ->

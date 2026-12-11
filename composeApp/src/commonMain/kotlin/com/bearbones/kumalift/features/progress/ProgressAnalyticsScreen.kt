@@ -109,12 +109,17 @@ fun ProgressAnalyticsScreen(
     val weightUnit = settings?.units?.weightUnit ?: WeightUnit.KG
     val calcSettings = settings?.calculations ?: CalculationSettings()
     val userBwKg = settings?.profile?.bodyweightKg
+    val firstDayOfWeek = settings?.units?.firstDayOfWeek ?: com.bearbones.kumalift.domain.model.FirstDayOfWeek.MONDAY
     val isLb = weightUnit == WeightUnit.LB
     val unitStr = if (isLb) s.unitLb else s.unitKg
     val prs by personalRecordRepository.personalRecords.collectAsState()
     val completedWorkouts by (workoutRepository?.completedWorkouts ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
-    val muscleVolumeStats = remember(completedWorkouts) {
-        MuscleVolumeCalculator.calculateWeeklyVolume(completedWorkouts)
+    val muscleVolumeStats = remember(completedWorkouts, calcSettings, userBwKg) {
+        MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = completedWorkouts,
+            calcSettings = calcSettings,
+            userBodyweightKg = userBwKg
+        )
     }
 
     var selectedTimeframe by rememberSaveable { mutableStateOf("3M") }
@@ -368,40 +373,44 @@ fun ProgressAnalyticsScreen(
                                 HairlineDivider()
                             }
                         } else {
-                            val recentWorkouts = remember(activeWorkouts) {
-                                activeWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
+                            val weeklyBuckets = remember(activeWorkouts, calcSettings, userBwKg, firstDayOfWeek) {
+                                VolumeCalculator.aggregateWeeklyVolumeBuckets(
+                                    workouts = activeWorkouts,
+                                    calcSettings = calcSettings,
+                                    userBodyweightKg = userBwKg,
+                                    firstDayOfWeek = firstDayOfWeek
+                                ).takeLast(6)
                             }
-                            val recentVolDisplays = remember(recentWorkouts, calcSettings, userBwKg, weightUnit) {
-                                recentWorkouts.map { w ->
-                                    val rawKg = VolumeCalculator.calculateWorkoutVolumeKg(w, calcSettings, userBwKg)
-                                    UnitConverters.toDisplayWeight(rawKg, weightUnit)
+                            val weeklyVolDisplays = remember(weeklyBuckets, weightUnit) {
+                                weeklyBuckets.map { bucket ->
+                                    UnitConverters.toDisplayWeight(bucket.totalVolumeKg, weightUnit)
                                 }
                             }
-                            val avgVolDisplay = if (recentVolDisplays.isNotEmpty()) {
-                                recentVolDisplays.average().takeIf { it.isFinite() } ?: 0.0
+                            val avgVolDisplay = if (weeklyVolDisplays.isNotEmpty()) {
+                                weeklyVolDisplays.average().takeIf { it.isFinite() } ?: 0.0
                             } else 0.0
                             val formattedAvg = formatIntegerChartValue(avgVolDisplay, language)
-                            var selectedBarIdx by remember(recentWorkouts) {
-                                mutableStateOf((recentWorkouts.size - 1).coerceAtLeast(0))
+                            var selectedBarIdx by remember(weeklyBuckets) {
+                                mutableStateOf((weeklyBuckets.size - 1).coerceAtLeast(0))
                             }
-                            val clampedBarIdx = selectedBarIdx.coerceIn(0, (recentWorkouts.size - 1).coerceAtLeast(0))
+                            val clampedBarIdx = selectedBarIdx.coerceIn(0, (weeklyBuckets.size - 1).coerceAtLeast(0))
 
-                            val barItems = remember(recentWorkouts, recentVolDisplays, language, dateFormat, s.todayShortLabel, unitStr) {
+                            val barItems = remember(weeklyBuckets, weeklyVolDisplays, language, dateFormat, s.todayShortLabel, unitStr) {
                                 val xLabels = buildDistinctChartDateLabels(
-                                    epochs = recentWorkouts.map { it.startTimeEpochMs },
-                                    fallbacks = recentWorkouts.map { "" },
+                                    epochs = weeklyBuckets.map { it.weekStartEpochMs },
+                                    fallbacks = weeklyBuckets.map { "" },
                                     pref = dateFormat,
                                     language = language,
                                     todayFallback = s.todayShortLabel
                                 )
-                                recentWorkouts.mapIndexed { idx, w ->
-                                    val displayVol = recentVolDisplays.getOrElse(idx) { 0.0 }
+                                weeklyBuckets.mapIndexed { idx, bucket ->
+                                    val displayVol = weeklyVolDisplays.getOrElse(idx) { 0.0 }
                                     val fullVol = formatIntegerChartValue(displayVol, language)
                                     KumaSessionBarItem(
                                         valueDisplay = displayVol,
                                         compactValueLabel = formatCompactChartValue(displayVol, language),
                                         xLabel = xLabels[idx],
-                                        detailSummary = "${xLabels[idx]} · ${w.title} · $fullVol $unitStr"
+                                        detailSummary = "${xLabels[idx]} · ${bucket.sessionCount} ${s.tabWorkouts.lowercase()} · $fullVol $unitStr"
                                     )
                                 }
                             }
@@ -429,7 +438,7 @@ fun ProgressAnalyticsScreen(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = s.progressRecentSessionsCount(recentWorkouts.size),
+                                    text = s.progressRecentWeeksCount(weeklyBuckets.size),
                                     style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))

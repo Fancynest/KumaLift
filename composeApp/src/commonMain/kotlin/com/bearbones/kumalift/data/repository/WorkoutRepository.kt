@@ -1409,7 +1409,12 @@ class WorkoutRepository(
             )
         }
 
-        KumaLogger.i("WorkoutRepository", "Finished workout '${finished.title}' (${finished.id}) - duration ${durationSec}s, volume ${finished.totalVolumeKg}kg, sets ${finished.totalCompletedSets}")
+        val totalVolumeKg = com.bearbones.kumalift.core.util.VolumeCalculator.calculateWorkoutVolumeKg(
+            workout = finished,
+            calcSettings = calculationSettingsProvider(),
+            userBodyweightKg = bodyweightKgProvider()
+        )
+        KumaLogger.i("WorkoutRepository", "Finished workout '${finished.title}' (${finished.id}) - duration ${durationSec}s, volume ${totalVolumeKg}kg, sets ${finished.totalCompletedSets}")
 
         val healthCfg = healthSettingsProvider()
         if (healthCfg.healthEnabled && healthCfg.writeWorkouts) {
@@ -1425,7 +1430,7 @@ class WorkoutRepository(
                 endTimeEpochMs = now,
                 activeDurationSeconds = durationSec,
                 estimatedCaloriesBurned = estCalories,
-                totalTonnageKg = finished.totalVolumeKg,
+                totalTonnageKg = totalVolumeKg,
                 totalSetsCompleted = finished.totalCompletedSets
             )
             repoScope.launch {

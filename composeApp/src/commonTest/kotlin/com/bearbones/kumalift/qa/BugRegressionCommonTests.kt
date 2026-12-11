@@ -98,7 +98,6 @@ class BugRegressionCommonTests {
         assertTrue(snapshot.weeklyDays.none { it.isCompleted }, "BUG-010: future workouts must not mark current weekday dots done")
     }
 
-    @Ignore("BUG-011: Workout.totalVolumeKg diverges from CalculationSettings-aware VolumeCalculator")
     @Test
     fun bug011_workoutTotalVolumeKg_mustMatchVolumeCalculatorSettings() {
         val ex = sampleExercise()
@@ -123,12 +122,32 @@ class BugRegressionCommonTests {
 
         assertEquals(
             settingsAwareVolume,
-            workout.totalVolumeKg,
-            "BUG-011: Workout.totalVolumeKg disagrees with CalculationSettings-aware VolumeCalculator"
+            workout.totalVolumeKg(settings),
+            "BUG-011: Workout.totalVolumeKg(settings) must match VolumeCalculator.calculateWorkoutVolumeKg"
         )
+        assertEquals(600.0, settingsAwareVolume, 0.001)
+
+        // MuscleVolumeCalculator must respect CalculationSettings too
+        val muscleStats = MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = listOf(workout),
+            currentEpochMs = 1_796_900_100_000L,
+            calcSettings = settings
+        )
+        assertEquals(1, muscleStats[MuscleGroup.CHEST]?.weeklySets)
+        assertEquals(600.0, muscleStats[MuscleGroup.CHEST]?.totalVolumeKg ?: 0.0, 0.001)
+
+        // Weekly Volume chart aggregates same-week sessions into one weekly tonnage bucket
+        val sameWeekSecond = workout.copy(id = "w_vol_2", startTimeEpochMs = 1_796_900_000_000L + 86_400_000L)
+        val buckets = VolumeCalculator.aggregateWeeklyVolumeBuckets(
+            workouts = listOf(workout, sameWeekSecond),
+            calcSettings = settings,
+            timeZone = TimeZone.UTC
+        )
+        assertEquals(1, buckets.size)
+        assertEquals(2, buckets.first().sessionCount)
+        assertEquals(1200.0, buckets.first().totalVolumeKg, 0.001)
     }
 
-    @Ignore("BUG-011: SetLog.estimated1RmEpley ignores CalculationSettings.maxRepsForEstimate")
     @Test
     fun bug011_setLogEstimated1Rm_mustMatchConfiguredMaxRepsThreshold() {
         val highRepSet = SetLog(id = "s_20", setNumber = 1, weightKg = 100.0, reps = 20, isCompleted = true)
@@ -138,6 +157,7 @@ class BugRegressionCommonTests {
             highRepSet.estimated1RmEpley,
             "BUG-011: SetLog.estimated1RmEpley ignores maxReps threshold enforced by OneRepMaxCalculator"
         )
+        assertEquals(0.0, highRepSet.estimated1RmEpley, 0.001)
     }
 
     @Ignore("BUG-012: ProgressionAdvisor hardcodes 'kg' unit strings")

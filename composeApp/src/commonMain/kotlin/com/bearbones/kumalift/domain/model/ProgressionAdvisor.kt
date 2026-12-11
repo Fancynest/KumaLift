@@ -84,7 +84,8 @@ object ProgressionAdvisor {
         previousSets: List<SetLog>,
         currentWeightKg: Double,
         trainingGoal: TrainingGoal = TrainingGoal.HYPERTROPHY,
-        oneRmFormula: OneRepMaxFormula = OneRepMaxFormula.EPLEY
+        oneRmFormula: OneRepMaxFormula = OneRepMaxFormula.EPLEY,
+        maxRepsForEstimate: Int? = null
     ): ProgressionAdvice {
         val completedWorkingSets = previousSets.filter { it.isCompleted && it.setType != SetType.WARMUP }
         if (completedWorkingSets.isEmpty()) {
@@ -109,7 +110,7 @@ object ProgressionAdvisor {
         val rpeLoggedSets = completedWorkingSets.mapNotNull { it.rpe }
         val avgRpe = if (rpeLoggedSets.isNotEmpty()) rpeLoggedSets.average() else null
 
-        val maxRepsForE1Rm = maxOf(10, upperRep)
+        val maxRepsForE1Rm = maxRepsForEstimate ?: maxOf(10, upperRep)
 
         // 1RM calculations
         val bestPreviousSet = completedWorkingSets.maxByOrNull {

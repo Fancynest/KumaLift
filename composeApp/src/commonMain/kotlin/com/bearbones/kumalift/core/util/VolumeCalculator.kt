@@ -3,18 +3,43 @@ package com.bearbones.kumalift.core.util
 import com.bearbones.kumalift.domain.model.BodyweightVolumeMode
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
+import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.SetType
+import com.bearbones.kumalift.domain.model.WeeklyAdherenceCalculator
 import com.bearbones.kumalift.domain.model.Workout
 import kotlin.math.roundToInt
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
+
+data class WeeklyVolumeBucket(
+    val weekStartDate: LocalDate,
+    val weekStartEpochMs: Long,
+    val sessionCount: Int,
+    val totalVolumeKg: Double
+)
 
 object VolumeCalculator {
 
-    fun calculateTotalVolumeKg(workout: Workout): Double {
-        return workout.totalVolumeKg
+    fun calculateTotalVolumeKg(
+        workout: Workout,
+        calcSettings: CalculationSettings = CalculationSettings(),
+        userBodyweightKg: Double? = null
+    ): Double {
+        return calculateWorkoutVolumeKg(workout, calcSettings, userBodyweightKg)
     }
 
-    private fun effectiveSetVolumeKg(
+    fun isSetIncluded(setType: SetType, calcSettings: CalculationSettings): Boolean = when (setType) {
+        SetType.WARMUP -> calcSettings.includeWarmupInVolume
+        SetType.DROP -> calcSettings.includeDropSetsInVolume
+        SetType.FAILURE -> calcSettings.includeFailureSetsInVolume
+        SetType.NORMAL -> true
+    }
+
+    fun effectiveSetVolumeKg(
         equipment: Equipment,
         setWeightKg: Double,
         reps: Int,
@@ -42,15 +67,41 @@ object VolumeCalculator {
     ): Double {
         return workout.exercises.sumOf { we ->
             we.sets.filter { it.isCompleted }.sumOf { set ->
-                val included = when (set.setType) {
-                    SetType.WARMUP -> calcSettings.includeWarmupInVolume
-                    SetType.DROP -> calcSettings.includeDropSetsInVolume
-                    SetType.FAILURE -> calcSettings.includeFailureSetsInVolume
-                    SetType.NORMAL -> true
-                }
-                if (!included) 0.0 else effectiveSetVolumeKg(we.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
+                if (!isSetIncluded(set.setType, calcSettings)) 0.0
+                else effectiveSetVolumeKg(we.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
             }
         }
+    }
+
+    /**
+     * Aggregates workouts into chronological calendar-week tonnage buckets aligned to [firstDayOfWeek].
+     */
+    fun aggregateWeeklyVolumeBuckets(
+        workouts: List<Workout>,
+        calcSettings: CalculationSettings = CalculationSettings(),
+        userBodyweightKg: Double? = null,
+        firstDayOfWeek: FirstDayOfWeek = FirstDayOfWeek.MONDAY,
+        timeZone: TimeZone = TimeZone.currentSystemDefault()
+    ): List<WeeklyVolumeBucket> {
+        if (workouts.isEmpty()) return emptyList()
+        return workouts
+            .filter { it.startTimeEpochMs > 0L }
+            .groupBy { w ->
+                val date = Instant.fromEpochMilliseconds(w.startTimeEpochMs).toLocalDateTime(timeZone).date
+                WeeklyAdherenceCalculator.weekStartDateFor(date, firstDayOfWeek)
+            }
+            .entries
+            .sortedBy { it.key }
+            .map { (weekStart, weekWorkouts) ->
+                WeeklyVolumeBucket(
+                    weekStartDate = weekStart,
+                    weekStartEpochMs = weekStart.atStartOfDayIn(timeZone).toEpochMilliseconds(),
+                    sessionCount = weekWorkouts.size,
+                    totalVolumeKg = weekWorkouts.sumOf {
+                        calculateWorkoutVolumeKg(it, calcSettings, userBodyweightKg)
+                    }
+                )
+            }
     }
 
     /**
@@ -66,13 +117,8 @@ object VolumeCalculator {
 
         for (workoutExercise in workout.exercises) {
             val volume = workoutExercise.sets.filter { it.isCompleted }.sumOf { set ->
-                val included = when (set.setType) {
-                    SetType.WARMUP -> calcSettings.includeWarmupInVolume
-                    SetType.DROP -> calcSettings.includeDropSetsInVolume
-                    SetType.FAILURE -> calcSettings.includeFailureSetsInVolume
-                    SetType.NORMAL -> true
-                }
-                if (!included) 0.0 else effectiveSetVolumeKg(workoutExercise.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
+                if (!isSetIncluded(set.setType, calcSettings)) 0.0
+                else effectiveSetVolumeKg(workoutExercise.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
             }
             if (volume > 0) {
                 val primary = workoutExercise.exercise.primaryMuscle

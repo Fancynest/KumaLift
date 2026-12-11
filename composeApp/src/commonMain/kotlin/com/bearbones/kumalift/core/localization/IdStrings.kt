@@ -318,6 +318,7 @@ object IdStrings : AppStrings {
     override val avgPrefix = "Rata-rata"
     override fun progressActualLiftLabel(liftSummary: String) = "Set terbaik: $liftSummary"
     override fun progressRecentSessionsCount(count: Int) = "$count sesi terakhir"
+    override fun progressRecentWeeksCount(count: Int) = "$count minggu terakhir"
     override val todayShortLabel = "Hari ini"
     override fun avgMinutesLabel(mins: Int) = "$mins mnt rata-rata"
     override val prRecordsStatLabel = "Rekor PR"

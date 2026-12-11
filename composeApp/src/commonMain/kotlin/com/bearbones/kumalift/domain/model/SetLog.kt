@@ -28,11 +28,15 @@ data class SetLog(
     val restTimerSeconds: Int? = null
 ) {
     val estimated1RmEpley: Double
-        get() = when {
-            !weightKg.isFinite() || reps <= 0 || weightKg <= 0.0 -> 0.0
-            reps == 1 -> weightKg
-            else -> weightKg * (1.0 + reps / 30.0)
-        }
+        get() = estimated1RmEpley()
+
+    fun estimated1RmEpley(maxReps: Int = 10): Double =
+        com.bearbones.kumalift.core.util.OneRepMaxCalculator.calculate(
+            weightKg = weightKg,
+            reps = reps,
+            formula = OneRepMaxFormula.EPLEY,
+            maxReps = maxReps
+        )
 
     val volume: Double
         get() = if (isCompleted) weightKg * reps else 0.0

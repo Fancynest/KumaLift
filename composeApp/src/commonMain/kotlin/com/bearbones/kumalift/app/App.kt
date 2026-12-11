@@ -611,6 +611,7 @@ private fun AppContent(graph: AppGraph) {
                                             exerciseRepository = exerciseRepository,
                                             workoutRepository = workoutRepository,
                                             settingsRepository = settingsRepository,
+                                            personalRecordRepository = personalRecordRepository,
                                             filterState = libraryFilterState,
                                             listState = libraryListState,
                                             isTabActive = navigator.selectedTab == Tab.LIBRARY,
@@ -754,6 +755,7 @@ private fun AppContent(graph: AppGraph) {
                                     workoutRepository = workoutRepository,
                                     settingsRepository = settingsRepository,
                                     exerciseRepository = exerciseRepository,
+                                    personalRecordRepository = personalRecordRepository,
                                     onNavigateBack = { navigator.back() },
                                     onFinishWorkout = {
                                         navigator.popOverlay()

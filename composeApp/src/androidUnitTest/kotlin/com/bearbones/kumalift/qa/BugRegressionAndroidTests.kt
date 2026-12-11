@@ -264,7 +264,6 @@ class BugRegressionAndroidTests {
         assertFalse(com.bearbones.kumalift.widget.KumaWidgetWallpaper.requiresStoragePermissionForSdk(33))
     }
 
-    @Ignore("BUG-009: recomputePersonalRecordsForExercise drops Set Vol PR when Weight PR exists")
     @Test
     fun bug009_recomputePr_withAllMetricsAndSinglePrMode_mustRetainSetVolumePr() {
         val bench = Exercise(
@@ -305,9 +304,27 @@ class BugRegressionAndroidTests {
             prs.any { it.prTier == "Set Vol PR" || (it.weightKg == 70.0 && it.reps == 12) },
             "BUG-009: recomputePersonalRecordsForExercise drops Set Vol PR when Weight PR exists"
         )
+        val dbPrs = repository.getAllPersonalRecords().filter { it.exerciseId == "ex_bench" }
+        assertTrue(dbPrs.any { it.prTier == "Set Vol PR" })
+        // ExerciseDetailScreen must omit e1RM ("—") instead of computing 0.0 when reps > maxReps
+        val detailMetricsHighReps = com.bearbones.kumalift.features.library.resolveExerciseDetailPrMetrics(
+            exercise = bench.copy(currentPrWeightKg = 70.0, currentPrReps = 12),
+            livePrs = emptyList(),
+            formula = com.bearbones.kumalift.domain.model.OneRepMaxFormula.EPLEY,
+            maxRepsForEstimate = 10
+        )
+        assertNull(detailMetricsHighReps.estimated1RmKg)
+        // Live PRs update ExerciseDetailScreen even when Exercise.currentPrWeightKg is null
+        val detailMetricsFromRepo = com.bearbones.kumalift.features.library.resolveExerciseDetailPrMetrics(
+            exercise = bench,
+            livePrs = dbPrs,
+            formula = com.bearbones.kumalift.domain.model.OneRepMaxFormula.EPLEY,
+            maxRepsForEstimate = 10
+        )
+        assertEquals(100.0, detailMetricsFromRepo.heaviestWeightKg)
+        assertEquals(840.0, detailMetricsFromRepo.bestSetVolumeKg)
     }
 
-    @Ignore("BUG-009: repRangePrs=true discards e1RM/Set Vol PRs, Exercise.currentPrWeightKg baseline & leaves SetLog.isPr stale")
     @Test
     fun bug009_recomputePr_withRepRangePrsTrue_mustPreserveE1rmAndSetIsPrFlag() {
         val bench = Exercise(
@@ -329,11 +346,14 @@ class BugRegressionAndroidTests {
                     id = "we_bench_2",
                     exercise = bench,
                     sets = listOf(
-                        SetLog(id = "s_heavy_2", setNumber = 1, weightKg = 100.0, reps = 5, isCompleted = true, isPr = false)
+                        SetLog(id = "s_heavy_2", setNumber = 1, weightKg = 100.0, reps = 5, isCompleted = true, isPr = false),
+                        SetLog(id = "s_vol_12", setNumber = 2, weightKg = 100.0, reps = 12, isCompleted = true, isPr = false),
+                        SetLog(id = "s_e1rm_10", setNumber = 3, weightKg = 95.0, reps = 10, isCompleted = true, isPr = false)
                     )
                 )
             )
         )
+        repository.saveCompletedWorkout(workout)
         val calcSettings = CalculationSettings(
             repRangePrs = true,
             prMetrics = setOf(PrMetricType.WEIGHT, PrMetricType.E1RM, PrMetricType.SET_VOLUME)
@@ -346,9 +366,18 @@ class BugRegressionAndroidTests {
 
         val prs = prRepo.personalRecords.value.filter { it.exerciseId == "ex_bench_2" }
         assertTrue(
-            prs.any { it.prTier == "e1RM PR" || it.prTier == "Set Vol PR" },
-            "BUG-009: repRangePrs=true discards e1RM and Set Volume PR records"
+            prs.any { it.prTier == "e1RM PR" && it.sourceSetId == "s_e1rm_10" },
+            "BUG-009: repRangePrs=true discards e1RM PR when set weight <= higher-rep rep-range PR"
         )
+        // Must respect static baseline (100 < 110 so must NOT create 1RM Weight PR)
+        assertFalse(prs.any { it.prTier == "1RM PR" })
+        // DB sets.isPr must be reconciled to true alongside recomputed PRs
+        val reloadedSets = repository.getCompletedWorkouts()
+            .first { it.id == "w_pr_check_2" }
+            .exercises.first().sets
+            .associateBy { it.id }
+        assertTrue(reloadedSets["s_e1rm_10"]?.isPr == true, "BUG-009: sets.isPr must stay reconciled in DB")
+        assertTrue(reloadedSets["s_vol_12"]?.isPr == true, "BUG-009: sets.isPr must stay reconciled in DB")
     }
 
     @Ignore("BUG-014: Notification channel naturalImportance=2 / ongoingWorkout mask / SoundManager preview bypass")

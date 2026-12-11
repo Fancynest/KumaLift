@@ -330,6 +330,12 @@ DELETE FROM sets WHERE workoutId = ?;
 deleteSetsByWorkoutExerciseId:
 DELETE FROM sets WHERE workoutExerciseId = ?;
 
+clearSetsIsPrForExercise:
+UPDATE sets SET isPr = 0 WHERE workoutExerciseId IN (SELECT id FROM workout_exercises WHERE exerciseId = ?);
+
+markSetAsPrById:
+UPDATE sets SET isPr = 1 WHERE id = ?;
+
 -- Queries for PRs
 selectAllPrs:
 SELECT * FROM personal_records ORDER BY dateAchievedEpochMs DESC;

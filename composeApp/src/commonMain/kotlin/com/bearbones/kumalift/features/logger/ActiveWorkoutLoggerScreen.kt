@@ -164,6 +164,7 @@ fun ActiveWorkoutLoggerScreen(
     workoutRepository: WorkoutRepository,
     settingsRepository: SettingsRepository? = null,
     exerciseRepository: ExerciseRepository? = null,
+    personalRecordRepository: com.bearbones.kumalift.data.repository.PersonalRecordRepository? = null,
     onNavigateBack: () -> Unit,
     onFinishWorkout: () -> Unit,
     onAddExerciseClick: () -> Unit
@@ -1207,6 +1208,7 @@ fun ActiveWorkoutLoggerScreen(
                     ExerciseDetailScreen(
                         exercise = detailExercise,
                         settingsRepository = settingsRepository,
+                        personalRecordRepository = personalRecordRepository,
                         initialTab = ExerciseDetailTab.HOW_TO,
                         onNavigateBack = { inspectedExerciseId = null },
                         onSaveNote = if (exerciseRepository != null) {

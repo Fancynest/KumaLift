@@ -100,6 +100,7 @@ fun ExerciseLibraryScreen(
     exerciseRepository: ExerciseRepository,
     workoutRepository: WorkoutRepository? = null,
     settingsRepository: SettingsRepository? = null,
+    personalRecordRepository: com.bearbones.kumalift.data.repository.PersonalRecordRepository? = null,
     filterState: LibraryFilterState = rememberLibraryFilterState(),
     listState: LazyListState = rememberLazyListState(),
     isTabActive: Boolean = true,
@@ -164,6 +165,7 @@ fun ExerciseLibraryScreen(
                         ExerciseDetailScreen(
                             exercise = detailedExercise,
                             settingsRepository = settingsRepository,
+                            personalRecordRepository = personalRecordRepository,
                             onNavigateBack = { selectedExerciseId = null },
                             onAddExercise = if (activeWorkout != null) {
                                 {

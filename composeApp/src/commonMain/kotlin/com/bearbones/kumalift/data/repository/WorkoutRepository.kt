@@ -370,13 +370,29 @@ class PersonalRecordRepository(
         val hasSetVolumeMetric = calcSettings.prMetrics.contains(PrMetricType.SET_VOLUME)
         val sortedWorkouts = allWorkouts.sortedBy { it.startTimeEpochMs }
 
+        val baselineExercise = sortedWorkouts.asSequence()
+            .flatMap { it.exercises.asSequence() }
+            .firstOrNull { it.exercise.id == exerciseId }
+            ?.exercise
+        val baselineWeight = baselineExercise?.currentPrWeightKg?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val baselineReps = (baselineExercise?.currentPrReps ?: 1).coerceAtLeast(1)
+        val baselineE1rm = if (baselineWeight > 0.0) {
+            OneRepMaxCalculator.calculate(
+                weightKg = baselineWeight,
+                reps = baselineReps,
+                formula = calcSettings.oneRepMaxFormula,
+                maxReps = calcSettings.maxRepsForEstimate
+            )
+        } else 0.0
+        val baselineSetVolume = if (baselineWeight > 0.0) baselineWeight * baselineReps else 0.0
+
         val repMap = mutableMapOf<Int, PersonalRecord>()
         var bestWeightPr: PersonalRecord? = null
         var bestE1rmPr: PersonalRecord? = null
         var bestSetVolPr: PersonalRecord? = null
-        var maxWeight = 0.0
-        var maxE1rm = 0.0
-        var maxSetVolume = 0.0
+        var maxWeight = baselineWeight
+        var maxE1rm = baselineE1rm
+        var maxSetVolume = baselineSetVolume
 
         for (workout in sortedWorkouts) {
             for (we in workout.exercises.filter { it.exercise.id == exerciseId }) {
@@ -395,48 +411,51 @@ class PersonalRecordRepository(
                     val isWeightPr = hasWeightMetric && (set.weightKg > maxWeight)
                     val isE1rmPr = hasE1rmMetric && e1rm > 0.0 && (e1rm > maxE1rm)
                     val isSetVolumePr = hasSetVolumeMetric && setVolume > 0.0 && (setVolume > maxSetVolume)
-                    val prevRepWeight = repMap.filterKeys { it >= set.reps }.values.maxOfOrNull { it.weightKg } ?: 0.0
+                    val repHistoryWeight = repMap.filterKeys { it >= set.reps }.values.maxOfOrNull { it.weightKg } ?: 0.0
+                    val prevRepWeight = maxOf(
+                        repHistoryWeight,
+                        if (baselineWeight > 0.0 && baselineReps >= set.reps) baselineWeight else 0.0
+                    )
                     val isRepRangePr = calcSettings.repRangePrs && (set.weightKg > prevRepWeight)
 
-                    val tier = when {
-                        calcSettings.repRangePrs && set.reps > 1 -> "${set.reps}RM PR"
-                        isWeightPr -> "1RM PR"
-                        isE1rmPr -> "e1RM PR"
-                        isSetVolumePr -> "Set Vol PR"
-                        else -> "e1RM PR"
-                    }
-                    val delta = when {
-                        isWeightPr && maxWeight > 0.0 -> (set.weightKg - maxWeight).coerceAtLeast(0.0)
-                        isRepRangePr && prevRepWeight > 0.0 -> (set.weightKg - prevRepWeight).coerceAtLeast(0.0)
-                        else -> 0.0
-                    }
-                    val pr = PersonalRecord(
+                    val basePr = PersonalRecord(
                         exerciseId = exerciseId,
                         exerciseName = we.exercise.name,
                         weightKg = set.weightKg,
                         reps = set.reps,
                         estimated1RmKg = e1rm,
                         dateAchieved = formatDateEpoch(workout.startTimeEpochMs, dateFormatProvider()),
-                        deltaWeightKg = delta,
-                        prTier = tier,
+                        deltaWeightKg = 0.0,
+                        prTier = "1RM PR",
                         dateAchievedEpochMs = workout.startTimeEpochMs,
                         sourceSetId = set.id
                     )
 
                     if (isWeightPr) {
+                        val weightDelta = if (maxWeight > 0.0) (set.weightKg - maxWeight).coerceAtLeast(0.0) else 0.0
                         maxWeight = set.weightKg
-                        bestWeightPr = pr
+                        bestWeightPr = basePr.copy(
+                            deltaWeightKg = weightDelta,
+                            prTier = if (calcSettings.repRangePrs && set.reps > 1) "${set.reps}RM PR" else "1RM PR"
+                        )
                     }
                     if (isE1rmPr) {
                         maxE1rm = e1rm
-                        bestE1rmPr = pr
+                        bestE1rmPr = basePr.copy(prTier = "e1RM PR")
                     }
                     if (isSetVolumePr) {
                         maxSetVolume = setVolume
-                        bestSetVolPr = pr
+                        bestSetVolPr = basePr.copy(prTier = "Set Vol PR")
                     }
                     if (calcSettings.repRangePrs && isRepRangePr) {
-                        repMap[set.reps] = pr
+                        val repDelta = if (prevRepWeight > 0.0) (set.weightKg - prevRepWeight).coerceAtLeast(0.0) else 0.0
+                        val repTier = when {
+                            set.reps > 1 -> "${set.reps}RM PR"
+                            hasWeightMetric -> "1RM PR"
+                            hasE1rmMetric -> "e1RM PR"
+                            else -> "Set Vol PR"
+                        }
+                        repMap[set.reps] = basePr.copy(deltaWeightKg = repDelta, prTier = repTier)
                     }
                 }
             }
@@ -444,10 +463,35 @@ class PersonalRecordRepository(
 
         val overallBest = when {
             bestWeightPr != null ->
-                bestWeightPr.copy(estimated1RmKg = maxOf(bestWeightPr.estimated1RmKg, maxE1rm))
+                bestWeightPr.copy(
+                    prTier = "1RM PR",
+                    estimated1RmKg = maxOf(bestWeightPr.estimated1RmKg, maxE1rm)
+                )
             else -> bestE1rmPr ?: bestSetVolPr
         }
-        val restoredPrs = if (calcSettings.repRangePrs) repMap.values.toList() else listOfNotNull(overallBest)
+        val restoredPrs = if (calcSettings.repRangePrs) {
+            buildList {
+                addAll(repMap.values)
+                val repSourceIds = repMap.values.mapNotNull { it.sourceSetId }.toSet()
+                if (hasE1rmMetric && bestE1rmPr != null && bestE1rmPr.sourceSetId !in repSourceIds) {
+                    add(bestE1rmPr)
+                }
+                if (hasSetVolumeMetric &&
+                    bestSetVolPr != null &&
+                    bestSetVolPr.sourceSetId !in repSourceIds &&
+                    bestSetVolPr.sourceSetId != bestE1rmPr?.sourceSetId
+                ) {
+                    add(bestSetVolPr)
+                }
+            }
+        } else {
+            buildList {
+                if (overallBest != null) add(overallBest)
+                if (hasSetVolumeMetric && bestSetVolPr != null && bestSetVolPr.sourceSetId != overallBest?.sourceSetId) {
+                    add(bestSetVolPr)
+                }
+            }
+        }
 
         _prs.update { list ->
             list.filterNot { it.exerciseId == exerciseId } + restoredPrs
@@ -455,6 +499,7 @@ class PersonalRecordRepository(
         databaseRepo?.let { db ->
             db.deletePersonalRecordsForExercise(exerciseId)
             restoredPrs.forEach { db.savePersonalRecord(it) }
+            db.reconcileExerciseSetPrFlags(exerciseId, restoredPrs.mapNotNull { it.sourceSetId }.toSet())
         }
     }
 
@@ -1094,7 +1139,25 @@ class WorkoutRepository(
 
     fun recomputeDerivedStats() {
         val calcSettings = calculationSettingsProvider()
-        prRepository.recomputePersonalRecords(_completedWorkouts.value, calcSettings)
+        val allHistory = _completedWorkouts.value + listOfNotNull(_activeWorkout.value)
+        prRepository.recomputePersonalRecords(allHistory, calcSettings)
+        val prSetIds = prRepository.personalRecords.value.mapNotNull { it.sourceSetId }.toSet()
+        _completedWorkouts.update { workouts ->
+            workouts.map { w ->
+                w.copy(
+                    exercises = w.exercises.map { we ->
+                        we.copy(sets = we.sets.map { s -> s.copy(isPr = s.id in prSetIds) })
+                    }
+                )
+            }
+        }
+        _activeWorkout.update { active ->
+            active?.copy(
+                exercises = active.exercises.map { we ->
+                    we.copy(sets = we.sets.map { s -> s.copy(isPr = s.id in prSetIds) })
+                }
+            )
+        }
     }
 
     fun removeExerciseFromActiveWorkout(workoutExerciseId: String) {

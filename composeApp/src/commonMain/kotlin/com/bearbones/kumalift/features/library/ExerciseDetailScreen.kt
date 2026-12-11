@@ -123,11 +123,59 @@ enum class MetricSwitcherType {
     BEST_SET_VOLUME
 }
 
+data class ExerciseDetailPrMetrics(
+    val heaviestWeightKg: Double?,
+    val estimated1RmKg: Double?,
+    val bestSetVolumeKg: Double?
+)
+
+fun resolveExerciseDetailPrMetrics(
+    exercise: Exercise,
+    livePrs: List<com.bearbones.kumalift.domain.model.PersonalRecord>,
+    formula: OneRepMaxFormula,
+    maxRepsForEstimate: Int
+): ExerciseDetailPrMetrics {
+    val matching = livePrs.filter { it.exerciseId == exercise.id }
+    val staticWeightKg = exercise.currentPrWeightKg?.takeIf { it.isFinite() && it > 0.0 }
+    val staticReps = (exercise.currentPrReps ?: 1).coerceAtLeast(1)
+
+    val heaviest = listOfNotNull(
+        matching.maxOfOrNull { it.weightKg }?.takeIf { it.isFinite() && it > 0.0 },
+        staticWeightKg
+    ).maxOrNull()
+
+    val staticE1rm = staticWeightKg?.let { kg ->
+        OneRepMaxCalculator.calculate(
+            weightKg = kg,
+            reps = staticReps,
+            formula = formula,
+            maxReps = maxRepsForEstimate
+        ).takeIf { it.isFinite() && it > 0.0 }
+    }
+    val bestLiveE1rm = matching
+        .map { it.estimated1RmKg }
+        .filter { it.isFinite() && it > 0.0 }
+        .maxOrNull()
+    val est1rm = listOfNotNull(bestLiveE1rm, staticE1rm).maxOrNull()
+
+    val bestSetVol = listOfNotNull(
+        matching.maxOfOrNull { it.weightKg * it.reps }?.takeIf { it.isFinite() && it > 0.0 },
+        staticWeightKg?.let { it * staticReps }
+    ).maxOrNull()
+
+    return ExerciseDetailPrMetrics(
+        heaviestWeightKg = heaviest,
+        estimated1RmKg = est1rm,
+        bestSetVolumeKg = bestSetVol
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExerciseDetailScreen(
     exercise: Exercise,
     settingsRepository: SettingsRepository? = null,
+    personalRecordRepository: com.bearbones.kumalift.data.repository.PersonalRecordRepository? = null,
     initialTab: ExerciseDetailTab = ExerciseDetailTab.SUMMARY,
     onNavigateBack: () -> Unit,
     onAddExercise: (() -> Unit)? = null,
@@ -135,6 +183,7 @@ fun ExerciseDetailScreen(
 ) {
     val s = LocalStrings.current
     val userSettings = settingsRepository?.settings?.collectAsState()?.value
+    val allPrs by (personalRecordRepository?.personalRecords ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsState()
     var selectedTab by rememberSaveable(exercise.id, initialTab) { mutableStateOf(initialTab) }
     var selectedMetric by rememberSaveable { mutableStateOf(MetricSwitcherType.HEAVIEST_WEIGHT) }
     var showNoteDialog by rememberSaveable { mutableStateOf(false) }
@@ -688,23 +737,20 @@ fun ExerciseDetailScreen(
                                 val weightUnit = userSettings?.units?.weightUnit ?: WeightUnit.KG
                                 val language = userSettings?.appearance?.language ?: AppLanguage.SYSTEM
                                 val oneRmFormula = userSettings?.calculations?.oneRepMaxFormula ?: OneRepMaxFormula.EPLEY
+                                val maxRepsEst = userSettings?.calculations?.maxRepsForEstimate ?: 10
                                 val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
-                                val prWeight = exercise.currentPrWeightKg?.let { kg ->
+                                val prMetrics = remember(exercise, allPrs, oneRmFormula, maxRepsEst) {
+                                    resolveExerciseDetailPrMetrics(exercise, allPrs, oneRmFormula, maxRepsEst)
+                                }
+                                val prWeight = prMetrics.heaviestWeightKg?.let { kg ->
                                     val disp = UnitConverters.toDisplayWeight(kg, weightUnit)
                                     "${NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)} $unitLabel"
                                 } ?: "—"
-                                val pr1rm = exercise.currentPrWeightKg?.let { kg ->
-                                    val est1rmKg = OneRepMaxCalculator.calculate(
-                                        weightKg = kg,
-                                        reps = (exercise.currentPrReps ?: 1).coerceAtLeast(1),
-                                        formula = oneRmFormula,
-                                        maxReps = userSettings?.calculations?.maxRepsForEstimate ?: 10
-                                    )
+                                val pr1rm = prMetrics.estimated1RmKg?.let { est1rmKg ->
                                     val disp = UnitConverters.toDisplayWeight(est1rmKg, weightUnit)
                                     "${NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)} $unitLabel"
                                 } ?: "—"
-                                val bestSetVol = exercise.currentPrWeightKg?.let { kg ->
-                                    val volKg = kg * (exercise.currentPrReps ?: 1).coerceAtLeast(1)
+                                val bestSetVol = prMetrics.bestSetVolumeKg?.let { volKg ->
                                     val disp = UnitConverters.toDisplayWeight(volKg, weightUnit)
                                     "${NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)} $unitLabel"
                                 } ?: "—"
@@ -757,14 +803,10 @@ fun ExerciseDetailScreen(
                                 val weightUnit = userSettings?.units?.weightUnit ?: WeightUnit.KG
                                 val language = userSettings?.appearance?.language ?: AppLanguage.SYSTEM
                                 val oneRmFormula = userSettings?.calculations?.oneRepMaxFormula ?: OneRepMaxFormula.EPLEY
+                                val maxRepsEst = userSettings?.calculations?.maxRepsForEstimate ?: 10
                                 val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
-                                val est1rmKg = exercise.currentPrWeightKg?.let { kg ->
-                                    OneRepMaxCalculator.calculate(
-                                        weightKg = kg,
-                                        reps = (exercise.currentPrReps ?: 1).coerceAtLeast(1),
-                                        formula = oneRmFormula,
-                                        maxReps = userSettings?.calculations?.maxRepsForEstimate ?: 10
-                                    )
+                                val est1rmKg = remember(exercise, allPrs, oneRmFormula, maxRepsEst) {
+                                    resolveExerciseDetailPrMetrics(exercise, allPrs, oneRmFormula, maxRepsEst).estimated1RmKg
                                 }
                                 val strengthAssessment = remember(
                                     exercise,

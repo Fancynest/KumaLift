@@ -282,7 +282,8 @@ class KumaDatabaseRepository(
 
     fun savePersonalRecord(pr: PersonalRecord) {
         val timestamp = if (pr.dateAchievedEpochMs > 0L) pr.dateAchievedEpochMs else currentEpochMillis()
-        val prId = "pr_${pr.exerciseId}_${pr.reps}"
+        val tierSlug = pr.prTier.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "pr" }
+        val prId = "pr_${pr.exerciseId}_${pr.reps}_$tierSlug"
         queries.insertPr(
             id = prId,
             exerciseId = pr.exerciseId,
@@ -295,6 +296,16 @@ class KumaDatabaseRepository(
             prTier = pr.prTier,
             sourceSetId = pr.sourceSetId
         )
+        notifyWidgets()
+    }
+
+    fun reconcileExerciseSetPrFlags(exerciseId: String, prSetIds: Set<String>) {
+        database.transaction {
+            queries.clearSetsIsPrForExercise(exerciseId)
+            prSetIds.forEach { setId ->
+                queries.markSetAsPrById(setId)
+            }
+        }
         notifyWidgets()
     }
 

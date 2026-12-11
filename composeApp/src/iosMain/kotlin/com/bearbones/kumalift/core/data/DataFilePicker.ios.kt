@@ -66,3 +66,16 @@ actual fun rememberAudioPickerLauncher(
 actual fun deleteCustomAudioFile(filePath: String?) {
     // iOS stub
 }
+
+actual fun clearPlatformUserArtifacts() {
+    val fm = platform.Foundation.NSFileManager.defaultManager
+    val docs = fm.URLsForDirectory(
+        platform.Foundation.NSDocumentDirectory,
+        platform.Foundation.NSUserDomainMask
+    ).firstOrNull() as? platform.Foundation.NSURL ?: return
+    listOf("custom_sounds", "progress_photos", "ai_chat_images", "share_card_photos").forEach { folder ->
+        docs.URLByAppendingPathComponent(folder)?.let { target ->
+            try { fm.removeItemAtURL(target, null) } catch (_: Throwable) {}
+        }
+    }
+}

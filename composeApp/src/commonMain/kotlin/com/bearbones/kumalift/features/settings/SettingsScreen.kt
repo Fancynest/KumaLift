@@ -37,6 +37,7 @@ import com.bearbones.kumalift.core.backup.AutoBackupService
 import com.bearbones.kumalift.core.backup.BackupErrorCode
 import com.bearbones.kumalift.core.crypto.BackupCrypto
 import com.bearbones.kumalift.core.crypto.BackupFileType
+import com.bearbones.kumalift.core.data.clearPlatformUserArtifacts
 import com.bearbones.kumalift.core.data.deleteCustomAudioFile
 import com.bearbones.kumalift.core.data.rememberAudioPickerLauncher
 import com.bearbones.kumalift.core.data.rememberDataExportBytesLauncher
@@ -338,6 +339,7 @@ fun SettingsScreen(
                     ExportImportDataPage(
                         settingsRepository = settingsRepository,
                         databaseRepo = databaseRepo,
+                        secretStore = secretStore,
                         onDataMutated = onDataMutated,
                         onNavigateBack = popDestination
                     )
@@ -3439,6 +3441,7 @@ private fun WidgetAppearanceSettingsPage(
 private fun ExportImportDataPage(
     settingsRepository: SettingsRepository,
     databaseRepo: com.bearbones.kumalift.data.local.KumaDatabaseRepository? = null,
+    secretStore: AiSecretStore? = null,
     onDataMutated: (resetToOnboarding: Boolean) -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
@@ -3996,8 +3999,10 @@ private fun ExportImportDataPage(
                         isDataOperationRunning = true
                         coroutineScope.launch {
                             try {
-                                withContext(Dispatchers.Default) {
+                                secretStore?.clearGeminiApiKey()
+                                withContext(kumaIoDispatcher) {
                                     databaseRepo?.wipeAllUserData()
+                                    clearPlatformUserArtifacts()
                                 }
                                 settingsRepository.save(UserSettings())
                                 onDataMutated(true)

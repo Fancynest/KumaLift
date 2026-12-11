@@ -38,3 +38,5 @@ expect fun rememberAudioPickerLauncher(
 ): () -> Unit
 
 expect fun deleteCustomAudioFile(filePath: String?)
+
+expect fun clearPlatformUserArtifacts()

@@ -395,3 +395,39 @@ actual fun deleteCustomAudioFile(filePath: String?) {
         }
     } catch (_: Throwable) {}
 }
+
+actual fun clearPlatformUserArtifacts() {
+    val context = com.bearbones.kumalift.core.timer.AndroidAppProvider.appContext ?: return
+    try {
+        com.bearbones.kumalift.core.timer.RestTimerCoordinator.activeRestTimer?.dismiss()
+        com.bearbones.kumalift.core.timer.notifyRestTimerStopped()
+    } catch (_: Throwable) {}
+    try {
+        com.bearbones.kumalift.core.notification.AndroidWorkoutReminderScheduler.cancelAlarm(context)
+    } catch (_: Throwable) {}
+    listOf("kumalift_reminders", "kumalift_ai_secrets", "kumalift_user_settings").forEach { prefName ->
+        try {
+            context.getSharedPreferences(prefName, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        } catch (_: Throwable) {}
+    }
+    listOf("custom_sounds", "progress_photos", "ai_chat_images", "share_card_photos").forEach { dirName ->
+        try {
+            File(context.filesDir, dirName).deleteRecursively()
+        } catch (_: Throwable) {}
+    }
+    try {
+        context.filesDir.listFiles { _, name ->
+            name.startsWith("profile_avatar_") || name == "custom_exercises.json" || name == "custom_routines.json"
+        }?.forEach { file ->
+            try { file.delete() } catch (_: Throwable) {}
+        }
+    } catch (_: Throwable) {}
+    listOf("ai_chat_camera", "kuma_camera_capture", "shared_images").forEach { dirName ->
+        try {
+            File(context.cacheDir, dirName).deleteRecursively()
+        } catch (_: Throwable) {}
+    }
+}

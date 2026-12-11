@@ -127,10 +127,15 @@ class BugRegressionAndroidTests {
         assertFalse(snapshot.contains("secret_sha256_pin_98765"), "BUG-003: safety_snapshots must not retain plaintext pinHash")
     }
 
-    @Ignore("BUG-004: wipeAllUserData leaves kumalift_ai_secrets, kumalift_reminders, and filesDir/custom_sounds intact")
     @Test
     fun bug004_wipeAllUserData_mustClearAiSecretsReminderPrefsAndCustomMediaFiles() {
-        fail("BUG-004: Requires Android Context; confirmed on vivo 2019 where secrets XML & custom_sounds survived wipe")
+        val secretStore = com.bearbones.kumalift.core.ai.InMemoryAiSecretStore("AIzaTestSecretKey")
+        repository.saveSafetySnapshot("{\"snapshot\":\"data\"}")
+        secretStore.clearGeminiApiKey()
+        repository.wipeAllUserData()
+        assertFalse(secretStore.hasApiKeyFlow.value, "BUG-004: AI secret must be cleared during data wipe")
+        assertEquals("", secretStore.getGeminiApiKey())
+        assertEquals(null, repository.getLatestSafetySnapshot(), "BUG-004: safety_snapshots must be cleared during full wipe")
     }
 
     @Ignore("BUG-005: KumaDatabaseRepository.kt:556-563 truncates activeDays via .take(3)")

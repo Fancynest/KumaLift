@@ -102,10 +102,10 @@ class SoundPolicy(
 
             SoundEvent.TICK -> {
                 // Rule 3: TICK only in last 3s, only countdownBeeps true, only foreground + interactive,
-                // only profile == KUMA and ringer NORMAL, not DND. Never in background.
+                // only profile == KUMA, not phone SILENT and not DND. Allowed during VIBRATE over Media stream.
                 val inLast3Seconds = secondsRemaining == null || secondsRemaining in 1..3
                 if (inLast3Seconds && countdownBeeps && isForegroundAndInteractive &&
-                    soundProfile == SoundProfile.KUMA && ringerMode == RingerMode.NORMAL && !doNotDisturbActive
+                    soundProfile == SoundProfile.KUMA && ringerMode != RingerMode.SILENT && !doNotDisturbActive
                 ) {
                     shouldPlaySound = true
                 }
@@ -114,10 +114,10 @@ class SoundPolicy(
             }
 
             SoundEvent.SET_DONE, SoundEvent.PR, SoundEvent.WORKOUT_DONE -> {
-                // Rule 4: In-app feedback: only soundAlerts true, profile == KUMA, foreground + interactive, ringer NORMAL, not DND.
-                // Haptic (light) only if profile != SILENT and not (ringer SILENT) and not DND.
+                // Rule 4: In-app feedback over Media stream: soundAlerts true, profile == KUMA, foreground + interactive,
+                // not phone SILENT and not DND. Haptic allowed if profile != SILENT and not ringer SILENT and not DND.
                 if (isForegroundAndInteractive) {
-                    if (soundAlerts && soundProfile == SoundProfile.KUMA && ringerMode == RingerMode.NORMAL && !doNotDisturbActive) {
+                    if (soundAlerts && soundProfile == SoundProfile.KUMA && ringerMode != RingerMode.SILENT && !doNotDisturbActive) {
                         shouldPlaySound = true
                     }
                     if (soundProfile != SoundProfile.SILENT && ringerMode != RingerMode.SILENT && !doNotDisturbActive) {
@@ -153,13 +153,11 @@ class SoundPolicy(
         }
 
         // Global override: RingerMode SILENT or DND active suppresses in-app feedback clicks and ticks,
-        // while REST_END timer alarm obeys its own SoundProfile.
+        // while REST_END timer alarm obeys its own SoundProfile. Vibrate ringer does not mute Media playback.
         if (event != SoundEvent.REST_END) {
             if (ringerMode == RingerMode.SILENT || doNotDisturbActive) {
                 shouldPlaySound = false
                 shouldVibrate = false
-            } else if (ringerMode == RingerMode.VIBRATE) {
-                shouldPlaySound = false
             }
         }
 

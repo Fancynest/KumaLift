@@ -347,7 +347,7 @@ class SoundPolicyTests {
     fun testRingerModesAndDnd() {
         val policy = SoundPolicy()
 
-        // RINGER_MODE VIBRATE: no sound, haptic allowed if profile != SILENT
+        // RINGER_MODE VIBRATE: in-app sound on Media stream & haptic both allowed when SoundProfile == KUMA
         val dVibrate = policy.decide(
             event = SoundEvent.SET_DONE,
             soundProfile = SoundProfile.KUMA,
@@ -361,7 +361,7 @@ class SoundPolicyTests {
             notificationPermissionGranted = true,
             currentTimeMs = 1000L
         )
-        assertFalse(dVibrate.playInAppSound)
+        assertTrue(dVibrate.playInAppSound)
         assertTrue(dVibrate.vibrate)
 
         // RINGER_MODE SILENT: nothing

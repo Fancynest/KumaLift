@@ -86,7 +86,7 @@ actual object PlatformSoundPlayer {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(NOTIF_ID_ALERT)
         } catch (_: Throwable) {}
-        stopRestTimerSound()
+        KumaSoundPlayer.stopRestTimerAlarmOnly(context)
     }
 
     actual fun postRestFinishedNotification(channelVariant: ChannelVariant) {

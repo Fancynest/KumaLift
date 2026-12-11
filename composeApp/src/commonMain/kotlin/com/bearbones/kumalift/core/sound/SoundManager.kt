@@ -73,7 +73,8 @@ object SoundManager {
     ): Boolean {
         if (volumePercent <= 0) return false
         if (soundProfile != com.bearbones.kumalift.domain.model.SoundProfile.KUMA) return false
-        if (ringerMode != RingerMode.NORMAL) return false
+        // In-app previews play over Media Volume so phone Vibrate mode should not silence explicit previews.
+        if (ringerMode == RingerMode.SILENT) return false
         if (doNotDisturbActive) return false
         return true
     }

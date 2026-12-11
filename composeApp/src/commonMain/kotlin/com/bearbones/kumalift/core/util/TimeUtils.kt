@@ -4,8 +4,11 @@ import com.bearbones.kumalift.core.localization.resolveAppStrings
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.DateFormatPreference
 import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
 fun currentEpochMillis(): Long = Clock.System.now().toEpochMilliseconds()
@@ -45,4 +48,13 @@ fun formatEpochToDateString(epochMs: Long, language: AppLanguage = AppLanguage.S
     } else {
         "$day/$month/$year $hour:$minute"
     }
+}
+
+fun millisUntilNextLocalMidnight(
+    nowInstant: Instant = Clock.System.now(),
+    timeZone: TimeZone = TimeZone.currentSystemDefault()
+): Long {
+    val tomorrow = nowInstant.toLocalDateTime(timeZone).date.plus(1, DateTimeUnit.DAY)
+    val nextMidnightMs = tomorrow.atStartOfDayIn(timeZone).toEpochMilliseconds()
+    return (nextMidnightMs - nowInstant.toEpochMilliseconds() + 250L).coerceIn(1_000L, 86_400_250L)
 }

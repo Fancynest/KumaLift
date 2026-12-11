@@ -168,12 +168,8 @@ fun HomeScreen(
     var showMesocycleCreateDialog by remember { mutableStateOf(false) }
     var showMesocycleManageDialog by remember { mutableStateOf(false) }
 
-    var nowInstant by remember { mutableStateOf(Clock.System.now()) }
-    LifecycleResumeEffect(Unit) {
-        nowInstant = Clock.System.now()
-        onPauseOrDispose {}
-    }
-    val nowDt = remember(nowInstant) { nowInstant.toLocalDateTime(TimeZone.currentSystemDefault()) }
+    val (nowInstant, tz) = com.bearbones.kumalift.core.designsystem.rememberLiveClockState()
+    val nowDt = remember(nowInstant, tz) { nowInstant.toLocalDateTime(tz) }
     val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
 
     val todayScheduledPrograms = remember(programs, routines, todayDayOfWeek) {
@@ -256,7 +252,6 @@ fun HomeScreen(
         )
     }
 
-    val tz = TimeZone.currentSystemDefault()
     val weekSummary = remember(
         completedWorkouts,
         programs,

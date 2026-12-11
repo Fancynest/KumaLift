@@ -1,6 +1,17 @@
 package com.bearbones.kumalift.core.designsystem
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.bearbones.kumalift.core.util.millisUntilNextLocalMidnight
+import kotlinx.coroutines.delay
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -1021,5 +1032,30 @@ fun KumaSwitch(
                 .background(thumbColor)
         )
     }
+}
+
+@Composable
+fun rememberLiveClockState(): Pair<Instant, TimeZone> {
+    var nowInstant by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(Clock.System.now())
+    }
+    var timeZone by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(TimeZone.currentSystemDefault())
+    }
+
+    LifecycleResumeEffect(Unit) {
+        nowInstant = Clock.System.now()
+        timeZone = TimeZone.currentSystemDefault()
+        onPauseOrDispose {}
+    }
+
+    LaunchedEffect(nowInstant, timeZone) {
+        val waitMs = millisUntilNextLocalMidnight(nowInstant, timeZone)
+        delay(waitMs)
+        nowInstant = Clock.System.now()
+        timeZone = TimeZone.currentSystemDefault()
+    }
+
+    return nowInstant to timeZone
 }
 

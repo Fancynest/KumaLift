@@ -14,7 +14,10 @@ object MuscleVolumeCalculator {
         userBodyweightKg: Double? = null
     ): Map<MuscleGroup, MuscleVolumeStats> {
         val minTimeMs = currentEpochMs - windowMs
-        val recentWorkouts = completedWorkouts.filter { (it.endTimeEpochMs ?: it.startTimeEpochMs) >= minTimeMs }
+        val recentWorkouts = completedWorkouts.filter { workout ->
+            val workoutTimeMs = workout.endTimeEpochMs ?: workout.startTimeEpochMs
+            workoutTimeMs in minTimeMs..currentEpochMs
+        }
 
         val directSetsMap = mutableMapOf<MuscleGroup, Int>()
         val indirectSetsMap = mutableMapOf<MuscleGroup, Int>()

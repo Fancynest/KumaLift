@@ -114,9 +114,12 @@ fun ProgressAnalyticsScreen(
     val unitStr = if (isLb) s.unitLb else s.unitKg
     val prs by personalRecordRepository.personalRecords.collectAsState()
     val completedWorkouts by (workoutRepository?.completedWorkouts ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
-    val muscleVolumeStats = remember(completedWorkouts, calcSettings, userBwKg) {
+    val (nowInstant, timeZone) = com.bearbones.kumalift.core.designsystem.rememberLiveClockState()
+    val nowMs = nowInstant.toEpochMilliseconds()
+    val muscleVolumeStats = remember(completedWorkouts, calcSettings, userBwKg, nowMs) {
         MuscleVolumeCalculator.calculateWeeklyVolume(
             completedWorkouts = completedWorkouts,
+            currentEpochMs = nowMs,
             calcSettings = calcSettings,
             userBodyweightKg = userBwKg
         )
@@ -125,7 +128,7 @@ fun ProgressAnalyticsScreen(
     var selectedTimeframe by rememberSaveable { mutableStateOf("3M") }
     val timeframes = listOf("1M", "3M", "6M", "1Y", "ALL")
 
-    val cutoffEpochMs = remember(selectedTimeframe) {
+    val cutoffEpochMs = remember(selectedTimeframe, nowMs) {
         val days = when (selectedTimeframe) {
             "1M" -> 30L
             "3M" -> 90L
@@ -133,7 +136,7 @@ fun ProgressAnalyticsScreen(
             "1Y" -> 365L
             else -> null
         }
-        days?.let { currentEpochMillis() - it * 86_400_000L }
+        days?.let { nowMs - it * 86_400_000L }
     }
     val filteredPrs = remember(prs, cutoffEpochMs) {
         if (cutoffEpochMs == null) prs
@@ -373,12 +376,13 @@ fun ProgressAnalyticsScreen(
                                 HairlineDivider()
                             }
                         } else {
-                            val weeklyBuckets = remember(activeWorkouts, calcSettings, userBwKg, firstDayOfWeek) {
+                            val weeklyBuckets = remember(activeWorkouts, calcSettings, userBwKg, firstDayOfWeek, timeZone) {
                                 VolumeCalculator.aggregateWeeklyVolumeBuckets(
                                     workouts = activeWorkouts,
                                     calcSettings = calcSettings,
                                     userBodyweightKg = userBwKg,
-                                    firstDayOfWeek = firstDayOfWeek
+                                    firstDayOfWeek = firstDayOfWeek,
+                                    timeZone = timeZone
                                 ).takeLast(6)
                             }
                             val weeklyVolDisplays = remember(weeklyBuckets, weightUnit) {

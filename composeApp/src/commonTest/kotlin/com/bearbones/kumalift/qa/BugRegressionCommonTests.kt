@@ -305,7 +305,6 @@ class BugRegressionCommonTests {
         )
     }
 
-    @Ignore("BUG-016: MuscleVolumeCalculator.kt:13 omits upper time bound <= currentEpochMs")
     @Test
     fun bug016_muscleVolumeCalculator_mustExcludeFutureWorkouts() {
         val nowMs = 1_796_964_000_000L
@@ -333,6 +332,12 @@ class BugRegressionCommonTests {
             stats[MuscleGroup.CHEST]?.weeklySets ?: 0,
             "BUG-016: MuscleVolumeCalculator has no upper time bound <= currentEpochMs"
         )
+        // Verify local midnight calculation helper produces bounded wait duration for midnight rollover ticker
+        val waitMs = com.bearbones.kumalift.core.util.millisUntilNextLocalMidnight(
+            nowInstant = kotlinx.datetime.Instant.fromEpochMilliseconds(nowMs),
+            timeZone = TimeZone.UTC
+        )
+        assertTrue(waitMs in 1_000L..86_400_250L)
     }
 
     @Ignore("BUG-018: SettingsScreen.kt:955 / MeScreen.kt:1576 render 'Height (cm) (in)' double unit")

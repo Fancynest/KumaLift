@@ -116,12 +116,7 @@ fun WorkoutCalendarSection(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
-    var nowInstant by remember { mutableStateOf(Clock.System.now()) }
-    LifecycleResumeEffect(Unit) {
-        nowInstant = Clock.System.now()
-        onPauseOrDispose {}
-    }
-    val timeZone = remember { TimeZone.currentSystemDefault() }
+    val (nowInstant, timeZone) = com.bearbones.kumalift.core.designsystem.rememberLiveClockState()
     val today = remember(nowInstant, timeZone) {
         nowInstant.toLocalDateTime(timeZone).date
     }

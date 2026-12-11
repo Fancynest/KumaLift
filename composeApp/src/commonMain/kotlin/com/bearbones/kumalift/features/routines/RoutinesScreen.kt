@@ -192,12 +192,7 @@ fun RoutinesScreen(
     }
 
     // Weekly adherence computation aligned identically with HomeScreen and Glance Widget
-    var nowInstant by remember { mutableStateOf(Clock.System.now()) }
-    LifecycleResumeEffect(Unit) {
-        nowInstant = Clock.System.now()
-        onPauseOrDispose {}
-    }
-    val tz = TimeZone.currentSystemDefault()
+    val (nowInstant, tz) = com.bearbones.kumalift.core.designsystem.rememberLiveClockState()
     val firstDayOfWeek = currentSettings?.units?.firstDayOfWeek ?: FirstDayOfWeek.MONDAY
     val fallbackDays = currentSettings?.profile?.trainingDaysPerWeek ?: activeProgram.targetDaysPerWeek
     val weekSummary = remember(
@@ -281,9 +276,8 @@ fun RoutinesScreen(
         }
     }
 
-    val todayDayOfWeek = remember {
-        kotlinx.datetime.Clock.System.now()
-            .toLocalDateTime(TimeZone.currentSystemDefault()).dayOfWeek.ordinal + 1
+    val todayDayOfWeek = remember(nowInstant, tz) {
+        nowInstant.toLocalDateTime(tz).dayOfWeek.ordinal + 1
     }
 
     val categories = remember(programRoutines, allCategoryLabel, s) {

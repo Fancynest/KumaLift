@@ -79,6 +79,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Favorite
@@ -417,8 +418,8 @@ private fun SettingsMainMenu(
                         )
                         SettingsDivider()
                         SettingsNavigationRow(
-                            icon = Icons.Default.Lock,
-                            title = s.accountSettingsRow,
+                            icon = Icons.Default.AlternateEmail,
+                            title = s.usernameInputLabel,
                             onClick = { onNavigateTo(SettingsDestination.ACCOUNT_USERNAME) }
                         )
                         SettingsDivider()
@@ -1122,7 +1123,7 @@ private fun ChangeUsernamePage(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SettingsTopBar(
-                title = s.accountSettingsRow,
+                title = s.usernameInputLabel,
                 backContentDescription = s.back,
                 onNavigateBack = onNavigateBack
             )
@@ -4322,9 +4323,11 @@ private fun ExportImportDataPage(
                             SettingsNavigationRow(
                                 icon = Icons.Default.PlayArrow,
                                 title = if (isRunningBackupNow) s.autoBackupRunNow + "..." else s.autoBackupRunNow,
-                                subtitle = settings.dataBackup.autoBackupFolderUri?.let {
+                                subtitle = if (settings.dataBackup.autoBackupFolderUri.isNullOrBlank()) {
                                     s.backupNowChooseLocationSubtitle
-                                } ?: s.autoBackupNoFolderSelected,
+                                } else {
+                                    settings.dataBackup.autoBackupFolderName ?: s.autoBackupFolderLabel
+                                },
                                 onClick = {
                                     if (databaseRepo != null) {
                                         if (settings.dataBackup.autoBackupFolderUri.isNullOrBlank()) {
@@ -4680,28 +4683,6 @@ private fun ExportImportDataPage(
                                     modifier = Modifier.weight(1f),
                                     textAlign = TextAlign.End,
                                     style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
-                                )
-                            }
-                            SettingsDivider()
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = s.lastBackupTitle,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                                )
-                                Text(
-                                    text = settings.dataBackup.lastBackupEpochMs?.let {
-                                        s.recorded
-                                    } ?: s.never,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = MaterialTheme.typography.bodySmall.copy(color = colors.accentText)
                                 )
                             }
                         }

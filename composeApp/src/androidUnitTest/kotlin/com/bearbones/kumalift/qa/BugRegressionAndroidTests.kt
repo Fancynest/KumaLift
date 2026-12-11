@@ -521,9 +521,37 @@ class BugRegressionAndroidTests {
         assertTrue(com.bearbones.kumalift.core.localization.IdStrings.increaseTimerDurationDesc.isNotBlank())
     }
 
-    @Ignore("BUG-020: KumaWidgetMidnightWorker scheduled with 0 widgets; CSV saves '.csv.json' discarding 5 of 6 CSVs")
     @Test
-    fun bug020_midnightWorkerAndCsvFilenameBug_requiresAndroidHarness() {
-        fail("BUG-020: Verified on vivo 2019 (WorkManager job #u0a203/9 active with 0 widgets; CSV saved as .csv.json)")
+    fun bug020_midnightWorkerGatingAndCsvExportIntegrity() {
+        // 1. KumaWidgetMidnightWorker must NOT schedule when 0 widgets are pinned (unless enabling)
+        assertFalse(
+            com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.shouldScheduleMidnightWidgetRefresh(
+                activeWidgetCount = 0,
+                forceWhenEnabling = false
+            ),
+            "BUG-020: Must not schedule WorkManager midnight job when 0 home screen widgets exist"
+        )
+        assertTrue(
+            com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.shouldScheduleMidnightWidgetRefresh(
+                activeWidgetCount = 1,
+                forceWhenEnabling = false
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.shouldScheduleMidnightWidgetRefresh(
+                activeWidgetCount = 0,
+                forceWhenEnabling = true
+            )
+        )
+
+        // 2. CSV export uses dedicated CSV success string and combined multi-table sections (not JSON)
+        val csv = DataBackupManager(repository).exportCombinedCsv(UserSettings())
+        assertFalse(csv.trimStart().startsWith("{"))
+        assertTrue(csv.contains("# workouts.csv"))
+        assertTrue(csv.contains("# schedule_events.csv"))
+        assertTrue(
+            com.bearbones.kumalift.core.localization.EnStrings.csvFileSavedSuccess !=
+                com.bearbones.kumalift.core.localization.EnStrings.backupFileSavedSuccess
+        )
     }
 }

@@ -1,5 +1,7 @@
 package com.bearbones.kumalift.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -19,7 +21,7 @@ class KumaWorkoutWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        KumaWidgetMidnightWorker.scheduleNextMidnightRefresh(context)
+        KumaWidgetMidnightWorker.scheduleNextMidnightRefresh(context, forceWhenEnabling = true)
     }
 
     override fun onDisabled(context: Context) {
@@ -55,9 +57,23 @@ class KumaWidgetMidnightWorker(
     companion object {
         private const val UNIQUE_WORK_NAME = "kuma_widget_midnight_refresh"
 
-        fun scheduleNextMidnightRefresh(context: Context) {
+        fun shouldScheduleMidnightWidgetRefresh(
+            activeWidgetCount: Int,
+            forceWhenEnabling: Boolean = false
+        ): Boolean = forceWhenEnabling || activeWidgetCount > 0
+
+        fun scheduleNextMidnightRefresh(context: Context, forceWhenEnabling: Boolean = false) {
             try {
                 val appCtx = context.applicationContext ?: context
+                val activeCount = runCatching {
+                    AppWidgetManager.getInstance(appCtx)
+                        .getAppWidgetIds(ComponentName(appCtx, KumaWorkoutWidgetReceiver::class.java))
+                        .size
+                }.getOrDefault(0)
+                if (!shouldScheduleMidnightWidgetRefresh(activeCount, forceWhenEnabling)) {
+                    cancel(appCtx)
+                    return
+                }
                 val now = Calendar.getInstance()
                 val nextMidnight = Calendar.getInstance().apply {
                     add(Calendar.DAY_OF_YEAR, 1)

@@ -470,7 +470,9 @@ private fun AppContent(graph: AppGraph) {
                     } else {
                         0.dp
                     }
-                    val activeBottomNavClearance = if (navigator.currentOverlay == null) {
+                    val isTabSubViewOpen = (navigator.selectedTab == Tab.ROUTINES && isRoutinesSubViewOpen) ||
+                        (navigator.selectedTab == Tab.LIBRARY && isLibrarySubViewOpen)
+                    val activeBottomNavClearance = if (navigator.currentOverlay == null && !isTabSubViewOpen) {
                         baseNavClearanceDp + floatingTimerClearanceDp
                     } else {
                         0.dp
@@ -549,9 +551,6 @@ private fun AppContent(graph: AppGraph) {
                             }
                         }
                     }
-
-                    val isTabSubViewOpen = (navigator.selectedTab == Tab.ROUTINES && isRoutinesSubViewOpen) ||
-                        (navigator.selectedTab == Tab.LIBRARY && isLibrarySubViewOpen)
 
                     CompositionLocalProvider(LocalKumaBottomNavClearance provides activeBottomNavClearance) {
                         Box(
@@ -653,7 +652,7 @@ private fun AppContent(graph: AppGraph) {
                         }
 
                         // Floating Liquid-Glass Bottom Navigation overlay
-                        if (navigator.currentOverlay == null) {
+                        if (navigator.currentOverlay == null && !isTabSubViewOpen) {
                             val onSelectNavTab: (Tab) -> Unit = { targetTab ->
                                 if (navigator.selectedTab == targetTab) {
                                     when (targetTab) {

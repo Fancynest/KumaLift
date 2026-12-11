@@ -303,133 +303,59 @@ fun CreateRoutineScreen(
                 }
             }
 
-            // Form Body (Vertical Scroll)
-            Column(
+            // Form Body (LazyColumn for viewport recycling during long routines)
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .kumaKeyboardAvoidance()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .kumaKeyboardAvoidance(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 16.dp,
+                    bottom = rememberKumaBottomScrollClearance(24.dp)
+                ),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Section 1: Routine Name
-                Column {
-                    Text(
-                        text = s.routineNameLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.accentText,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(KumaColors.SurfaceContainer)
-                            .border(
-                                width = 1.dp,
-                                color = if (hasAttemptedSubmit && !isTitleValid) colors.error else Color.Transparent,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        BasicTextField(
-                            value = routineTitle,
-                            onValueChange = { routineTitle = it },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            cursorBrush = SolidColor(colors.accentText),
-                            modifier = Modifier.fillMaxWidth(),
-                            decorationBox = { innerTextField ->
-                                if (routineTitle.isEmpty()) {
-                                    Text(
-                                        text = s.routineNamePlaceholder,
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            color = colors.textSecondary.copy(alpha = 0.45f)
-                                        )
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        )
-                    }
-
-                    if (hasAttemptedSubmit && !isTitleValid) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                item(key = "routine_name") {
+                    // Section 1: Routine Name
+                    Column {
                         Text(
-                            text = s.routineNameRequiredError,
-                            color = colors.error,
-                            style = MaterialTheme.typography.labelSmall
+                            text = s.routineNameLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = colors.accentText,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            )
                         )
-                    }
-                }
 
-                // Section 2: Split Category
-                Column {
-                    Text(
-                        text = s.routineCategoryLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.accentText,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        presetCategories.forEach { category ->
-                            val isSelected = selectedCategory == category
-                            Box(
-                                modifier = Modifier
-                                    .clip(PillShape)
-                                    .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                    .clickable { selectedCategory = category }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = category,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) colors.onAccentFill else colors.textSecondary
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    if (selectedCategory == presetCategories.last()) {
                         Spacer(modifier = Modifier.height(8.dp))
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(KumaColors.SurfaceContainer)
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (hasAttemptedSubmit && !isTitleValid) colors.error else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             BasicTextField(
-                                value = customCategory,
-                                onValueChange = { customCategory = it },
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = colors.textPrimary
+                                value = routineTitle,
+                                onValueChange = { routineTitle = it },
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
                                 cursorBrush = SolidColor(colors.accentText),
                                 modifier = Modifier.fillMaxWidth(),
                                 decorationBox = { innerTextField ->
-                                    if (customCategory.isEmpty()) {
+                                    if (routineTitle.isEmpty()) {
                                         Text(
-                                            text = s.customCategoryPlaceholder,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                            text = s.routineNamePlaceholder,
+                                            style = MaterialTheme.typography.bodyLarge.copy(
                                                 color = colors.textSecondary.copy(alpha = 0.45f)
                                             )
                                         )
@@ -438,240 +364,23 @@ fun CreateRoutineScreen(
                                 }
                             )
                         }
-                    }
-                }
 
-                // Section 3: Active Days (Jadwal Hari Aktif)
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = s.routineActiveDaysLabel,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = colors.accentText,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                        )
-                        if (selectedDays.isNotEmpty()) {
-                            val countText = buildString {
-                                append(selectedDays.size)
-                                append(" ")
-                                append(s.daysPerWeek)
-                            }
+                        if (hasAttemptedSubmit && !isTitleValid) {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = countText,
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.accentText
-                                )
+                                text = s.routineNameRequiredError,
+                                color = colors.error,
+                                style = MaterialTheme.typography.labelSmall
                             )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = s.routineActiveDaysSubtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = KumaColors.TextMuted,
-                            fontSize = 11.sp
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val allDays = (1..7).map { dayNum ->
-                        dayNum to (s.dayNamesShort.getOrNull(dayNum - 1) ?: "")
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        allDays.forEach { (dayNum, dayLabel) ->
-                            val isSelected = selectedDays.contains(dayNum)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isSelected) colors.accentFill else KumaColors.BorderDefault,
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    .clickable {
-                                        selectedDays = if (isSelected) {
-                                            (selectedDays - dayNum).sorted()
-                                        } else {
-                                            (selectedDays + dayNum).sorted()
-                                        }
-                                    }
-                                    .padding(horizontal = 2.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                KumaFitText(
-                                    text = dayLabel,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    minFontSize = 8.5.sp,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) colors.onAccentFill else KumaColors.TextWhite,
-                                        fontSize = 12.sp,
-                                        letterSpacing = 0.sp
-                                    )
-                                )
-                            }
                         }
                     }
                 }
 
-                // Section 4: Target Duration
-                Column {
-                    Text(
-                        text = s.estimatedDurationLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.accentText,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        durationOptions.forEach { mins ->
-                            val isSelected = selectedDurationMinutes == mins
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                    .clickable { selectedDurationMinutes = mins }
-                                    .padding(horizontal = 2.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                KumaFitText(
-                                    text = "$mins ${s.minAbbrev}",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    minFontSize = 8.5.sp,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) colors.onAccentFill else colors.textSecondary
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Section 4: Target Intensity (RPE)
-                Column {
-                    Text(
-                        text = s.targetIntensityLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = colors.accentText,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        rpeOptions.forEach { rpe ->
-                            val isSelected = selectedRpeTier == rpe
-                            Box(
-                                modifier = Modifier
-                                    .clip(PillShape)
-                                    .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                    .clickable { selectedRpeTier = rpe }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = rpe,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) colors.onAccentFill else colors.textSecondary
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Section 5: Muscle Focus
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                item(key = "routine_category") {
+                    // Section 2: Split Category
+                    Column {
                         Text(
-                            text = s.muscleFocusLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = colors.accentText,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                        )
-                        Text(
-                            text = s.autoLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = colors.textSecondary,
-                                fontSize = 11.sp
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(KumaColors.SurfaceContainer)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = autoMuscleFocus,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        )
-                    }
-                }
-
-                // Section 6: Exercises List
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${s.exercisesInRoutineHeader} (${selectedConfigs.size}) *",
+                            text = s.routineCategoryLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = colors.accentText,
                                 fontWeight = FontWeight.Bold,
@@ -679,150 +388,453 @@ fun CreateRoutineScreen(
                             )
                         )
 
-                        Text(
-                            text = s.add,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = colors.accentText,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            modifier = Modifier.clickable { showExercisePicker = true }
-                        )
-                    }
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (selectedConfigs.isEmpty()) {
-                        KumaCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            backgroundColor = KumaColors.SurfaceContainerLow,
-                            cornerRadius = 14.dp
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 24.dp, horizontal = 16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = s.noExercisesInRoutineYet,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = colors.textSecondary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
+                            presetCategories.forEach { category ->
+                                val isSelected = selectedCategory == category
                                 Box(
                                     modifier = Modifier
                                         .clip(PillShape)
-                                        .background(colors.accentFill)
-                                        .clickable { showExercisePicker = true }
-                                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                                        .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
+                                        .clickable { selectedCategory = category }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
                                     Text(
-                                        text = s.addExerciseToRoutineButton,
+                                        text = category,
                                         style = MaterialTheme.typography.labelMedium.copy(
-                                            color = colors.onAccentFill,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) colors.onAccentFill else colors.textSecondary
                                         )
                                     )
                                 }
                             }
                         }
 
-                        if (hasAttemptedSubmit && !isExercisesValid) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = s.exercisesInRoutineRequiredError,
-                                color = colors.error,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            selectedConfigs.forEachIndexed { index, config ->
-                                val occurrence = selectedConfigs.take(index).count { it.exercise.id == config.exercise.id }
-                                val rowKey = "${config.exercise.id}_#$occurrence"
-                                key(rowKey) {
-                                    val isThisDragging = draggingIndex == index
-                                    SelectedExerciseRow(
-                                        index = index + 1,
-                                        config = config,
-                                        isDragging = isThisDragging,
-                                        dragOffsetY = if (isThisDragging) dragOffsetY else 0f,
-                                        onDragStart = {
-                                            draggingIndex = index
-                                            dragOffsetY = 0f
-                                        },
-                                        onDrag = { delta ->
-                                            dragOffsetY += delta
-                                            val currentIdx = draggingIndex ?: return@SelectedExerciseRow
-                                            val threshold = itemHeightPx * 0.7f
-                                            if (dragOffsetY > threshold && currentIdx < selectedConfigs.size - 1) {
-                                                val targetIdx = currentIdx + 1
-                                                val item = selectedConfigs.removeAt(currentIdx)
-                                                selectedConfigs.add(targetIdx, item)
-                                                draggingIndex = targetIdx
-                                                dragOffsetY -= itemHeightPx
-                                            } else if (dragOffsetY < -threshold && currentIdx > 0) {
-                                                val targetIdx = currentIdx - 1
-                                                val item = selectedConfigs.removeAt(currentIdx)
-                                                selectedConfigs.add(targetIdx, item)
-                                                draggingIndex = targetIdx
-                                                dragOffsetY += itemHeightPx
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            draggingIndex = null
-                                            dragOffsetY = 0f
-                                        },
-                                        onDragCancel = {
-                                            draggingIndex = null
-                                            dragOffsetY = 0f
-                                        },
-                                        unit = weightUnit,
-                                        language = language,
-                                        onConfigChange = { updatedConfig ->
-                                            selectedConfigs[index] = updatedConfig
-                                        },
-                                        onSupersetChange = { newSs ->
-                                            selectedConfigs[index] = config.copy(supersetGroupId = newSs)
-                                        },
-                                        onRemove = {
-                                            if (draggingIndex == index) {
-                                                draggingIndex = null
-                                                dragOffsetY = 0f
-                                            }
-                                            selectedConfigs.removeAt(index)
-                                        }
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
+                        if (selectedCategory == presetCategories.last()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(KumaColors.SurfaceContainerLow)
-                                    .border(1.dp, colors.accentText.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                    .clickable { showExercisePicker = true }
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KumaColors.SurfaceContainer)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
                             ) {
-                                Text(
-                                    text = s.addAnotherExerciseButton,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = colors.accentText,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                BasicTextField(
+                                    value = customCategory,
+                                    onValueChange = { customCategory = it },
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = colors.textPrimary
+                                    ),
+                                    cursorBrush = SolidColor(colors.accentText),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    decorationBox = { innerTextField ->
+                                        if (customCategory.isEmpty()) {
+                                            Text(
+                                                text = s.customCategoryPlaceholder,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    color = colors.textSecondary.copy(alpha = 0.45f)
+                                                )
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp)))
+                item(key = "routine_days") {
+                    // Section 3: Active Days (Jadwal Hari Aktif)
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.routineActiveDaysLabel,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            )
+                            if (selectedDays.isNotEmpty()) {
+                                val countText = buildString {
+                                    append(selectedDays.size)
+                                    append(" ")
+                                    append(s.daysPerWeek)
+                                }
+                                Text(
+                                    text = countText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accentText
+                                    )
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = s.routineActiveDaysSubtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = KumaColors.TextMuted,
+                                fontSize = 11.sp
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val allDays = (1..7).map { dayNum ->
+                            dayNum to (s.dayNamesShort.getOrNull(dayNum - 1) ?: "")
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            allDays.forEach { (dayNum, dayLabel) ->
+                                val isSelected = selectedDays.contains(dayNum)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isSelected) colors.accentFill else KumaColors.BorderDefault,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable {
+                                            selectedDays = if (isSelected) {
+                                                (selectedDays - dayNum).sorted()
+                                            } else {
+                                                (selectedDays + dayNum).sorted()
+                                            }
+                                        }
+                                        .padding(horizontal = 2.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    KumaFitText(
+                                        text = dayLabel,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        minFontSize = 8.5.sp,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) colors.onAccentFill else KumaColors.TextWhite,
+                                            fontSize = 12.sp,
+                                            letterSpacing = 0.sp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "routine_duration_rpe_focus") {
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        // Section 4: Target Duration
+                        Column {
+                            Text(
+                                text = s.estimatedDurationLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                durationOptions.forEach { mins ->
+                                    val isSelected = selectedDurationMinutes == mins
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
+                                            .clickable { selectedDurationMinutes = mins }
+                                            .padding(horizontal = 2.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        KumaFitText(
+                                            text = "$mins ${s.minAbbrev}",
+                                            modifier = Modifier.fillMaxWidth(),
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            minFontSize = 8.5.sp,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) colors.onAccentFill else colors.textSecondary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Section 4: Target Intensity (RPE)
+                        Column {
+                            Text(
+                                text = s.targetIntensityLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                rpeOptions.forEach { rpe ->
+                                    val isSelected = selectedRpeTier == rpe
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(PillShape)
+                                            .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
+                                            .clickable { selectedRpeTier = rpe }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = rpe,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) colors.onAccentFill else colors.textSecondary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Section 5: Muscle Focus
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = s.muscleFocusLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = colors.accentText,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                )
+                                Text(
+                                    text = s.autoLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = colors.textSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KumaColors.SurfaceContainer)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = autoMuscleFocus,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                )
+                            }
+                        }
+
+                        // Section 6 header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${s.exercisesInRoutineHeader} (${selectedConfigs.size}) *",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            )
+
+                            Text(
+                                text = s.add,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                modifier = Modifier.clickable { showExercisePicker = true }
+                            )
+                        }
+                    }
+                }
+
+                if (selectedConfigs.isEmpty()) {
+                    item(key = "exercises_empty") {
+                        Column {
+                            KumaCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                backgroundColor = KumaColors.SurfaceContainerLow,
+                                cornerRadius = 14.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 24.dp, horizontal = 16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = s.noExercisesInRoutineYet,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = colors.textSecondary,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(PillShape)
+                                            .background(colors.accentFill)
+                                            .clickable { showExercisePicker = true }
+                                            .padding(horizontal = 18.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = s.addExerciseToRoutineButton,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = colors.onAccentFill,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (hasAttemptedSubmit && !isExercisesValid) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = s.exercisesInRoutineRequiredError,
+                                    color = colors.error,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(
+                        items = selectedConfigs,
+                        key = { index, config ->
+                            val occurrence = selectedConfigs.take(index).count { it.exercise.id == config.exercise.id }
+                            "${config.exercise.id}_#$occurrence"
+                        }
+                    ) { index, config ->
+                        val isThisDragging = draggingIndex == index
+                        SelectedExerciseRow(
+                            index = index + 1,
+                            config = config,
+                            isDragging = isThisDragging,
+                            dragOffsetY = if (isThisDragging) dragOffsetY else 0f,
+                            onDragStart = {
+                                draggingIndex = index
+                                dragOffsetY = 0f
+                            },
+                            onDrag = { delta ->
+                                dragOffsetY += delta
+                                val currentIdx = draggingIndex ?: return@SelectedExerciseRow
+                                val threshold = itemHeightPx * 0.7f
+                                if (dragOffsetY > threshold && currentIdx < selectedConfigs.size - 1) {
+                                    val targetIdx = currentIdx + 1
+                                    val item = selectedConfigs.removeAt(currentIdx)
+                                    selectedConfigs.add(targetIdx, item)
+                                    draggingIndex = targetIdx
+                                    dragOffsetY -= itemHeightPx
+                                } else if (dragOffsetY < -threshold && currentIdx > 0) {
+                                    val targetIdx = currentIdx - 1
+                                    val item = selectedConfigs.removeAt(currentIdx)
+                                    selectedConfigs.add(targetIdx, item)
+                                    draggingIndex = targetIdx
+                                    dragOffsetY += itemHeightPx
+                                }
+                            },
+                            onDragEnd = {
+                                draggingIndex = null
+                                dragOffsetY = 0f
+                            },
+                            onDragCancel = {
+                                draggingIndex = null
+                                dragOffsetY = 0f
+                            },
+                            unit = weightUnit,
+                            language = language,
+                            onConfigChange = { updatedConfig ->
+                                selectedConfigs[index] = updatedConfig
+                            },
+                            onSupersetChange = { newSs ->
+                                selectedConfigs[index] = config.copy(supersetGroupId = newSs)
+                            },
+                            onRemove = {
+                                if (draggingIndex == index) {
+                                    draggingIndex = null
+                                    dragOffsetY = 0f
+                                }
+                                selectedConfigs.removeAt(index)
+                            }
+                        )
+                    }
+
+                    item(key = "add_another_exercise") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(KumaColors.SurfaceContainerLow)
+                                .border(1.dp, colors.accentText.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .clickable { showExercisePicker = true }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.addAnotherExerciseButton,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -1128,7 +1140,6 @@ private fun SelectedExerciseRow(
                 clip = false
             }
             .then(cardBorder)
-            .animateContentSize(animationSpec = KumaMotion.spatialSpec())
     ) {
         KumaCard(
             modifier = Modifier.fillMaxWidth(),

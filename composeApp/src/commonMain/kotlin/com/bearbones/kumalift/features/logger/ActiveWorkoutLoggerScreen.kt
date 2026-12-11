@@ -1330,13 +1330,22 @@ fun ExerciseLoggingCard(
 
     val setsToAnalyze = if (previousSessionSets.isNotEmpty()) previousSessionSets else workoutExercise.sets
 
-    val progressionAdvice = remember(setsToAnalyze, currentTopWeight, settings.profile.goal, settings.calculations.oneRepMaxFormula) {
+    val progressionAdvice = remember(
+        setsToAnalyze,
+        currentTopWeight,
+        settings.profile.goal,
+        settings.calculations.oneRepMaxFormula,
+        settings.calculations.maxRepsForEstimate,
+        settings.units.weightUnit
+    ) {
         com.bearbones.kumalift.domain.model.ProgressionAdvisor.advise(
             exercise = exercise,
             previousSets = setsToAnalyze,
             currentWeightKg = currentTopWeight,
             trainingGoal = settings.profile.goal,
-            oneRmFormula = settings.calculations.oneRepMaxFormula
+            oneRmFormula = settings.calculations.oneRepMaxFormula,
+            maxRepsForEstimate = settings.calculations.maxRepsForEstimate,
+            weightUnit = settings.units.weightUnit
         )
     }
 

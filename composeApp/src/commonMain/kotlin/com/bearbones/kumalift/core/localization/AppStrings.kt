@@ -601,6 +601,7 @@ interface AppStrings {
 
     // File Picker & Backup Extra
     val backupFileSavedSuccess: String
+    val csvFileSavedSuccess: String
     fun failedToWriteBackupFile(error: String): String
     val backupFileSavingCancelled: String
     fun failedToOpenFilePicker(error: String): String

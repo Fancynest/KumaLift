@@ -205,14 +205,22 @@ object WorkoutPlanShareCodec {
         return pretty.encodeToString(pkg)
     }
 
-    fun buildShareMessage(pkg: SharedWorkoutPlanPackage, strings: AppStrings): String {
+    fun buildShareMessage(
+        pkg: SharedWorkoutPlanPackage,
+        strings: AppStrings,
+        weightUnit: WeightUnit = WeightUnit.KG
+    ): String {
         val code = encodePlanCode(pkg)
         val link = encodeDeepLink(pkg)
         val header = pkg.title
         val byLine = pkg.creatorDisplayLabel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val unitLabel = if (weightUnit == WeightUnit.LB) strings.unitLb else strings.unitKg
         val exercisesPreview = pkg.routines.joinToString("\n\n") { r ->
             val lines = r.exercises.joinToString("\n") { ex ->
-                val load = ex.targetWeightKg?.takeIf { it > 0.0 }?.let { " @ $it ${strings.unitKg}" }.orEmpty()
+                val load = ex.targetWeightKg?.takeIf { it > 0.0 }?.let { kg ->
+                    val disp = com.bearbones.kumalift.core.util.UnitConverters.toDisplayWeight(kg, weightUnit)
+                    " @ $disp $unitLabel"
+                }.orEmpty()
                 "• ${ex.name} (${ex.targetSets}×${ex.targetReps}$load)"
             }
             if (pkg.routines.size > 1) "${r.title}\n$lines" else lines

@@ -710,6 +710,7 @@ object EnStrings : AppStrings {
 
     // File Picker & Backup Extra
     override val backupFileSavedSuccess = "Backup file saved successfully."
+    override val csvFileSavedSuccess = "CSV export saved successfully."
     override fun failedToWriteBackupFile(error: String) = "Failed to write file: $error"
     override val backupFileSavingCancelled = "File saving cancelled."
     override fun failedToOpenFilePicker(error: String) = "Failed to open file manager: $error"

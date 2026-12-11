@@ -252,6 +252,26 @@ class DataBackupManager(
         return files
     }
 
+    /**
+     * Combines all 6 exported CSV tables into a single spreadsheet-friendly CSV document.
+     */
+    fun exportCombinedCsv(settings: UserSettings): String {
+        val orderedNames = listOf(
+            "workouts.csv",
+            "sets.csv",
+            "personal_records.csv",
+            "custom_routines.csv",
+            "custom_exercises.csv",
+            "schedule_events.csv"
+        )
+        val csvMap = exportCsvFiles(settings)
+        return orderedNames.mapNotNull { name ->
+            csvMap[name]?.trimEnd()?.takeIf { it.isNotBlank() }?.let { body ->
+                "# $name\n$body"
+            }
+        }.joinToString("\n\n")
+    }
+
     fun exportPackage(
         settings: UserSettings,
         password: String? = null,

@@ -45,16 +45,19 @@ private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Long): ByteA
 @Composable
 actual fun rememberDataExportLauncher(
     strings: AppStrings,
+    mimeType: String,
+    successMessage: String?,
     onExportResult: (Boolean, String) -> Unit
 ): (fileName: String, content: String) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestOnExportResult by rememberUpdatedState(onExportResult)
     val latestStrings by rememberUpdatedState(strings)
+    val latestSuccessMessage by rememberUpdatedState(successMessage)
     var pendingContent by remember { mutableStateOf<String?>(null) }
 
     val createDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = ActivityResultContracts.CreateDocument(mimeType)
     ) { uri: Uri? ->
         val content = pendingContent
         pendingContent = null
@@ -65,7 +68,7 @@ actual fun rememberDataExportLauncher(
                         val stream = context.contentResolver.openOutputStream(uri)
                             ?: throw java.io.IOException("Cannot open output stream")
                         stream.use { it.write(content.encodeToByteArray()) }
-                        true to latestStrings.backupFileSavedSuccess
+                        true to (latestSuccessMessage ?: latestStrings.backupFileSavedSuccess)
                     } catch (e: Exception) {
                         KumaLogger.e("DataExportLauncher", "Failed to write backup file: ${e.message}", e)
                         false to latestStrings.backupErrorWriteFailed

@@ -160,7 +160,6 @@ class BugRegressionCommonTests {
         assertEquals(0.0, highRepSet.estimated1RmEpley, 0.001)
     }
 
-    @Ignore("BUG-012: ProgressionAdvisor hardcodes 'kg' unit strings")
     @Test
     fun bug012_progressionAdvice_mustNotHardcodeKgUnitString() {
         val ex = sampleExercise()
@@ -168,23 +167,45 @@ class BugRegressionCommonTests {
             SetLog(id = "s1", setNumber = 1, weightKg = 60.0, reps = 10, rpe = 7.0, isCompleted = true),
             SetLog(id = "s2", setNumber = 2, weightKg = 60.0, reps = 10, rpe = 7.0, isCompleted = true)
         )
-        val advice = ProgressionAdvisor.advise(
+        val lbAdvice = ProgressionAdvisor.advise(
             exercise = ex,
             previousSets = prevSets,
             currentWeightKg = 60.0,
-            trainingGoal = TrainingGoal.HYPERTROPHY
+            trainingGoal = TrainingGoal.HYPERTROPHY,
+            weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.LB
+        )
+        assertTrue(
+            lbAdvice.messageEn.contains("lb", ignoreCase = true),
+            "BUG-012: ProgressionAdvice must show 'lb' when WeightUnit.LB is active (${lbAdvice.messageEn})"
         )
         assertFalse(
-            advice.messageEn.contains("kg", ignoreCase = true) && !advice.messageEn.contains("lb", ignoreCase = true),
-            "BUG-012: ProgressionAdvice hardcodes metric 'kg' with no unit awareness (${advice.messageEn})"
+            lbAdvice.messageEn.contains("kg", ignoreCase = true) || lbAdvice.messageId.contains("kg", ignoreCase = true),
+            "BUG-012: ProgressionAdvice hardcodes metric 'kg' in LB mode (${lbAdvice.messageEn})"
+        )
+
+        // Date formatting respects AppLanguage localization
+        assertEquals(
+            "Hari ini",
+            com.bearbones.kumalift.core.util.formatShortEpochDate(0L, language = com.bearbones.kumalift.domain.model.AppLanguage.ID)
+        )
+        val mayEpochMs = 1_778_587_200_000L // 2026-05-12T12:00:00Z
+        assertTrue(
+            com.bearbones.kumalift.core.util.formatShortEpochDate(
+                mayEpochMs,
+                language = com.bearbones.kumalift.domain.model.AppLanguage.ID,
+                timeZone = TimeZone.UTC
+            ).startsWith("Mei")
         )
     }
 
-    @Ignore("BUG-012: StrengthLevelEvaluator.kt:26,41 hardcodes currentYear = 2026")
     @Test
     fun bug012_strengthLevelEvaluator_defaultCurrentYearMustWorkPast2026() {
-        val birth2022 = StrengthLevelEvaluator.extractBirthYear(birthday = "2022-05-01")
-        assertEquals(2022, birth2022, "BUG-012: StrengthLevelEvaluator hardcodes currentYear = 2026 instead of resolving live year")
+        val liveBirth = StrengthLevelEvaluator.extractBirthYear(birthday = "2021-05-01")
+        assertEquals(2021, liveBirth)
+        val future2027Birth = StrengthLevelEvaluator.extractBirthYear(birthday = "2022-05-01", currentYear = 2027)
+        assertEquals(2022, future2027Birth, "BUG-012: StrengthLevelEvaluator must support years after 2026")
+        val future2036Birth = StrengthLevelEvaluator.extractBirthYear(birthday = "2031-05-01", currentYear = 2036)
+        assertEquals(2031, future2036Birth, "BUG-012: StrengthLevelEvaluator regex must support 2030+ birth years")
     }
 
     @Ignore("BUG-013: RestTimer header string stays frozen after addSeconds(+30s)")

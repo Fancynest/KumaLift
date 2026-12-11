@@ -710,6 +710,7 @@ object IdStrings : AppStrings {
 
     // File Picker & Backup Extra
     override val backupFileSavedSuccess = "File cadangan berhasil disimpan."
+    override val csvFileSavedSuccess = "File CSV berhasil diekspor."
     override fun failedToWriteBackupFile(error: String) = "Gagal menulis file: $error"
     override val backupFileSavingCancelled = "Penyimpanan file dibatalkan."
     override fun failedToOpenFilePicker(error: String) = "Gagal membuka pengelola file: $error"

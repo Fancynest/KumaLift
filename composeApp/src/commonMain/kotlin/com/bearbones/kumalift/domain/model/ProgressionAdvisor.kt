@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.domain.model
 
 import com.bearbones.kumalift.core.util.OneRepMaxCalculator
+import com.bearbones.kumalift.core.util.UnitConverters
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
@@ -75,6 +76,14 @@ sealed class ProgressionAdvice {
 
 object ProgressionAdvisor {
 
+    private fun formatUnitWeight(weightKg: Double, weightUnit: WeightUnit): String {
+        val disp = UnitConverters.toDisplayWeight(weightKg, weightUnit)
+        val rounded = ((disp * 100.0).roundToInt() / 100.0)
+        val text = if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
+        val unitLabel = if (weightUnit == WeightUnit.LB) "lb" else "kg"
+        return "$text $unitLabel"
+    }
+
     /**
      * Analyzes performance of previous session and provides actionable progressive overload advice,
      * incorporating RPE auto-regulation and estimated 1RM projections.
@@ -85,7 +94,8 @@ object ProgressionAdvisor {
         currentWeightKg: Double,
         trainingGoal: TrainingGoal = TrainingGoal.HYPERTROPHY,
         oneRmFormula: OneRepMaxFormula = OneRepMaxFormula.EPLEY,
-        maxRepsForEstimate: Int? = null
+        maxRepsForEstimate: Int? = null,
+        weightUnit: WeightUnit = WeightUnit.KG
     ): ProgressionAdvice {
         val completedWorkingSets = previousSets.filter { it.isCompleted && it.setType != SetType.WARMUP }
         if (completedWorkingSets.isEmpty()) {
@@ -136,14 +146,17 @@ object ProgressionAdvisor {
 
         // Case 1: Excessive fatigue / failure with high RPE -> Recommend Deload or Load Reduction
         if (avgRpe != null && avgRpe >= 9.8 && minReps < lowerRep) {
-            val deloadWeight = ((lastWeight * 0.90) * 2.0).roundToInt() / 2.0
+            val deloadWeight = (((lastWeight * 0.90) * 2.0).roundToInt() / 2.0).coerceAtLeast(0.0)
+            val deloadDisp = formatUnitWeight(deloadWeight, weightUnit)
             return ProgressionAdvice.Deload(
-                suggestedWeightKg = deloadWeight.coerceAtLeast(0.0),
+                suggestedWeightKg = deloadWeight,
                 targetReps = lowerRep,
                 details = "High fatigue (RPE ${((avgRpe * 10).roundToInt() / 10.0)}, min $minReps reps). -10% load recommended",
                 detailsId = "Kelelahan tinggi (RPE ${((avgRpe * 10).roundToInt() / 10.0)}, min $minReps rep). Rekomendasi -10% beban",
                 previousE1RmKg = previousE1Rm,
-                projectedE1RmKg = OneRepMaxCalculator.calculateEstimated1Rm(deloadWeight, lowerRep, oneRmFormula, maxReps = maxRepsForE1Rm)
+                projectedE1RmKg = OneRepMaxCalculator.calculateEstimated1Rm(deloadWeight, lowerRep, oneRmFormula, maxReps = maxRepsForE1Rm),
+                messageId = "Saran deload: kurangi beban ke $deloadDisp untuk memulihkan kelelahan sistemik",
+                messageEn = "Deload recommended: reduce load to $deloadDisp to recover systemic fatigue"
             )
         }
 
@@ -156,20 +169,24 @@ object ProgressionAdvisor {
             }
             val newWeight = lastWeight + deltaKg
             val projectedE1Rm = OneRepMaxCalculator.calculateEstimated1Rm(newWeight, lowerRep, oneRmFormula, maxReps = maxRepsForE1Rm)
-
+            val deltaDisp = formatUnitWeight(deltaKg, weightUnit)
+            val lastDisp = formatUnitWeight(lastWeight, weightUnit)
             val rpeNote = if (avgRpe != null) " (RPE ${((avgRpe * 10).roundToInt() / 10.0)})" else ""
             return ProgressionAdvice.IncreaseWeight(
                 deltaKg = deltaKg,
                 suggestedWeightKg = newWeight,
                 targetReps = lowerRep,
-                details = "Hit $minReps-$upperRep reps at $lastWeight kg$rpeNote",
-                detailsId = "Tercapai $minReps-$upperRep rep pada $lastWeight kg$rpeNote",
+                details = "Hit $minReps-$upperRep reps at $lastDisp$rpeNote",
+                detailsId = "Tercapai $minReps-$upperRep rep pada $lastDisp$rpeNote",
                 previousE1RmKg = previousE1Rm,
-                projectedE1RmKg = projectedE1Rm
+                projectedE1RmKg = projectedE1Rm,
+                messageId = "Siap naik beban! Tambah +$deltaDisp (target repetisi tercapai di sesi sebelumnya)",
+                messageEn = "Progression ready! Add +$deltaDisp (target reps reached in previous session)"
             )
         }
 
         // Case 3: Inside Target Rep Range -> Progress Reps
+        val lastDisp = formatUnitWeight(lastWeight, weightUnit)
         if (minReps >= lowerRep) {
             if (avgRpe != null && avgRpe >= 9.5) {
                 return ProgressionAdvice.MaintainOrConsolidate(
@@ -178,7 +195,9 @@ object ProgressionAdvisor {
                     details = "Working in range ($minReps reps) at near-limit RPE ${((avgRpe * 10).roundToInt() / 10.0)}. Consolidate form before adding reps",
                     detailsId = "Masuk rentang ($minReps rep) dengan RPE batas ${((avgRpe * 10).roundToInt() / 10.0)}. Konsolidasi teknik sebelum tambah rep",
                     previousE1RmKg = previousE1Rm,
-                    projectedE1RmKg = previousE1Rm
+                    projectedE1RmKg = previousE1Rm,
+                    messageId = "Konsolidasi beban $lastDisp. Prioritaskan teknik dan kontrol gerakan",
+                    messageEn = "Consolidate at $lastDisp. Prioritize form and tempo control"
                 )
             }
 
@@ -201,7 +220,9 @@ object ProgressionAdvisor {
                 details = "Averaged ${((avgReps * 10).roundToInt() / 10.0)} reps. Next step: target $nextTargetRep reps before increasing weight",
                 detailsId = "Rata-rata ${((avgReps * 10).roundToInt() / 10.0)} rep. Target berikutnya: $nextTargetRep rep sebelum menaikkan beban",
                 previousE1RmKg = previousE1Rm,
-                projectedE1RmKg = projectedE1Rm
+                projectedE1RmKg = projectedE1Rm,
+                messageId = "Pertahankan beban $lastDisp, fokus tambah repetisi (target: $nextTargetRep rep)",
+                messageEn = "Maintain $lastDisp, aim for target $nextTargetRep reps"
             )
         }
 
@@ -212,7 +233,9 @@ object ProgressionAdvisor {
             details = "Completed $minReps reps (target: $lowerRep-$upperRep). Maintain load, focus on execution",
             detailsId = "Selesai $minReps rep (target: $lowerRep-$upperRep). Pertahankan beban, fokus pada eksekusi",
             previousE1RmKg = previousE1Rm,
-            projectedE1RmKg = previousE1Rm
+            projectedE1RmKg = previousE1Rm,
+            messageId = "Konsolidasi beban $lastDisp. Prioritaskan teknik dan kontrol gerakan",
+            messageEn = "Consolidate at $lastDisp. Prioritize form and tempo control"
         )
     }
 }

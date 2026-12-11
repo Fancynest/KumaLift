@@ -7,6 +7,8 @@ import com.bearbones.kumalift.core.localization.LocalStrings
 @Composable
 expect fun rememberDataExportLauncher(
     strings: AppStrings = LocalStrings.current,
+    mimeType: String = "application/json",
+    successMessage: String? = null,
     onExportResult: (Boolean, String) -> Unit
 ): (fileName: String, content: String) -> Unit
 

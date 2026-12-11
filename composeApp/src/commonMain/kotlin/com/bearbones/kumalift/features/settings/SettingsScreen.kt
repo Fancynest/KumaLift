@@ -3577,6 +3577,14 @@ private fun ExportImportDataPage(
         }
     }
 
+    val csvExportLauncher = rememberDataExportLauncher(
+        strings = s,
+        mimeType = "text/csv",
+        successMessage = s.csvFileSavedSuccess
+    ) { _, msg ->
+        statusMessage = msg
+    }
+
     val exportLauncher = rememberDataExportLauncher(strings = s) { success, msg ->
         statusMessage = msg
         if (success) {
@@ -4542,12 +4550,11 @@ private fun ExportImportDataPage(
                                         isDataOperationRunning = true
                                         coroutineScope.launch {
                                             try {
-                                                val csvFiles = withContext(Dispatchers.Default) {
-                                                    backupManager.exportCsvFiles(settings)
+                                                val csvBundle = withContext(Dispatchers.Default) {
+                                                    backupManager.exportCombinedCsv(settings)
                                                 }
-                                                val workoutsCsv = csvFiles["workouts.csv"] ?: ""
                                                 val now = currentEpochMillis()
-                                                exportLauncher("kumalift_workouts_$now.csv", workoutsCsv)
+                                                csvExportLauncher("kumalift_export_$now.csv", csvBundle)
                                             } finally {
                                                 isDataOperationRunning = false
                                             }

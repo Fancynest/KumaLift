@@ -1,12 +1,34 @@
 package com.bearbones.kumalift.core.util
 
+import com.bearbones.kumalift.core.localization.resolveAppStrings
 import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.DateFormatPreference
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 fun currentEpochMillis(): Long = Clock.System.now().toEpochMilliseconds()
+
+fun formatShortEpochDate(
+    epochMs: Long,
+    pref: DateFormatPreference = DateFormatPreference.SYSTEM,
+    language: AppLanguage = AppLanguage.SYSTEM,
+    timeZone: TimeZone = TimeZone.currentSystemDefault()
+): String {
+    val strings = resolveAppStrings(language)
+    if (epochMs <= 0L) return strings.todayShortLabel
+    val dt = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone)
+    return when (pref) {
+        DateFormatPreference.DMY -> "${dt.dayOfMonth.toString().padStart(2, '0')}/${dt.monthNumber.toString().padStart(2, '0')}/${dt.year}"
+        DateFormatPreference.MDY -> "${dt.monthNumber.toString().padStart(2, '0')}/${dt.dayOfMonth.toString().padStart(2, '0')}/${dt.year}"
+        DateFormatPreference.YMD -> "${dt.year}-${dt.monthNumber.toString().padStart(2, '0')}-${dt.dayOfMonth.toString().padStart(2, '0')}"
+        DateFormatPreference.SYSTEM -> {
+            val month = strings.monthNamesFull.getOrElse(dt.monthNumber - 1) { "" }.take(3)
+            if (month.isNotBlank()) "$month ${dt.dayOfMonth}" else "${dt.dayOfMonth}/${dt.monthNumber}"
+        }
+    }
+}
 
 fun formatEpochToDateString(epochMs: Long, language: AppLanguage = AppLanguage.SYSTEM): String {
     val instant = Instant.fromEpochMilliseconds(epochMs)

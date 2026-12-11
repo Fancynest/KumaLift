@@ -1,5 +1,9 @@
 package com.bearbones.kumalift.domain.model
 
+import kotlinx.datetime.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+
 enum class StrengthTier {
     BEGINNER,
     NOVICE,
@@ -21,9 +25,16 @@ data class StrengthLevelAssessment(
 }
 
 object StrengthLevelEvaluator {
-    private val BIRTH_YEAR_REGEX = Regex("""\b(19\d{2}|20[0-2]\d)\b""")
+    private val BIRTH_YEAR_REGEX = Regex("""\b(19\d{2}|20\d{2})\b""")
 
-    fun extractBirthYear(birthday: String?, explicitBirthYear: Int? = null, currentYear: Int = 2026): Int? {
+    fun currentSystemYear(): Int =
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).year
+
+    fun extractBirthYear(
+        birthday: String?,
+        explicitBirthYear: Int? = null,
+        currentYear: Int = currentSystemYear()
+    ): Int? {
         if (explicitBirthYear != null && explicitBirthYear in 1910..(currentYear - 5)) {
             return explicitBirthYear
         }
@@ -38,7 +49,7 @@ object StrengthLevelEvaluator {
         exercise: Exercise,
         profile: ProfileSettings?,
         bestOneRepMaxKgOverride: Double? = null,
-        currentYear: Int = 2026
+        currentYear: Int = currentSystemYear()
     ): StrengthLevelAssessment {
         val hasSex = profile != null && profile.sex != AthleteSex.UNSPECIFIED
         val resolvedBirthYear = extractBirthYear(profile?.birthday, profile?.birthYear, currentYear)

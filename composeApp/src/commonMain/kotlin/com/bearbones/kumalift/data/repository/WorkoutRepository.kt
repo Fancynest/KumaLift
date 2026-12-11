@@ -203,7 +203,10 @@ class PersonalRecordRepository(
     initialPrs: List<PersonalRecord> = emptyList(),
     private val databaseRepo: KumaDatabaseRepository? = null,
     private val calculationSettingsProvider: () -> CalculationSettings = { CalculationSettings() },
-    private val dateFormatProvider: () -> DateFormatPreference = { DateFormatPreference.SYSTEM }
+    private val dateFormatProvider: () -> DateFormatPreference = { DateFormatPreference.SYSTEM },
+    private val languageProvider: () -> com.bearbones.kumalift.domain.model.AppLanguage = {
+        com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
+    }
 ) {
     private val _prs = MutableStateFlow(
         sanitizeInitialPrs(initialPrs, calculationSettingsProvider(), databaseRepo)
@@ -212,7 +215,11 @@ class PersonalRecordRepository(
 
     fun reloadFromDatabase() {
         val db = databaseRepo ?: return
-        _prs.value = sanitizeInitialPrs(db.getAllPersonalRecords(), calculationSettingsProvider(), db)
+        _prs.value = sanitizeInitialPrs(
+            db.getAllPersonalRecords(dateFormatProvider(), languageProvider()),
+            calculationSettingsProvider(),
+            db
+        )
     }
 
     companion object {
@@ -532,21 +539,8 @@ class PersonalRecordRepository(
         }
     }
 
-    private fun formatDateEpoch(epochMs: Long, pref: DateFormatPreference = DateFormatPreference.SYSTEM): String {
-        if (epochMs <= 0L) return "Today"
-        val instant = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMs)
-        val dt = instant.toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
-        return when (pref) {
-            DateFormatPreference.DMY -> "${dt.dayOfMonth.toString().padStart(2, '0')}/${dt.monthNumber.toString().padStart(2, '0')}/${dt.year}"
-            DateFormatPreference.MDY -> "${dt.monthNumber.toString().padStart(2, '0')}/${dt.dayOfMonth.toString().padStart(2, '0')}/${dt.year}"
-            DateFormatPreference.YMD -> "${dt.year}-${dt.monthNumber.toString().padStart(2, '0')}-${dt.dayOfMonth.toString().padStart(2, '0')}"
-            DateFormatPreference.SYSTEM -> {
-                val monthNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-                val month = monthNames.getOrElse(dt.monthNumber - 1) { "Jan" }
-                "$month ${dt.dayOfMonth}"
-            }
-        }
-    }
+    private fun formatDateEpoch(epochMs: Long, pref: DateFormatPreference = DateFormatPreference.SYSTEM): String =
+        com.bearbones.kumalift.core.util.formatShortEpochDate(epochMs, pref, languageProvider())
 }
 
 class WorkoutRepository(

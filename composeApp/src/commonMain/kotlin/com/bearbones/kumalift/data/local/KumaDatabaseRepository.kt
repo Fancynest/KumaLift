@@ -263,7 +263,12 @@ class KumaDatabaseRepository(
     // PERSONAL RECORDS
     // ==========================================
 
-    fun getAllPersonalRecords(): List<PersonalRecord> {
+    fun getAllPersonalRecords(
+        dateFormat: com.bearbones.kumalift.domain.model.DateFormatPreference =
+            com.bearbones.kumalift.domain.model.DateFormatPreference.SYSTEM,
+        language: com.bearbones.kumalift.domain.model.AppLanguage =
+            com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
+    ): List<PersonalRecord> {
         return queries.selectAllPrs().executeAsList().map { row ->
             PersonalRecord(
                 exerciseId = row.exerciseId,
@@ -271,7 +276,7 @@ class KumaDatabaseRepository(
                 weightKg = row.weightKg,
                 reps = row.reps.toInt(),
                 estimated1RmKg = row.estimated1RmKg,
-                dateAchieved = formatDateEpoch(row.dateAchievedEpochMs),
+                dateAchieved = com.bearbones.kumalift.core.util.formatShortEpochDate(row.dateAchievedEpochMs, dateFormat, language),
                 deltaWeightKg = row.deltaWeightKg,
                 prTier = row.prTier,
                 dateAchievedEpochMs = row.dateAchievedEpochMs,
@@ -319,14 +324,8 @@ class KumaDatabaseRepository(
         notifyWidgets()
     }
 
-    private fun formatDateEpoch(epochMs: Long): String {
-        if (epochMs <= 0L) return "Today"
-        val instant = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMs)
-        val dt = instant.toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
-        val monthNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-        val month = monthNames.getOrElse(dt.monthNumber - 1) { "Jan" }
-        return "$month ${dt.dayOfMonth}"
-    }
+    private fun formatDateEpoch(epochMs: Long): String =
+        com.bearbones.kumalift.core.util.formatShortEpochDate(epochMs)
 
     // ==========================================
     // CUSTOM EXERCISES

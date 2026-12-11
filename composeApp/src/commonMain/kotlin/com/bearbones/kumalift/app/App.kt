@@ -134,10 +134,14 @@ private object AppGraphCache {
         val deps = loadDeps()
         cached?.takeIf { it.deps === deps }?.let { return it }
         val prRepo = PersonalRecordRepository(
-            initialPrs = deps.databaseRepo.getAllPersonalRecords(),
+            initialPrs = deps.databaseRepo.getAllPersonalRecords(
+                dateFormat = deps.settingsRepository.settings.value.units.dateFormat,
+                language = deps.settingsRepository.settings.value.appearance.language
+            ),
             databaseRepo = deps.databaseRepo,
             calculationSettingsProvider = { deps.settingsRepository.settings.value.calculations },
-            dateFormatProvider = { deps.settingsRepository.settings.value.units.dateFormat }
+            dateFormatProvider = { deps.settingsRepository.settings.value.units.dateFormat },
+            languageProvider = { deps.settingsRepository.settings.value.appearance.language }
         )
         val photoRepo = ProgressPhotoRepository(
             initialPhotos = deps.databaseRepo.getAllProgressPhotos(),

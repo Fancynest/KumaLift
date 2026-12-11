@@ -513,6 +513,29 @@ class BugRegressionAndroidTests {
         )
         assertTrue(api31Droplet > api33Droplet)
 
+        // Android 12 non-AGSL capsule stays sleek (reduced vertical bulge) & skips redundant Layer 3 Haze
+        val (agslW, agslH) = com.bearbones.kumalift.core.designsystem.resolveGlassDropletSwellScale(
+            com.bearbones.kumalift.core.designsystem.GlassRenderTier.AGSL_REFRACTION_AND_BLUR,
+            motionProgress = 1f,
+            travelStretch = 0.1f
+        )
+        val (api31W, api31H) = com.bearbones.kumalift.core.designsystem.resolveGlassDropletSwellScale(
+            com.bearbones.kumalift.core.designsystem.GlassRenderTier.ANDROID_RENDEREFFECT_SATURATION,
+            motionProgress = 1f,
+            travelStretch = 0.1f
+        )
+        assertTrue(api31H < agslH && api31W < agslW)
+        assertFalse(
+            com.bearbones.kumalift.core.designsystem.shouldApplyLayer3ExtraHaze(
+                com.bearbones.kumalift.core.designsystem.GlassRenderTier.ANDROID_RENDEREFFECT_SATURATION
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.designsystem.shouldApplyLayer3ExtraHaze(
+                com.bearbones.kumalift.core.designsystem.GlassRenderTier.AGSL_REFRACTION_AND_BLUR
+            )
+        )
+
         // 2. Floating timer controls enforce >= 48dp minimum touch targets and localized TalkBack descriptions
         assertTrue(com.bearbones.kumalift.features.timer.FLOATING_TIMER_MIN_TOUCH_TARGET_DP >= 48)
         assertTrue(com.bearbones.kumalift.core.localization.EnStrings.decreaseTimerDurationDesc.isNotBlank())

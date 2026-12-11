@@ -57,10 +57,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -289,6 +293,18 @@ fun GlassNavBar(
             }
         )
 
+        val hasMeasuredRow = items.isNotEmpty() && rowWidthPx > 0
+        val padPx = with(density) { 6.dp.toPx() }
+        val baseTabHeightPx = if (rowHeightPx > 0) rowHeightPx.toFloat() else with(density) { 56.dp.toPx() }
+        val slotWidthPx = if (items.isNotEmpty()) rowWidthPx.toFloat() / items.size else 0f
+        val (widthSwell, heightSwell) = resolveGlassDropletSwellScale(renderTier, motionProgress, travelStretch)
+        val snappedWidthPx = (slotWidthPx * widthSwell).roundToInt().coerceAtLeast(1)
+        val snappedHeightPx = (baseTabHeightPx * heightSwell).roundToInt().coerceAtLeast(1)
+        val centerX = padPx + (animatedSlot + 0.5f) * slotWidthPx
+        val centerY = padPx + baseTabHeightPx * 0.5f
+        val snappedLeftPx = (centerX - snappedWidthPx * 0.5f).roundToInt()
+        val snappedTopPx = (centerY - snappedHeightPx * 0.5f).roundToInt()
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -398,10 +414,47 @@ fun GlassNavBar(
                     )
                 }
 
-                // Layer 2: Base neutral tabs + offscreen active-tinted tabs layer for the refracting lens
+                // Hidden accent-colored copy in full outer-pill coordinates so Layer 3 aligns 1:1 with Layer 1
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clearAndSetSemantics {}
+                        .drawWithContent {
+                            accentTabsLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                        .padding(6.dp)
+                ) {
+                    GlassNavTabRow(
+                        items = items,
+                        iconColor = glass.activeIconTint,
+                        labelColor = glass.activeIconTint,
+                        labelFontWeight = FontWeight.SemiBold,
+                        interactive = false,
+                        onTabActivated = {}
+                    )
+                }
+
+                // Layer 2: Base neutral tabs with the active droplet capsule punched out via DstOut
+                // so white base labels/icons never double-expose underneath the translucent lens.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            if (hasMeasuredRow) {
+                                val r = (snappedHeightPx * 0.5f).coerceAtLeast(1f)
+                                drawRoundRect(
+                                    color = Color.Black,
+                                    topLeft = Offset(snappedLeftPx.toFloat(), snappedTopPx.toFloat()),
+                                    size = Size(snappedWidthPx.toFloat(), snappedHeightPx.toFloat()),
+                                    cornerRadius = CornerRadius(r, r),
+                                    blendMode = BlendMode.DstOut
+                                )
+                            }
+                        }
                         .padding(6.dp)
                         .onSizeChanged {
                             rowWidthPx = it.width
@@ -470,33 +523,11 @@ fun GlassNavBar(
                             )
                         }
                 ) {
-                    // Hidden accent-colored copy recorded for the lens droplet overlay (invisible outside lens)
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clearAndSetSemantics {}
-                            .drawWithContent {
-                                accentTabsLayer.record {
-                                    this@drawWithContent.drawContent()
-                                }
-                            }
-                    ) {
-                        GlassNavTabRow(
-                            items = items,
-                            iconColor = glass.activeIconTint,
-                            labelColor = glass.activeIconTint,
-                            labelFontWeight = FontWeight.SemiBold,
-                            interactive = false,
-                            onTabActivated = {}
-                        )
-                    }
-
-                    // Visible neutral base row (tinted & refracted dynamically when covered by droplet lens)
                     GlassNavTabRow(
                         items = items,
                         iconColor = colors.textPreview,
                         labelColor = colors.textPreview,
-                        labelFontWeight = FontWeight.Medium,
+                        labelFontWeight = FontWeight.SemiBold,
                         interactive = true,
                         onTabActivated = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -505,18 +536,8 @@ fun GlassNavBar(
                 }
             }
 
-            // Layer 3: Unclipped swelling optical liquid-glass droplet lens over the active/sliding tab
-            if (items.isNotEmpty() && rowWidthPx > 0) {
-                val padPx = with(density) { 6.dp.toPx() }
-                val baseTabHeightPx = if (rowHeightPx > 0) rowHeightPx.toFloat() else with(density) { 56.dp.toPx() }
-                val slotWidthPx = rowWidthPx.toFloat() / items.size
-
-                val pillWidthPx = slotWidthPx * (1.02f + 0.22f * motionProgress + travelStretch)
-                val pillHeightPx = baseTabHeightPx * (1.0f + 0.20f * motionProgress)
-                val centerX = padPx + (animatedSlot + 0.5f) * slotWidthPx
-                val centerY = padPx + baseTabHeightPx * 0.5f
-                val pillLeftPx = centerX - pillWidthPx * 0.5f
-                val pillTopPx = centerY - pillHeightPx * 0.5f
+            // Layer 3: Swelling optical liquid-glass droplet lens over the active/sliding tab
+            if (hasMeasuredRow) {
                 val dropletGlazeAlpha = resolveGlassDropletFillAlpha(renderTier, colors.isDark, motionProgress)
                 val dropletGlaze = Color.White.copy(alpha = dropletGlazeAlpha)
                 val protrudingVeil = if (colors.isDark) {
@@ -527,9 +548,9 @@ fun GlassNavBar(
 
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(pillLeftPx.roundToInt(), pillTopPx.roundToInt()) }
-                        .width(with(density) { pillWidthPx.toDp() })
-                        .height(with(density) { pillHeightPx.toDp() })
+                        .offset { IntOffset(snappedLeftPx, snappedTopPx) }
+                        .width(with(density) { snappedWidthPx.toDp() })
+                        .height(with(density) { snappedHeightPx.toDp() })
                         .softGlassShadow(
                             cornerRadius = 38.dp,
                             shadowColor = glass.outerShadow.copy(
@@ -552,7 +573,7 @@ fun GlassNavBar(
                                     1.0f to glass.bottomHighlight.copy(alpha = (glass.bottomHighlight.alpha + 0.18f * motionProgress).coerceIn(0f, 1f))
                                 ),
                                 topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-                                size = androidx.compose.ui.geometry.Size(
+                                size = Size(
                                     (w - strokePx).coerceAtLeast(1f),
                                     (h - strokePx).coerceAtLeast(1f)
                                 ),
@@ -571,24 +592,30 @@ fun GlassNavBar(
                             lightOffsetY = lightDir.y,
                             centerZoom = 0.0f + 0.09f * motionProgress
                         )
-                        .hazeEffect(
-                            state = hazeState,
-                            style = HazeStyle(
-                                backgroundColor = Color.Transparent,
-                                tints = listOf(HazeTint(protrudingVeil)),
-                                blurRadius = 2.dp,
-                                noiseFactor = 0f,
-                                fallbackTint = HazeTint(protrudingVeil)
-                            )
-                        ) {
-                            blurEnabled = HazeDefaults.blurEnabled()
-                        }
+                        .then(
+                            if (shouldApplyLayer3ExtraHaze(renderTier)) {
+                                Modifier.hazeEffect(
+                                    state = hazeState,
+                                    style = HazeStyle(
+                                        backgroundColor = Color.Transparent,
+                                        tints = listOf(HazeTint(protrudingVeil)),
+                                        blurRadius = 2.dp,
+                                        noiseFactor = 0f,
+                                        fallbackTint = HazeTint(protrudingVeil)
+                                    )
+                                ) {
+                                    blurEnabled = HazeDefaults.blurEnabled()
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .drawWithContent {
-                            translate(left = -pillLeftPx, top = -pillTopPx) {
+                            translate(left = -snappedLeftPx.toFloat(), top = -snappedTopPx.toFloat()) {
                                 drawLayer(backdropLayer)
                             }
                             drawRect(color = dropletGlaze)
-                            translate(left = padPx - pillLeftPx, top = padPx - pillTopPx) {
+                            translate(left = -snappedLeftPx.toFloat(), top = -snappedTopPx.toFloat()) {
                                 drawLayer(accentTabsLayer)
                             }
                         }
@@ -689,8 +716,21 @@ internal fun resolveGlassDropletFillAlpha(
         0.28f + 0.14f * motionProgress
     }
     else -> if (isDark) {
-        0.22f + 0.10f * motionProgress
+        0.13f + 0.05f * motionProgress
     } else {
-        0.64f + 0.14f * motionProgress
+        0.58f + 0.12f * motionProgress
     }
 }
+
+internal fun resolveGlassDropletSwellScale(
+    tier: GlassRenderTier,
+    motionProgress: Float,
+    travelStretch: Float
+): Pair<Float, Float> = if (tier == GlassRenderTier.AGSL_REFRACTION_AND_BLUR) {
+    (1.02f + 0.22f * motionProgress + travelStretch) to (1.0f + 0.20f * motionProgress)
+} else {
+    (1.02f + 0.08f * motionProgress + travelStretch * 0.5f) to (1.0f + 0.04f * motionProgress)
+}
+
+internal fun shouldApplyLayer3ExtraHaze(tier: GlassRenderTier): Boolean =
+    tier == GlassRenderTier.AGSL_REFRACTION_AND_BLUR

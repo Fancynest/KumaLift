@@ -1,0 +1,242 @@
+package com.bearbones.kumalift.qa
+
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.bearbones.kumalift.data.export.DataBackupManager
+import com.bearbones.kumalift.data.local.KumaDatabaseRepository
+import com.bearbones.kumalift.data.repository.PersonalRecordRepository
+import com.bearbones.kumalift.database.KumaDatabase
+import com.bearbones.kumalift.domain.model.CalculationSettings
+import com.bearbones.kumalift.domain.model.Equipment
+import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.MovementType
+import com.bearbones.kumalift.domain.model.MuscleGroup
+import com.bearbones.kumalift.domain.model.PrMetricType
+import com.bearbones.kumalift.domain.model.SecuritySettings
+import com.bearbones.kumalift.domain.model.SetLog
+import com.bearbones.kumalift.domain.model.TrainingGoal
+import com.bearbones.kumalift.domain.model.TrainingProgram
+import com.bearbones.kumalift.domain.model.UserSettings
+import com.bearbones.kumalift.domain.model.Workout
+import com.bearbones.kumalift.domain.model.WorkoutExercise
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Phase 1 QA regression tests for SQLite, backup security, repository PR logic, and Android platform issues.
+ * Ignored during Phase 1 audit freeze; un-ignore per bug during Phase 2 fixes.
+ */
+class BugRegressionAndroidTests {
+
+    private lateinit var driver: JdbcSqliteDriver
+    private lateinit var database: KumaDatabase
+    private lateinit var repository: KumaDatabaseRepository
+
+    @BeforeTest
+    fun setup() {
+        driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        KumaDatabase.Schema.create(driver)
+        database = KumaDatabase(driver)
+        repository = KumaDatabaseRepository(database)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        driver.close()
+    }
+
+    @Ignore("BUG-001: App.kt:117 & DatabaseDriverFactory.android.kt run ~6.3s sync main-thread I/O on cold start")
+    @Test
+    fun bug001_coldStartup_mustNotPerformBlockingDiskIoOnMainThread() {
+        fail("BUG-001: Requires Android instrumentation / StrictMode harness; observed ~6330ms DiskReadViolation on vivo 2019")
+    }
+
+    @Ignore("BUG-002: DatabaseDriverFactory.android.kt never enables PRAGMA foreign_keys = ON and uses 0 .sqm migrations")
+    @Test
+    fun bug002_sqliteForeignKeysPragma_mustNotCascadeOrphanChildWhenDisabled() {
+        val fkEnabled = driver.executeQuery(
+            identifier = null,
+            sql = "PRAGMA foreign_keys;",
+            mapper = { cursor ->
+                val v = if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L
+                QueryResult.Value(v)
+            },
+            parameters = 0
+        ).value
+        assertEquals(1L, fkEnabled, "BUG-002: SQLite PRAGMA foreign_keys is OFF by default")
+    }
+
+    @Ignore("BUG-003: AutoBackupRunner exports plaintext KLBK (password=null); pinHash & safety_snapshots plaintext")
+    @Test
+    fun bug003_autoBackupDefaultExportPackage_mustNotExposePlaintextPinHash() {
+        val backupManager = DataBackupManager(repository)
+        val settingsWithPin = UserSettings(
+            security = SecuritySettings(pinHash = "secret_sha256_pin_98765")
+        )
+        val exportedText = backupManager.exportPackage(settingsWithPin, password = null).decodeToString()
+        assertFalse(
+            exportedText.contains("secret_sha256_pin_98765"),
+            "BUG-003: AutoBackup/unencrypted export exposes security.pinHash in plaintext"
+        )
+    }
+
+    @Ignore("BUG-004: wipeAllUserData leaves kumalift_ai_secrets, kumalift_reminders, and filesDir/custom_sounds intact")
+    @Test
+    fun bug004_wipeAllUserData_mustClearAiSecretsReminderPrefsAndCustomMediaFiles() {
+        fail("BUG-004: Requires Android Context; confirmed on vivo 2019 where secrets XML & custom_sounds survived wipe")
+    }
+
+    @Ignore("BUG-005: KumaDatabaseRepository.kt:556-563 truncates activeDays via .take(3)")
+    @Test
+    fun bug005_trainingProgramActiveDays_mustNotTruncatePastThreeDays() {
+        val sixDaySplit = TrainingProgram(
+            id = "prog_6day",
+            name = "Push Pull Legs 6x",
+            category = TrainingGoal.HYPERTROPHY,
+            targetDaysPerWeek = 6,
+            activeDays = listOf(1, 2, 3, 4, 5, 6)
+        )
+        repository.saveTrainingProgram(sixDaySplit)
+        val reloaded = repository.getAllTrainingPrograms().firstOrNull { it.id == "prog_6day" }
+        assertEquals(
+            listOf(1, 2, 3, 4, 5, 6),
+            reloaded?.activeDays,
+            "BUG-005: KumaDatabaseRepository.parseActiveDays/formatActiveDays truncates activeDays with .take(3)"
+        )
+    }
+
+    @Ignore("BUG-006: KumaAiAgentService.kt:892-929 / AiHttpClient allow unfiltered SSRF URLs & unbounded response reads")
+    @Test
+    fun bug006_fetchWebPage_mustRejectPrivateIpsAndCapResponseSize() {
+        fail("BUG-006: Requires extractable URL/size validator in AiHttpClient.android.kt")
+    }
+
+    @Ignore("BUG-007: Process death drops active timer UI while pending_rest_timer alarm remains armed")
+    @Test
+    fun bug007_restTimerProcessDeathAndExactAlarmRevoke_mustRehydrateOrCancelCleanly() {
+        fail("BUG-007: Confirmed on vivo 2019 via am crash (UI lost timer while ACTION_REST_TIMER_EXPIRED stayed armed)")
+    }
+
+    @Ignore("BUG-008: PendingIntent requestCode=0 collision & KumaWidgetWallpaper missing READ_EXTERNAL_STORAGE request")
+    @Test
+    fun bug008_pendingIntentCollisionsAndWallpaperStoragePermission_requiresAndroidHarness() {
+        fail("BUG-008: AutoBackupService:229 & WorkoutReminderReceiver:95 share rc=0; KumaWidgetWallpaper lacks permission grant")
+    }
+
+    @Ignore("BUG-009: recomputePersonalRecordsForExercise drops Set Vol PR when Weight PR exists")
+    @Test
+    fun bug009_recomputePr_withAllMetricsAndSinglePrMode_mustRetainSetVolumePr() {
+        val bench = Exercise(
+            id = "ex_bench",
+            name = "Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val workout = Workout(
+            id = "w_pr_check",
+            title = "Chest Day",
+            startTimeEpochMs = 1_796_900_000_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_bench",
+                    exercise = bench,
+                    sets = listOf(
+                        SetLog(id = "s_heavy", setNumber = 1, weightKg = 100.0, reps = 1, isCompleted = true),
+                        SetLog(id = "s_vol", setNumber = 2, weightKg = 70.0, reps = 12, isCompleted = true)
+                    )
+                )
+            )
+        )
+        val calcSettings = CalculationSettings(
+            repRangePrs = false,
+            prMetrics = setOf(PrMetricType.WEIGHT, PrMetricType.E1RM, PrMetricType.SET_VOLUME)
+        )
+        val prRepo = PersonalRecordRepository(
+            databaseRepo = repository,
+            calculationSettingsProvider = { calcSettings }
+        )
+        prRepo.recomputePersonalRecordsForExercise("ex_bench", listOf(workout), calcSettings)
+
+        val prs = prRepo.personalRecords.value.filter { it.exerciseId == "ex_bench" }
+        assertTrue(
+            prs.any { it.prTier == "Set Vol PR" || (it.weightKg == 70.0 && it.reps == 12) },
+            "BUG-009: recomputePersonalRecordsForExercise drops Set Vol PR when Weight PR exists"
+        )
+    }
+
+    @Ignore("BUG-009: repRangePrs=true discards e1RM/Set Vol PRs, Exercise.currentPrWeightKg baseline & leaves SetLog.isPr stale")
+    @Test
+    fun bug009_recomputePr_withRepRangePrsTrue_mustPreserveE1rmAndSetIsPrFlag() {
+        val bench = Exercise(
+            id = "ex_bench_2",
+            name = "Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND,
+            currentPrWeightKg = 110.0,
+            currentPrReps = 1
+        )
+        val workout = Workout(
+            id = "w_pr_check_2",
+            title = "Chest Volume",
+            startTimeEpochMs = 1_796_900_000_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_bench_2",
+                    exercise = bench,
+                    sets = listOf(
+                        SetLog(id = "s_heavy_2", setNumber = 1, weightKg = 100.0, reps = 5, isCompleted = true, isPr = false)
+                    )
+                )
+            )
+        )
+        val calcSettings = CalculationSettings(
+            repRangePrs = true,
+            prMetrics = setOf(PrMetricType.WEIGHT, PrMetricType.E1RM, PrMetricType.SET_VOLUME)
+        )
+        val prRepo = PersonalRecordRepository(
+            databaseRepo = repository,
+            calculationSettingsProvider = { calcSettings }
+        )
+        prRepo.recomputePersonalRecordsForExercise("ex_bench_2", listOf(workout), calcSettings)
+
+        val prs = prRepo.personalRecords.value.filter { it.exerciseId == "ex_bench_2" }
+        assertTrue(
+            prs.any { it.prTier == "e1RM PR" || it.prTier == "Set Vol PR" },
+            "BUG-009: repRangePrs=true discards e1RM and Set Volume PR records"
+        )
+    }
+
+    @Ignore("BUG-014: Notification channel naturalImportance=2 / ongoingWorkout mask / SoundManager preview bypass")
+    @Test
+    fun bug014_notificationChannelAndSoundPolicy_requiresAndroidContext() {
+        fail("BUG-014: Confirmed on vivo 2019 (rest_timer_alert_silent_v2 importance=2, mLockscreenVisibility=-1000)")
+    }
+
+    @Ignore("BUG-017: Camera/Picker/AI/Modal in-memory states lost across process death; ProgressPhotos orphans files")
+    @Test
+    fun bug017_inMemoryMediaAndNavigationState_requiresProcessDeathInstrumentation() {
+        fail("BUG-017: pendingCameraFile / DataFilePicker.pendingContent / pendingNewPhotoPath not persisted via SavedState")
+    }
+
+    @Ignore("BUG-019: Android 12 API 31 GlassNavBar fallback, hardcoded SettingsScreen:3199 surface, <48dp timer controls")
+    @Test
+    fun bug019_android12BlurAndTouchTargets_requiresUiHarness() {
+        fail("BUG-019: Verified on vivo 2019 (FloatingTimer +30s width=39.5dp, -15s width=42.5dp, NAF controls)")
+    }
+
+    @Ignore("BUG-020: KumaWidgetMidnightWorker scheduled with 0 widgets; CSV saves '.csv.json' discarding 5 of 6 CSVs")
+    @Test
+    fun bug020_midnightWorkerAndCsvFilenameBug_requiresAndroidHarness() {
+        fail("BUG-020: Verified on vivo 2019 (WorkManager job #u0a203/9 active with 0 widgets; CSV saved as .csv.json)")
+    }
+}

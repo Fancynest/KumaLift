@@ -1,0 +1,218 @@
+package com.bearbones.kumalift.qa
+
+import com.bearbones.kumalift.core.localization.EnStrings
+import com.bearbones.kumalift.core.timer.RestTimer
+import com.bearbones.kumalift.core.util.OneRepMaxCalculator
+import com.bearbones.kumalift.core.util.VolumeCalculator
+import com.bearbones.kumalift.domain.model.CalculationSettings
+import com.bearbones.kumalift.domain.model.Equipment
+import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.MovementType
+import com.bearbones.kumalift.domain.model.MuscleGroup
+import com.bearbones.kumalift.domain.model.MuscleVolumeCalculator
+import com.bearbones.kumalift.domain.model.ProgressionAdvisor
+import com.bearbones.kumalift.domain.model.SetLog
+import com.bearbones.kumalift.domain.model.SetType
+import com.bearbones.kumalift.domain.model.StrengthLevelEvaluator
+import com.bearbones.kumalift.domain.model.TrainingGoal
+import com.bearbones.kumalift.domain.model.UserSettings
+import com.bearbones.kumalift.domain.model.Workout
+import com.bearbones.kumalift.domain.model.WorkoutExercise
+import com.bearbones.kumalift.domain.model.WorkoutWidgetSnapshot
+import com.bearbones.kumalift.domain.model.WorkoutWidgetSnapshotCalculator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.datetime.TimeZone
+import kotlin.test.Ignore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Phase 1 QA regression tests reproducing confirmed KumaLift bugs.
+ * Ignored during Phase 1 audit freeze; un-ignore per bug during Phase 2 fixes.
+ */
+class BugRegressionCommonTests {
+
+    private fun sampleExercise(id: String = "ex_bench") = Exercise(
+        id = id,
+        name = "Barbell Bench Press",
+        primaryMuscle = MuscleGroup.CHEST,
+        equipment = Equipment.BARBELL,
+        movementType = MovementType.COMPOUND
+    )
+
+    @Ignore("BUG-010: WorkoutWidgetSnapshotCalculator.kt:167 omits < weekEndMs bound")
+    @Test
+    fun bug010_weeklyWidgetSnapshot_mustExcludeFutureWorkouts() {
+        val nowMs = 1_796_964_000_000L
+        val futureMs = nowMs + 14L * 86_400_000L
+        val futureWorkout = Workout(
+            id = "w_future",
+            title = "Future Session",
+            startTimeEpochMs = futureMs,
+            endTimeEpochMs = futureMs + 3_600_000L,
+            durationSeconds = 3600L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_1",
+                    exercise = sampleExercise(),
+                    sets = listOf(SetLog(id = "s1", setNumber = 1, weightKg = 80.0, reps = 8, isCompleted = true))
+                )
+            )
+        )
+
+        val snapshot = WorkoutWidgetSnapshotCalculator.calculate(
+            activeWorkout = null,
+            completedWorkouts = listOf(futureWorkout),
+            personalRecords = emptyList(),
+            programs = emptyList(),
+            routines = emptyList(),
+            scheduledEvents = emptyList(),
+            settings = UserSettings(),
+            strings = EnStrings,
+            nowEpochMs = nowMs,
+            timeZone = TimeZone.UTC
+        ) as WorkoutWidgetSnapshot.Idle
+
+        assertEquals(0, snapshot.weeklyCompletedWorkouts, "BUG-010: future workouts must not inflate current week count")
+        assertTrue(snapshot.weeklyDays.none { it.isCompleted }, "BUG-010: future workouts must not mark current weekday dots done")
+    }
+
+    @Ignore("BUG-011: Workout.totalVolumeKg diverges from CalculationSettings-aware VolumeCalculator")
+    @Test
+    fun bug011_workoutTotalVolumeKg_mustMatchVolumeCalculatorSettings() {
+        val ex = sampleExercise()
+        val workout = Workout(
+            id = "w_vol",
+            title = "Mixed Sets",
+            startTimeEpochMs = 1_796_900_000_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_vol",
+                    exercise = ex,
+                    sets = listOf(
+                        SetLog(id = "s_warm", setNumber = 1, setType = SetType.WARMUP, weightKg = 60.0, reps = 10, isCompleted = true),
+                        SetLog(id = "s_drop", setNumber = 2, setType = SetType.DROP, weightKg = 40.0, reps = 10, isCompleted = true)
+                    )
+                )
+            )
+        )
+        val settings = CalculationSettings(includeWarmupInVolume = true, includeDropSetsInVolume = false)
+        val settingsAwareVolume = VolumeCalculator.calculateWorkoutVolumeKg(workout, settings)
+
+        assertEquals(
+            settingsAwareVolume,
+            workout.totalVolumeKg,
+            "BUG-011: Workout.totalVolumeKg disagrees with CalculationSettings-aware VolumeCalculator"
+        )
+    }
+
+    @Ignore("BUG-011: SetLog.estimated1RmEpley ignores CalculationSettings.maxRepsForEstimate")
+    @Test
+    fun bug011_setLogEstimated1Rm_mustMatchConfiguredMaxRepsThreshold() {
+        val highRepSet = SetLog(id = "s_20", setNumber = 1, weightKg = 100.0, reps = 20, isCompleted = true)
+        val calculator1Rm = OneRepMaxCalculator.calculate(weightKg = 100.0, reps = 20, maxReps = 10)
+        assertEquals(
+            calculator1Rm,
+            highRepSet.estimated1RmEpley,
+            "BUG-011: SetLog.estimated1RmEpley ignores maxReps threshold enforced by OneRepMaxCalculator"
+        )
+    }
+
+    @Ignore("BUG-012: ProgressionAdvisor hardcodes 'kg' unit strings")
+    @Test
+    fun bug012_progressionAdvice_mustNotHardcodeKgUnitString() {
+        val ex = sampleExercise()
+        val prevSets = listOf(
+            SetLog(id = "s1", setNumber = 1, weightKg = 60.0, reps = 10, rpe = 7.0, isCompleted = true),
+            SetLog(id = "s2", setNumber = 2, weightKg = 60.0, reps = 10, rpe = 7.0, isCompleted = true)
+        )
+        val advice = ProgressionAdvisor.advise(
+            exercise = ex,
+            previousSets = prevSets,
+            currentWeightKg = 60.0,
+            trainingGoal = TrainingGoal.HYPERTROPHY
+        )
+        assertFalse(
+            advice.messageEn.contains("kg", ignoreCase = true) && !advice.messageEn.contains("lb", ignoreCase = true),
+            "BUG-012: ProgressionAdvice hardcodes metric 'kg' with no unit awareness (${advice.messageEn})"
+        )
+    }
+
+    @Ignore("BUG-012: StrengthLevelEvaluator.kt:26,41 hardcodes currentYear = 2026")
+    @Test
+    fun bug012_strengthLevelEvaluator_defaultCurrentYearMustWorkPast2026() {
+        val birth2022 = StrengthLevelEvaluator.extractBirthYear(birthday = "2022-05-01")
+        assertEquals(2022, birth2022, "BUG-012: StrengthLevelEvaluator hardcodes currentYear = 2026 instead of resolving live year")
+    }
+
+    @Ignore("BUG-013: RestTimer header string stays frozen after addSeconds(+30s)")
+    @Test
+    fun bug013_restTimerAddTime_mustRefreshHeaderDurationLabel() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val timer = RestTimer(scope)
+            timer.start(seconds = 15, exerciseName = "Plank · 00:15")
+            timer.addSeconds(30)
+            val updated = timer.state.value
+            assertEquals(45, updated.totalSeconds)
+            assertEquals(
+                "Plank · 00:45",
+                updated.exerciseName,
+                "BUG-013: Floating timer header remained frozen at '${updated.exerciseName}' after +30s extension"
+            )
+            timer.stop()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Ignore("BUG-015: Dead settings & missing FirstDayOfWeek.SATURDAY selector require Compose/Helper instrumentation")
+    @Test
+    fun bug015_deadSettingsAndHealthSyncBypass_requiresUiHarness() {
+        fail("BUG-015: plateCalculatorEnabled/smartSupersetScrolling/distanceUnit unwired & HealthSync null-metric bypass")
+    }
+
+    @Ignore("BUG-016: MuscleVolumeCalculator.kt:13 omits upper time bound <= currentEpochMs")
+    @Test
+    fun bug016_muscleVolumeCalculator_mustExcludeFutureWorkouts() {
+        val nowMs = 1_796_964_000_000L
+        val futureMs = nowMs + 7L * 86_400_000L
+        val futureWorkout = Workout(
+            id = "w_mv_future",
+            title = "Future Push",
+            startTimeEpochMs = futureMs,
+            endTimeEpochMs = futureMs + 1_800_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_mv",
+                    exercise = sampleExercise(),
+                    sets = listOf(SetLog(id = "s1", setNumber = 1, weightKg = 80.0, reps = 8, isCompleted = true))
+                )
+            )
+        )
+        val stats = MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = listOf(futureWorkout),
+            currentEpochMs = nowMs
+        )
+        assertEquals(
+            0,
+            stats[MuscleGroup.CHEST]?.weeklySets ?: 0,
+            "BUG-016: MuscleVolumeCalculator has no upper time bound <= currentEpochMs"
+        )
+    }
+
+    @Ignore("BUG-018: SettingsScreen.kt:955 / MeScreen.kt:1576 render 'Height (cm) (in)' double unit")
+    @Test
+    fun bug018_heightLabelAndValidationHint_requiresComposeUiTest() {
+        fail("BUG-018: Compose UI renders double-unit Height label and weight error hint on height validation")
+    }
+}

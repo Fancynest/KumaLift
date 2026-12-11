@@ -13,17 +13,27 @@ import com.bearbones.kumalift.core.notification.PlatformNotificationChannels
 import com.bearbones.kumalift.core.sound.AppForegroundTracker
 import com.bearbones.kumalift.core.sound.KumaSoundPlayer
 import com.bearbones.kumalift.core.timer.AndroidAppProvider
+import com.bearbones.kumalift.data.repository.AndroidAppBootstrap
 import com.bearbones.kumalift.domain.model.AppLanguage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class KumaApplication : Application(), ImageLoaderFactory {
+    private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         AndroidAppProvider.appContext = this
         AppForegroundTracker.register(this)
         KumaSoundPlayer.initialize(this)
-        PlatformNotificationChannels.ensureChannels(this, AppLanguage.SYSTEM)
-        ShareImageExporter.cleanupOldSharedImages(maxKeep = 20)
-        com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.scheduleNextMidnightRefresh(this)
+        appInitScope.launch {
+            PlatformNotificationChannels.ensureChannels(this@KumaApplication, AppLanguage.SYSTEM)
+            ShareImageExporter.cleanupOldSharedImages(maxKeep = 20)
+            com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.scheduleNextMidnightRefresh(this@KumaApplication)
+            AndroidAppBootstrap.getOrLoad(this@KumaApplication)
+        }
     }
 
     override fun newImageLoader(): ImageLoader {

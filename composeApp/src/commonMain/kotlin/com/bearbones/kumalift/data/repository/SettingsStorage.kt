@@ -1,7 +1,23 @@
 package com.bearbones.kumalift.data.repository
 
 import androidx.compose.runtime.Composable
+import com.bearbones.kumalift.core.ai.AiSecretStore
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
+import kotlinx.coroutines.CoroutineDispatcher
+
+data class PlatformAppDependencies(
+    val databaseRepo: KumaDatabaseRepository,
+    val settingsRepository: SettingsRepository,
+    val exerciseRepository: ExerciseRepository,
+    val routineRepository: RoutineRepository,
+    val trainingProgramRepository: TrainingProgramRepository,
+    val aiSecretStore: AiSecretStore
+)
+
+expect val kumaIoDispatcher: CoroutineDispatcher
+
+@Composable
+expect fun rememberPlatformDependencyLoader(): () -> PlatformAppDependencies
 
 @Composable
 expect fun rememberDatabaseRepository(): KumaDatabaseRepository

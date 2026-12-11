@@ -4,50 +4,55 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.bearbones.kumalift.core.ai.AndroidAiSecretStore
 import com.bearbones.kumalift.core.backup.AutoBackupRunner
 import com.bearbones.kumalift.core.backup.AutoBackupScheduler
 import com.bearbones.kumalift.core.notification.AndroidWorkoutReminderScheduler
 import com.bearbones.kumalift.data.local.AndroidDatabaseProvider
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
 import com.bearbones.kumalift.data.local.SeedData
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
-@Composable
-actual fun rememberDatabaseRepository(): KumaDatabaseRepository {
-    val context = LocalContext.current.applicationContext
-    return remember<KumaDatabaseRepository>(context) {
-        val repo = AndroidDatabaseProvider.getRepository(context)
-        repo
+actual val kumaIoDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+object AndroidAppBootstrap {
+    private val lock = Any()
+    @Volatile
+    private var cached: PlatformAppDependencies? = null
+
+    fun getOrLoad(context: Context): PlatformAppDependencies {
+        cached?.let { return it }
+        return synchronized(lock) {
+            cached ?: buildDependencies(context.applicationContext ?: context).also {
+                cached = it
+            }
+        }
     }
-}
 
-@Composable
-actual fun rememberSettingsRepository(databaseRepo: KumaDatabaseRepository): SettingsRepository {
-    val context = LocalContext.current.applicationContext
-    return remember<SettingsRepository>(context, databaseRepo) {
-        // Load from SQLDelight database first
+    private fun buildDependencies(appContext: Context): PlatformAppDependencies {
+        val databaseRepo = AndroidDatabaseProvider.getRepository(appContext)
         val savedDbSettings = databaseRepo.loadUserSettings()
-        val initial = if (savedDbSettings != null) {
+        val initialSettings = if (savedDbSettings != null) {
             savedDbSettings
         } else {
-            // First run migration from AndroidSettingsStore
-            val legacyStore = AndroidSettingsStore(context)
-            val migrated = legacyStore.load()
+            val migrated = AndroidSettingsStore(appContext).load()
             databaseRepo.saveUserSettings(migrated)
             migrated
         }
 
-        var lastNotifs = initial.notifications
-        var lastLang = initial.appearance.language
-        var lastAvatarUri = initial.profile.avatarUri
+        var lastNotifs = initialSettings.notifications
+        var lastLang = initialSettings.appearance.language
+        var lastAvatarUri = initialSettings.profile.avatarUri
 
-        val repo = SettingsRepository(
-            initialSettings = initial,
+        val settingsRepository = SettingsRepository(
+            initialSettings = initialSettings,
             onSave = { updated ->
                 databaseRepo.saveUserSettings(updated)
-                AutoBackupScheduler.scheduleOrUpdate(context, updated)
+                AutoBackupScheduler.scheduleOrUpdate(appContext, updated)
                 if (updated.notifications != lastNotifs || updated.appearance.language != lastLang) {
                     AndroidWorkoutReminderScheduler.saveAndSchedule(
-                        context,
+                        appContext,
                         updated.notifications,
                         updated.appearance.language
                     )
@@ -55,10 +60,8 @@ actual fun rememberSettingsRepository(databaseRepo: KumaDatabaseRepository): Set
                     lastLang = updated.appearance.language
                 }
                 if (updated.profile.avatarUri != lastAvatarUri) {
-                    val keepName = updated.profile.avatarUri?.let { path ->
-                        java.io.File(path).name
-                    }
-                    context.filesDir.listFiles { _, name ->
+                    val keepName = updated.profile.avatarUri?.let { path -> java.io.File(path).name }
+                    appContext.filesDir.listFiles { _, name ->
                         name.startsWith("profile_avatar_") && name != keepName
                     }?.forEach { oldFile ->
                         try { oldFile.delete() } catch (_: Exception) {}
@@ -69,13 +72,100 @@ actual fun rememberSettingsRepository(databaseRepo: KumaDatabaseRepository): Set
             }
         )
         AutoBackupRunner.onDataBackupMetadataUpdated = { updatedBackupMeta ->
-            val current = repo.settings.value
+            val current = settingsRepository.settings.value
             if (current.dataBackup != updatedBackupMeta) {
-                repo.reload(current.copy(dataBackup = updatedBackupMeta))
+                settingsRepository.reload(current.copy(dataBackup = updatedBackupMeta))
             }
         }
-        com.bearbones.kumalift.core.timer.RestTimerCoordinator.userSettingsProvider = { repo.settings.value }
-        repo
+        com.bearbones.kumalift.core.timer.RestTimerCoordinator.userSettingsProvider = {
+            settingsRepository.settings.value
+        }
+
+        val migPrefs = appContext.getSharedPreferences("kumalift_legacy_migrations", Context.MODE_PRIVATE)
+        val dbCustomExercises = databaseRepo.getAllCustomExercises()
+        val customExercises = if (dbCustomExercises.isNotEmpty() || migPrefs.getBoolean("migrated_exercises_v1", false)) {
+            if (!migPrefs.getBoolean("migrated_exercises_v1", false)) {
+                migPrefs.edit().putBoolean("migrated_exercises_v1", true).apply()
+            }
+            dbCustomExercises
+        } else {
+            val migrated = AndroidExerciseStore(appContext).loadCustomExercises()
+            migrated.forEach { databaseRepo.saveCustomExercise(it) }
+            migPrefs.edit().putBoolean("migrated_exercises_v1", true).apply()
+            migrated
+        }
+        val exerciseRepository = ExerciseRepository(
+            initialExercises = customExercises + SeedData.defaultExercises,
+            databaseRepo = databaseRepo
+        )
+
+        val dbCustomRoutines = databaseRepo.getAllCustomRoutines { id -> exerciseRepository.getExerciseById(id) }
+        val customRoutines = if (dbCustomRoutines.isNotEmpty() || migPrefs.getBoolean("migrated_routines_v1", false)) {
+            if (!migPrefs.getBoolean("migrated_routines_v1", false)) {
+                migPrefs.edit().putBoolean("migrated_routines_v1", true).apply()
+            }
+            dbCustomRoutines
+        } else {
+            val migrated = AndroidRoutineStore(appContext, exerciseRepository).loadCustomRoutines()
+            migrated.forEach { databaseRepo.saveCustomRoutine(it) }
+            migPrefs.edit().putBoolean("migrated_routines_v1", true).apply()
+            migrated
+        }
+        val routineRepository = RoutineRepository(
+            initialRoutines = customRoutines.filterNot { it.id.startsWith("rt_") },
+            databaseRepo = databaseRepo
+        )
+
+        var dbPrograms = databaseRepo.getAllTrainingPrograms()
+        if (dbPrograms.isEmpty()) {
+            databaseRepo.saveTrainingProgram(com.bearbones.kumalift.domain.model.TrainingProgram.DEFAULT_HYPERTROPHY)
+            dbPrograms = databaseRepo.getAllTrainingPrograms()
+        }
+        val trainingProgramRepository = TrainingProgramRepository(
+            initialPrograms = dbPrograms,
+            initialActiveProgramId = settingsRepository.settings.value.profile.activeProgramId,
+            databaseRepo = databaseRepo,
+            onActiveProgramChanged = { newId ->
+                settingsRepository.updateProfile { it.copy(activeProgramId = newId) }
+            }
+        )
+
+        val aiSecretStore = AndroidAiSecretStore(appContext)
+        // Warm AndroidKeyStore and encrypted SharedPreferences on background IO thread.
+        aiSecretStore.hasApiKeyFlow.value
+
+        return PlatformAppDependencies(
+            databaseRepo = databaseRepo,
+            settingsRepository = settingsRepository,
+            exerciseRepository = exerciseRepository,
+            routineRepository = routineRepository,
+            trainingProgramRepository = trainingProgramRepository,
+            aiSecretStore = aiSecretStore
+        )
+    }
+}
+
+@Composable
+actual fun rememberPlatformDependencyLoader(): () -> PlatformAppDependencies {
+    val context = LocalContext.current.applicationContext
+    return remember(context) {
+        { AndroidAppBootstrap.getOrLoad(context) }
+    }
+}
+
+@Composable
+actual fun rememberDatabaseRepository(): KumaDatabaseRepository {
+    val context = LocalContext.current.applicationContext
+    return remember<KumaDatabaseRepository>(context) {
+        AndroidAppBootstrap.getOrLoad(context).databaseRepo
+    }
+}
+
+@Composable
+actual fun rememberSettingsRepository(databaseRepo: KumaDatabaseRepository): SettingsRepository {
+    val context = LocalContext.current.applicationContext
+    return remember<SettingsRepository>(context, databaseRepo) {
+        AndroidAppBootstrap.getOrLoad(context).settingsRepository
     }
 }
 
@@ -83,27 +173,7 @@ actual fun rememberSettingsRepository(databaseRepo: KumaDatabaseRepository): Set
 actual fun rememberExerciseRepository(databaseRepo: KumaDatabaseRepository): ExerciseRepository {
     val context = LocalContext.current.applicationContext
     return remember<ExerciseRepository>(context, databaseRepo) {
-        val migPrefs = context.getSharedPreferences("kumalift_legacy_migrations", Context.MODE_PRIVATE)
-        val dbCustom = databaseRepo.getAllCustomExercises()
-        val custom = if (dbCustom.isNotEmpty() || migPrefs.getBoolean("migrated_exercises_v1", false)) {
-            if (!migPrefs.getBoolean("migrated_exercises_v1", false)) {
-                migPrefs.edit().putBoolean("migrated_exercises_v1", true).apply()
-            }
-            dbCustom
-        } else {
-            // First run migration from legacy json
-            val legacyStore = AndroidExerciseStore(context)
-            val migrated = legacyStore.loadCustomExercises()
-            migrated.forEach { databaseRepo.saveCustomExercise(it) }
-            migPrefs.edit().putBoolean("migrated_exercises_v1", true).apply()
-            migrated
-        }
-
-        val repo = ExerciseRepository(
-            initialExercises = custom + SeedData.defaultExercises,
-            databaseRepo = databaseRepo
-        )
-        repo
+        AndroidAppBootstrap.getOrLoad(context).exerciseRepository
     }
 }
 
@@ -114,27 +184,7 @@ actual fun rememberRoutineRepository(
 ): RoutineRepository {
     val context = LocalContext.current.applicationContext
     return remember<RoutineRepository>(context, exerciseRepository, databaseRepo) {
-        val migPrefs = context.getSharedPreferences("kumalift_legacy_migrations", Context.MODE_PRIVATE)
-        val dbCustom = databaseRepo.getAllCustomRoutines { id -> exerciseRepository.getExerciseById(id) }
-        val custom = if (dbCustom.isNotEmpty() || migPrefs.getBoolean("migrated_routines_v1", false)) {
-            if (!migPrefs.getBoolean("migrated_routines_v1", false)) {
-                migPrefs.edit().putBoolean("migrated_routines_v1", true).apply()
-            }
-            dbCustom
-        } else {
-            // First run migration from legacy json
-            val legacyStore = AndroidRoutineStore(context, exerciseRepository)
-            val migrated = legacyStore.loadCustomRoutines()
-            migrated.forEach { databaseRepo.saveCustomRoutine(it) }
-            migPrefs.edit().putBoolean("migrated_routines_v1", true).apply()
-            migrated
-        }
-
-        val repo = RoutineRepository(
-            initialRoutines = custom.filterNot { it.id.startsWith("rt_") },
-            databaseRepo = databaseRepo
-        )
-        repo
+        AndroidAppBootstrap.getOrLoad(context).routineRepository
     }
 }
 
@@ -143,21 +193,8 @@ actual fun rememberTrainingProgramRepository(
     databaseRepo: KumaDatabaseRepository,
     settingsRepository: SettingsRepository
 ): TrainingProgramRepository {
-    return remember<TrainingProgramRepository>(databaseRepo, settingsRepository) {
-        var dbPrograms = databaseRepo.getAllTrainingPrograms()
-        if (dbPrograms.isEmpty()) {
-            databaseRepo.saveTrainingProgram(com.bearbones.kumalift.domain.model.TrainingProgram.DEFAULT_HYPERTROPHY)
-            dbPrograms = databaseRepo.getAllTrainingPrograms()
-        }
-        val activeId = settingsRepository.settings.value.profile.activeProgramId
-        val repo = TrainingProgramRepository(
-            initialPrograms = dbPrograms,
-            initialActiveProgramId = activeId,
-            databaseRepo = databaseRepo,
-            onActiveProgramChanged = { newId ->
-                settingsRepository.updateProfile { it.copy(activeProgramId = newId) }
-            }
-        )
-        repo
+    val context = LocalContext.current.applicationContext
+    return remember<TrainingProgramRepository>(context, databaseRepo, settingsRepository) {
+        AndroidAppBootstrap.getOrLoad(context).trainingProgramRepository
     }
 }

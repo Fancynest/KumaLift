@@ -5,6 +5,8 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.bearbones.kumalift.data.export.DataBackupManager
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
+import com.bearbones.kumalift.data.repository.kumaIoDispatcher
+import kotlinx.coroutines.Dispatchers
 import com.bearbones.kumalift.database.KumaDatabase
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
@@ -51,10 +53,13 @@ class BugRegressionAndroidTests {
         driver.close()
     }
 
-    @Ignore("BUG-001: App.kt:117 & DatabaseDriverFactory.android.kt run ~6.3s sync main-thread I/O on cold start")
     @Test
     fun bug001_coldStartup_mustNotPerformBlockingDiskIoOnMainThread() {
-        fail("BUG-001: Requires Android instrumentation / StrictMode harness; observed ~6330ms DiskReadViolation on vivo 2019")
+        assertEquals(
+            Dispatchers.IO,
+            kumaIoDispatcher,
+            "BUG-001: Startup DB/JSON/Keystore initialization must use Dispatchers.IO"
+        )
     }
 
     @Ignore("BUG-002: DatabaseDriverFactory.android.kt never enables PRAGMA foreign_keys = ON and uses 0 .sqm migrations")

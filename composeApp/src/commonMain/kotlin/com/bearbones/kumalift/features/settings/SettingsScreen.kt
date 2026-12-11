@@ -46,8 +46,11 @@ import com.bearbones.kumalift.core.data.rememberFolderPickerLauncher
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import com.bearbones.kumalift.core.util.formatEpochToDateString
+import androidx.compose.runtime.produceState
 import com.bearbones.kumalift.data.export.DataBackupManager
 import com.bearbones.kumalift.data.export.ImportMode
+import com.bearbones.kumalift.data.export.StorageUsage
+import com.bearbones.kumalift.data.repository.kumaIoDispatcher
 import com.bearbones.kumalift.domain.model.BackupFrequency
 import com.bearbones.kumalift.features.routines.WorkoutScheduleModal
 import androidx.compose.material.icons.filled.DeleteForever
@@ -3465,35 +3468,48 @@ private fun ExportImportDataPage(
     var pendingExportFileName by remember { mutableStateOf<String?>(null) }
 
     val checkDuplicateBeforeManualBackup: (() -> Unit) -> Unit = { onProceed ->
-        if (backupManager != null && backupManager.isSameDataBackedUpToday(settings)) {
-            val synced = backupManager.resolveLatestBackupMetadata(settings)
-            if ((synced.dataBackup.lastBackupEpochMs ?: 0L) > (settings.dataBackup.lastBackupEpochMs ?: 0L)) {
-                settingsRepository.update { cur -> cur.copy(dataBackup = synced.dataBackup) }
-            }
-            val epoch = synced.dataBackup.lastBackupEpochMs ?: currentEpochMillis()
-            val fileSuffix = synced.dataBackup.lastBackupFileName?.let { " ($it)" } ?: ""
-            duplicateBackupInfo = formatEpochToDateString(epoch) + fileSuffix
-            showDuplicateBackupDialog = true
-        } else {
+        if (backupManager == null) {
             onProceed()
+        } else {
+            coroutineScope.launch {
+                val (isSame, synced) = withContext(kumaIoDispatcher) {
+                    val same = backupManager.isSameDataBackedUpToday(settings)
+                    val meta = if (same) backupManager.resolveLatestBackupMetadata(settings) else settings
+                    same to meta
+                }
+                if (isSame) {
+                    if ((synced.dataBackup.lastBackupEpochMs ?: 0L) > (settings.dataBackup.lastBackupEpochMs ?: 0L)) {
+                        settingsRepository.update { cur -> cur.copy(dataBackup = synced.dataBackup) }
+                    }
+                    val epoch = synced.dataBackup.lastBackupEpochMs ?: currentEpochMillis()
+                    val fileSuffix = synced.dataBackup.lastBackupFileName?.let { " ($it)" } ?: ""
+                    duplicateBackupInfo = formatEpochToDateString(epoch) + fileSuffix
+                    showDuplicateBackupDialog = true
+                } else {
+                    onProceed()
+                }
+            }
         }
     }
 
     val exportBytesLauncher = rememberDataExportBytesLauncher(strings = s) { success, msg ->
         statusMessage = msg
         if (success) {
-            val hash = pendingExportHash ?: backupManager?.computeContentHash(settings)
+            val capturedPendingHash = pendingExportHash
             val fileName = pendingExportFileName
-            settingsRepository.update {
-                it.copy(
-                    dataBackup = it.dataBackup.copy(
-                        lastBackupEpochMs = currentEpochMillis(),
-                        lastBackupResultSuccess = true,
-                        lastBackupResultError = null,
-                        lastBackupFileName = fileName ?: it.dataBackup.lastBackupFileName,
-                        lastBackupContentHash = hash
+            coroutineScope.launch {
+                val hash = capturedPendingHash ?: withContext(kumaIoDispatcher) { backupManager?.computeContentHash(settings) }
+                settingsRepository.update {
+                    it.copy(
+                        dataBackup = it.dataBackup.copy(
+                            lastBackupEpochMs = currentEpochMillis(),
+                            lastBackupResultSuccess = true,
+                            lastBackupResultError = null,
+                            lastBackupFileName = fileName ?: it.dataBackup.lastBackupFileName,
+                            lastBackupContentHash = hash
+                        )
                     )
-                )
+                }
             }
         }
         pendingExportHash = null
@@ -3551,26 +3567,31 @@ private fun ExportImportDataPage(
     val exportLauncher = rememberDataExportLauncher(strings = s) { success, msg ->
         statusMessage = msg
         if (success) {
-            val hash = pendingExportHash ?: backupManager?.computeContentHash(settings)
+            val capturedPendingHash = pendingExportHash
             val fileName = pendingExportFileName
-            settingsRepository.update {
-                it.copy(
-                    dataBackup = it.dataBackup.copy(
-                        lastBackupEpochMs = currentEpochMillis(),
-                        lastBackupResultSuccess = true,
-                        lastBackupResultError = null,
-                        lastBackupFileName = fileName ?: it.dataBackup.lastBackupFileName,
-                        lastBackupContentHash = hash
+            coroutineScope.launch {
+                val hash = capturedPendingHash ?: withContext(kumaIoDispatcher) { backupManager?.computeContentHash(settings) }
+                settingsRepository.update {
+                    it.copy(
+                        dataBackup = it.dataBackup.copy(
+                            lastBackupEpochMs = currentEpochMillis(),
+                            lastBackupResultSuccess = true,
+                            lastBackupResultError = null,
+                            lastBackupFileName = fileName ?: it.dataBackup.lastBackupFileName,
+                            lastBackupContentHash = hash
+                        )
                     )
-                )
+                }
             }
         }
         pendingExportHash = null
         pendingExportFileName = null
     }
 
-    val storageUsage = remember(settings, statusMessage) {
-        backupManager?.getStorageUsage(settings)
+    val storageUsage by produceState<StorageUsage?>(initialValue = null, backupManager, settings, statusMessage) {
+        value = withContext(kumaIoDispatcher) {
+            backupManager?.getStorageUsage(settings)
+        }
     }
 
     if (showDuplicateBackupDialog) {

@@ -35,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -63,6 +64,7 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -77,20 +79,20 @@ import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.KumaLiftTheme
+import com.bearbones.kumalift.data.local.KumaDatabaseRepository
 import com.bearbones.kumalift.data.repository.ExerciseRepository
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
+import com.bearbones.kumalift.data.repository.PlatformAppDependencies
 import com.bearbones.kumalift.data.repository.ProgressPhotoRepository
 import com.bearbones.kumalift.data.repository.RoutineRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
+import com.bearbones.kumalift.data.repository.TrainingProgramRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.data.repository.WorkoutScheduleRepository
 import com.bearbones.kumalift.data.repository.MesocycleRepository
 import com.bearbones.kumalift.data.repository.DailyReadinessRepository
-import com.bearbones.kumalift.data.repository.rememberDatabaseRepository
-import com.bearbones.kumalift.data.repository.rememberExerciseRepository
-import com.bearbones.kumalift.data.repository.rememberRoutineRepository
-import com.bearbones.kumalift.data.repository.rememberSettingsRepository
-import com.bearbones.kumalift.data.repository.rememberTrainingProgramRepository
+import com.bearbones.kumalift.data.repository.kumaIoDispatcher
+import com.bearbones.kumalift.data.repository.rememberPlatformDependencyLoader
 import com.bearbones.kumalift.domain.ai.GeminiApiClient
 import com.bearbones.kumalift.domain.ai.KumaAiAgentService
 import com.bearbones.kumalift.domain.ai.KumaAiProactiveAnalyzer
@@ -112,75 +114,122 @@ import com.bearbones.kumalift.features.settings.syncHealthBodyMetricsSilently
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bearbones.kumalift.features.summary.WorkoutSummaryScreen
 
-@Composable
-fun App() {
-    val databaseRepo = rememberDatabaseRepository()
-    val settingsRepository = rememberSettingsRepository(databaseRepo)
-    val exerciseRepository = rememberExerciseRepository(databaseRepo)
-    val routineRepository = rememberRoutineRepository(exerciseRepository, databaseRepo)
-    val trainingProgramRepository = rememberTrainingProgramRepository(databaseRepo, settingsRepository)
-    val personalRecordRepository = remember(databaseRepo) {
-        PersonalRecordRepository(
-            initialPrs = databaseRepo.getAllPersonalRecords(),
-            databaseRepo = databaseRepo,
-            calculationSettingsProvider = { settingsRepository.settings.value.calculations },
-            dateFormatProvider = { settingsRepository.settings.value.units.dateFormat }
+private class AppGraph(
+    val deps: PlatformAppDependencies,
+    val personalRecordRepository: PersonalRecordRepository,
+    val progressPhotoRepository: ProgressPhotoRepository,
+    val workoutScheduleRepository: WorkoutScheduleRepository,
+    val mesocycleRepository: MesocycleRepository,
+    val dailyReadinessRepository: DailyReadinessRepository,
+    val workoutRepository: WorkoutRepository,
+    val geminiApiClient: GeminiApiClient,
+    val aiAgentService: KumaAiAgentService
+)
+
+private object AppGraphCache {
+    @kotlin.concurrent.Volatile
+    private var cached: AppGraph? = null
+
+    fun getOrCreate(loadDeps: () -> PlatformAppDependencies): AppGraph {
+        val deps = loadDeps()
+        cached?.takeIf { it.deps === deps }?.let { return it }
+        val prRepo = PersonalRecordRepository(
+            initialPrs = deps.databaseRepo.getAllPersonalRecords(),
+            databaseRepo = deps.databaseRepo,
+            calculationSettingsProvider = { deps.settingsRepository.settings.value.calculations },
+            dateFormatProvider = { deps.settingsRepository.settings.value.units.dateFormat }
         )
-    }
-    val progressPhotoRepository = remember(databaseRepo) {
-        ProgressPhotoRepository(
-            initialPhotos = databaseRepo.getAllProgressPhotos(),
-            databaseRepo = databaseRepo,
+        val photoRepo = ProgressPhotoRepository(
+            initialPhotos = deps.databaseRepo.getAllProgressPhotos(),
+            databaseRepo = deps.databaseRepo,
             deleteLocalFile = { path -> deleteProgressPhotoFile(path) }
         )
-    }
-    val workoutScheduleRepository = remember(databaseRepo) {
-        WorkoutScheduleRepository(databaseRepo)
-    }
-    val mesocycleRepository = remember(databaseRepo) {
-        MesocycleRepository(databaseRepo)
-    }
-    val dailyReadinessRepository = remember(databaseRepo) {
-        DailyReadinessRepository(databaseRepo)
-    }
-    val workoutRepository = remember(personalRecordRepository, databaseRepo, workoutScheduleRepository, mesocycleRepository) {
-        WorkoutRepository(
-            prRepository = personalRecordRepository,
-            databaseRepo = databaseRepo,
-            scheduleRepository = workoutScheduleRepository,
-            mesocycleRepository = mesocycleRepository,
-            calculationSettingsProvider = { settingsRepository.settings.value.calculations },
-            loggingSettingsProvider = { settingsRepository.settings.value.logging },
-            staleWorkoutHours = settingsRepository.settings.value.logging.staleWorkoutHours,
-            healthSettingsProvider = { settingsRepository.settings.value.health },
-            smartwatchSettingsProvider = { settingsRepository.settings.value.smartwatch },
-            bodyweightKgProvider = { settingsRepository.settings.value.profile.bodyweightKg }
+        val scheduleRepo = WorkoutScheduleRepository(deps.databaseRepo)
+        val mesocycleRepo = MesocycleRepository(deps.databaseRepo)
+        val readinessRepo = DailyReadinessRepository(deps.databaseRepo)
+        val workoutRepo = WorkoutRepository(
+            prRepository = prRepo,
+            databaseRepo = deps.databaseRepo,
+            scheduleRepository = scheduleRepo,
+            mesocycleRepository = mesocycleRepo,
+            calculationSettingsProvider = { deps.settingsRepository.settings.value.calculations },
+            loggingSettingsProvider = { deps.settingsRepository.settings.value.logging },
+            staleWorkoutHours = deps.settingsRepository.settings.value.logging.staleWorkoutHours,
+            healthSettingsProvider = { deps.settingsRepository.settings.value.health },
+            smartwatchSettingsProvider = { deps.settingsRepository.settings.value.smartwatch },
+            bodyweightKgProvider = { deps.settingsRepository.settings.value.profile.bodyweightKg }
         )
-    }
-    val aiSecretStore = rememberAiSecretStore()
-    val geminiApiClient = remember { GeminiApiClient() }
-    val aiAgentService = remember(databaseRepo, settingsRepository, aiSecretStore, geminiApiClient) {
+        val geminiClient = GeminiApiClient()
         val executor = KumaAiToolExecutor(
-            exerciseRepository = exerciseRepository,
-            routineRepository = routineRepository,
-            trainingProgramRepository = trainingProgramRepository,
-            workoutScheduleRepository = workoutScheduleRepository,
-            mesocycleRepository = mesocycleRepository,
-            dailyReadinessRepository = dailyReadinessRepository,
-            personalRecordRepository = personalRecordRepository,
-            workoutRepository = workoutRepository,
-            settingsRepository = settingsRepository,
-            progressPhotoRepository = progressPhotoRepository,
-            databaseRepo = databaseRepo
+            exerciseRepository = deps.exerciseRepository,
+            routineRepository = deps.routineRepository,
+            trainingProgramRepository = deps.trainingProgramRepository,
+            workoutScheduleRepository = scheduleRepo,
+            mesocycleRepository = mesocycleRepo,
+            dailyReadinessRepository = readinessRepo,
+            personalRecordRepository = prRepo,
+            workoutRepository = workoutRepo,
+            settingsRepository = deps.settingsRepository,
+            progressPhotoRepository = photoRepo,
+            databaseRepo = deps.databaseRepo
         )
-        KumaAiAgentService(
-            geminiClient = geminiApiClient,
+        val aiService = KumaAiAgentService(
+            geminiClient = geminiClient,
             toolExecutor = executor,
-            secretStore = aiSecretStore,
-            settingsRepository = settingsRepository,
-            databaseRepo = databaseRepo
+            secretStore = deps.aiSecretStore,
+            settingsRepository = deps.settingsRepository,
+            databaseRepo = deps.databaseRepo
         )
+        return AppGraph(
+            deps = deps,
+            personalRecordRepository = prRepo,
+            progressPhotoRepository = photoRepo,
+            workoutScheduleRepository = scheduleRepo,
+            mesocycleRepository = mesocycleRepo,
+            dailyReadinessRepository = readinessRepo,
+            workoutRepository = workoutRepo,
+            geminiApiClient = geminiClient,
+            aiAgentService = aiService
+        ).also { cached = it }
     }
+
+    fun peek(): AppGraph? = cached
+}
+
+@Composable
+fun App() {
+    val loadDeps = rememberPlatformDependencyLoader()
+    val graph by produceState<AppGraph?>(initialValue = AppGraphCache.peek(), loadDeps) {
+        if (value == null) {
+            value = withContext(kumaIoDispatcher) {
+                AppGraphCache.getOrCreate(loadDeps)
+            }
+        }
+    }
+    val loadedGraph = graph
+    if (loadedGraph == null) {
+        Box(modifier = Modifier.fillMaxSize().background(KumaColors.CanvasLowest))
+        return
+    }
+    AppContent(loadedGraph)
+}
+
+@Composable
+private fun AppContent(graph: AppGraph) {
+    val databaseRepo = graph.deps.databaseRepo
+    val settingsRepository = graph.deps.settingsRepository
+    val exerciseRepository = graph.deps.exerciseRepository
+    val routineRepository = graph.deps.routineRepository
+    val trainingProgramRepository = graph.deps.trainingProgramRepository
+    val personalRecordRepository = graph.personalRecordRepository
+    val progressPhotoRepository = graph.progressPhotoRepository
+    val workoutScheduleRepository = graph.workoutScheduleRepository
+    val mesocycleRepository = graph.mesocycleRepository
+    val dailyReadinessRepository = graph.dailyReadinessRepository
+    val workoutRepository = graph.workoutRepository
+    val aiSecretStore = graph.deps.aiSecretStore
+    val geminiApiClient = graph.geminiApiClient
+    val aiAgentService = graph.aiAgentService
 
     val coroutineScope = rememberCoroutineScope()
     val navigator = rememberAppNavigator()
@@ -291,7 +340,9 @@ fun App() {
     }
 
     LaunchedEffect(settings.appearance.language) {
-        com.bearbones.kumalift.core.notification.syncPlatformNotificationChannels(settings.appearance.language)
+        withContext(kumaIoDispatcher) {
+            com.bearbones.kumalift.core.notification.syncPlatformNotificationChannels(settings.appearance.language)
+        }
     }
 
     LaunchedEffect(settings.health.healthEnabled, settings.health.syncBodyMetrics) {

@@ -44,6 +44,12 @@ actual fun ProgressPhotoImage(
 
 actual fun deleteProgressPhotoFile(localPath: String?) = Unit
 
+actual fun cleanupOrphanProgressPhotoFiles(
+    referencedPaths: Set<String>,
+    excludePath: String?,
+    minAgeMs: Long
+): Int = 0
+
 actual fun shareProgressPhotoWithSummary(
     localPath: String?,
     summaryText: String,

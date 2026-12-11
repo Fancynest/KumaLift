@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.documentfile.provider.DocumentFile
@@ -22,9 +23,43 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.util.UUID
 
 private const val MAX_IMPORT_FILE_BYTES = 50L * 1024L * 1024L
 private const val MAX_CUSTOM_AUDIO_BYTES = 20L * 1024L * 1024L
+private const val STAGED_EXPORTS_DIR = "kuma_pending_exports"
+
+internal fun stagePendingExportBytes(cacheDir: File, bytes: ByteArray): String? = try {
+    val dir = File(cacheDir, STAGED_EXPORTS_DIR).apply { mkdirs() }
+    val nowMs = System.currentTimeMillis()
+    dir.listFiles()?.forEach { f ->
+        if (f.isFile && nowMs - f.lastModified() > 24L * 3_600_000L) {
+            f.delete()
+        }
+    }
+    val staged = File(dir, "export_${nowMs}_${UUID.randomUUID().toString().take(6)}.tmp")
+    staged.writeBytes(bytes)
+    staged.absolutePath
+} catch (_: Exception) {
+    null
+}
+
+internal fun consumeStagedExportBytes(path: String?): ByteArray? {
+    if (path.isNullOrBlank()) return null
+    val file = File(path)
+    return try {
+        if (file.isFile) file.readBytes() else null
+    } catch (_: Exception) {
+        null
+    } finally {
+        try { file.delete() } catch (_: Exception) {}
+    }
+}
+
+internal fun clearStagedExportFile(path: String?) {
+    if (path.isNullOrBlank()) return
+    try { File(path).delete() } catch (_: Exception) {}
+}
 
 private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Long): ByteArray {
     val out = ByteArrayOutputStream()
@@ -54,42 +89,59 @@ actual fun rememberDataExportLauncher(
     val latestOnExportResult by rememberUpdatedState(onExportResult)
     val latestStrings by rememberUpdatedState(strings)
     val latestSuccessMessage by rememberUpdatedState(successMessage)
-    var pendingContent by remember { mutableStateOf<String?>(null) }
+    var pendingStagedPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val createDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(mimeType)
     ) { uri: Uri? ->
-        val content = pendingContent
-        pendingContent = null
-        if (uri != null && content != null) {
+        val stagedPath = pendingStagedPath
+        pendingStagedPath = null
+        if (uri != null && stagedPath != null) {
             scope.launch {
                 val (ok, msg) = withContext(Dispatchers.IO) {
-                    try {
-                        val stream = context.contentResolver.openOutputStream(uri)
-                            ?: throw java.io.IOException("Cannot open output stream")
-                        stream.use { it.write(content.encodeToByteArray()) }
-                        true to (latestSuccessMessage ?: latestStrings.backupFileSavedSuccess)
-                    } catch (e: Exception) {
-                        KumaLogger.e("DataExportLauncher", "Failed to write backup file: ${e.message}", e)
+                    val data = consumeStagedExportBytes(stagedPath)
+                    if (data == null) {
                         false to latestStrings.backupErrorWriteFailed
+                    } else {
+                        try {
+                            val stream = context.contentResolver.openOutputStream(uri)
+                                ?: throw java.io.IOException("Cannot open output stream")
+                            stream.use { it.write(data) }
+                            true to (latestSuccessMessage ?: latestStrings.backupFileSavedSuccess)
+                        } catch (e: Exception) {
+                            KumaLogger.e("DataExportLauncher", "Failed to write backup file: ${e.message}", e)
+                            false to latestStrings.backupErrorWriteFailed
+                        }
                     }
                 }
                 latestOnExportResult(ok, msg)
             }
         } else {
+            clearStagedExportFile(stagedPath)
             latestOnExportResult(false, latestStrings.backupFileSavingCancelled)
         }
     }
 
-    return remember(context) {
+    return remember(context, scope) {
         { fileName: String, content: String ->
-            pendingContent = content
-            try {
-                createDocLauncher.launch(fileName)
-            } catch (e: Exception) {
-                KumaLogger.e("DataExportLauncher", "Failed to launch document picker: ${e.message}", e)
-                pendingContent = null
-                latestOnExportResult(false, latestStrings.backupErrorFolderInaccessible)
+            scope.launch {
+                clearStagedExportFile(pendingStagedPath)
+                val staged = withContext(Dispatchers.IO) {
+                    stagePendingExportBytes(context.cacheDir, content.encodeToByteArray())
+                }
+                if (staged == null) {
+                    latestOnExportResult(false, latestStrings.backupErrorWriteFailed)
+                    return@launch
+                }
+                pendingStagedPath = staged
+                try {
+                    createDocLauncher.launch(fileName)
+                } catch (e: Exception) {
+                    KumaLogger.e("DataExportLauncher", "Failed to launch document picker: ${e.message}", e)
+                    clearStagedExportFile(pendingStagedPath)
+                    pendingStagedPath = null
+                    latestOnExportResult(false, latestStrings.backupErrorFolderInaccessible)
+                }
             }
         }
     }
@@ -179,42 +231,59 @@ actual fun rememberDataExportBytesLauncher(
     val scope = rememberCoroutineScope()
     val latestOnExportResult by rememberUpdatedState(onExportResult)
     val latestStrings by rememberUpdatedState(strings)
-    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingStagedPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val createDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri: Uri? ->
-        val bytes = pendingBytes
-        pendingBytes = null
-        if (uri != null && bytes != null) {
+        val stagedPath = pendingStagedPath
+        pendingStagedPath = null
+        if (uri != null && stagedPath != null) {
             scope.launch {
                 val (ok, msg) = withContext(Dispatchers.IO) {
-                    try {
-                        val stream = context.contentResolver.openOutputStream(uri)
-                            ?: throw java.io.IOException("Cannot open output stream")
-                        stream.use { it.write(bytes) }
-                        true to latestStrings.backupFileSavedSuccess
-                    } catch (e: Exception) {
-                        KumaLogger.e("DataExportBytesLauncher", "Failed to write backup file: ${e.message}", e)
+                    val bytes = consumeStagedExportBytes(stagedPath)
+                    if (bytes == null) {
                         false to latestStrings.backupErrorWriteFailed
+                    } else {
+                        try {
+                            val stream = context.contentResolver.openOutputStream(uri)
+                                ?: throw java.io.IOException("Cannot open output stream")
+                            stream.use { it.write(bytes) }
+                            true to latestStrings.backupFileSavedSuccess
+                        } catch (e: Exception) {
+                            KumaLogger.e("DataExportBytesLauncher", "Failed to write backup file: ${e.message}", e)
+                            false to latestStrings.backupErrorWriteFailed
+                        }
                     }
                 }
                 latestOnExportResult(ok, msg)
             }
         } else {
+            clearStagedExportFile(stagedPath)
             latestOnExportResult(false, latestStrings.backupFileSavingCancelled)
         }
     }
 
-    return remember(context) {
+    return remember(context, scope) {
         { fileName: String, mimeType: String, bytes: ByteArray ->
-            pendingBytes = bytes
-            try {
-                createDocLauncher.launch(fileName)
-            } catch (e: Exception) {
-                KumaLogger.e("DataExportBytesLauncher", "Failed to launch document picker: ${e.message}", e)
-                pendingBytes = null
-                latestOnExportResult(false, latestStrings.backupErrorFolderInaccessible)
+            scope.launch {
+                clearStagedExportFile(pendingStagedPath)
+                val staged = withContext(Dispatchers.IO) {
+                    stagePendingExportBytes(context.cacheDir, bytes)
+                }
+                if (staged == null) {
+                    latestOnExportResult(false, latestStrings.backupErrorWriteFailed)
+                    return@launch
+                }
+                pendingStagedPath = staged
+                try {
+                    createDocLauncher.launch(fileName)
+                } catch (e: Exception) {
+                    KumaLogger.e("DataExportBytesLauncher", "Failed to launch document picker: ${e.message}", e)
+                    clearStagedExportFile(pendingStagedPath)
+                    pendingStagedPath = null
+                    latestOnExportResult(false, latestStrings.backupErrorFolderInaccessible)
+                }
             }
         }
     }

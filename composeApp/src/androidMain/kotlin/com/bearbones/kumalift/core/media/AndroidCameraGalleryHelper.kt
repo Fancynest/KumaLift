@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -43,13 +44,13 @@ internal fun rememberPermissionAwareCameraCapture(
     val scope = rememberCoroutineScope()
     val latestOnSaved by rememberUpdatedState(onSaved)
     val latestOnDenied by rememberUpdatedState(onPermissionDenied)
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraPath by rememberSaveable(cacheSubDir, filePrefix) { mutableStateOf<String?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val tempFile = pendingCameraFile
-        pendingCameraFile = null
+        val tempFile = pendingCameraPath?.let { File(it) }
+        pendingCameraPath = null
         if (success && tempFile != null && tempFile.exists() && tempFile.length() > 0L) {
             scope.launch(Dispatchers.IO) {
                 val savedPath = compressAndStoreJpeg(
@@ -71,10 +72,13 @@ internal fun rememberPermissionAwareCameraCapture(
     fun launchTakePictureNow() {
         var tempFile: File? = null
         try {
+            pendingCameraPath?.let { oldPath ->
+                try { File(oldPath).delete() } catch (_: Exception) {}
+            }
             val camDir = File(context.cacheDir, cacheSubDir).apply { mkdirs() }
             val created = File(camDir, "${filePrefix}cam_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.jpg")
             tempFile = created
-            pendingCameraFile = created
+            pendingCameraPath = created.absolutePath
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -83,12 +87,12 @@ internal fun rememberPermissionAwareCameraCapture(
             takePictureLauncher.launch(uri)
         } catch (se: SecurityException) {
             KumaLogger.w("KumaMedia", "Camera permission blocked: ${se.message}")
-            pendingCameraFile = null
+            pendingCameraPath = null
             try { tempFile?.delete() } catch (_: Exception) {}
             latestOnDenied()
         } catch (e: Exception) {
             KumaLogger.w("KumaMedia", "Camera launch failed: ${e.message}")
-            pendingCameraFile = null
+            pendingCameraPath = null
             try { tempFile?.delete() } catch (_: Exception) {}
         }
     }

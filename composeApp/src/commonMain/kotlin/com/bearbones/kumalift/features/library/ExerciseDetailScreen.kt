@@ -1200,13 +1200,13 @@ fun ExerciseDetailScreen(
         val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
         val scope = rememberCoroutineScope()
 
-        var editSex by remember(showStrengthProfileDialog) { mutableStateOf(profile.sex) }
-        var editBirthday by remember(showStrengthProfileDialog) {
+        var editSex by rememberSaveable(showStrengthProfileDialog) { mutableStateOf(profile.sex) }
+        var editBirthday by rememberSaveable(showStrengthProfileDialog) {
             mutableStateOf(
                 profile.birthday.ifBlank { profile.birthYear?.toString().orEmpty() }
             )
         }
-        var editWeight by remember(showStrengthProfileDialog) {
+        var editWeight by rememberSaveable(showStrengthProfileDialog) {
             mutableStateOf(
                 profile.bodyweightKg?.let { kg ->
                     val disp = UnitConverters.toDisplayWeight(kg, weightUnit)

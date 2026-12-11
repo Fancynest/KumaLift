@@ -436,10 +436,56 @@ class BugRegressionAndroidTests {
         )
     }
 
-    @Ignore("BUG-017: Camera/Picker/AI/Modal in-memory states lost across process death; ProgressPhotos orphans files")
     @Test
-    fun bug017_inMemoryMediaAndNavigationState_requiresProcessDeathInstrumentation() {
-        fail("BUG-017: pendingCameraFile / DataFilePicker.pendingContent / pendingNewPhotoPath not persisted via SavedState")
+    fun bug017_stagedExportAndOrphanProgressPhotoCleanup_surviveProcessDeath() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("kumalift_bug017_").toFile()
+        try {
+            // 1. Large backup payloads stage safely via cache file path (no Binder TransactionTooLargeException)
+            val cacheDir = java.io.File(tempRoot, "cache").apply { mkdirs() }
+            val payload = "id,title\nw1,\"Bench Press\"\n".toByteArray()
+            val stagedPath = com.bearbones.kumalift.core.data.stagePendingExportBytes(cacheDir, payload)
+            assertTrue(stagedPath != null && java.io.File(stagedPath).exists())
+
+            val consumed = com.bearbones.kumalift.core.data.consumeStagedExportBytes(stagedPath)
+            assertEquals(payload.decodeToString(), consumed?.decodeToString())
+            assertFalse(java.io.File(stagedPath!!).exists(), "Staged temp export file must be deleted after consumption")
+
+            // 2. Orphan progress photo JPEGs pruned while referenced, pending, and fresh files stay untouched
+            val photosDir = java.io.File(tempRoot, "progress_photos").apply { mkdirs() }
+            val nowMs = 1_797_000_000_000L
+            val referencedFile = java.io.File(photosDir, "progress_ref.jpg").apply {
+                writeText("ref")
+                setLastModified(nowMs - 3_600_000L)
+            }
+            val pendingFile = java.io.File(photosDir, "progress_pending.jpg").apply {
+                writeText("pending")
+                setLastModified(nowMs - 3_600_000L)
+            }
+            val freshFile = java.io.File(photosDir, "progress_fresh.jpg").apply {
+                writeText("fresh")
+                setLastModified(nowMs - 60_000L)
+            }
+            val orphanOldFile = java.io.File(photosDir, "progress_orphan.jpg").apply {
+                writeText("orphan")
+                setLastModified(nowMs - 3_600_000L)
+            }
+
+            val removedCount = com.bearbones.kumalift.core.media.pruneOrphanFilesInDir(
+                dir = photosDir,
+                prefix = "progress_",
+                referencedPaths = setOf(referencedFile.absolutePath),
+                excludePath = pendingFile.absolutePath,
+                nowMs = nowMs,
+                minAgeMs = 15L * 60_000L
+            )
+            assertEquals(1, removedCount)
+            assertTrue(referencedFile.exists())
+            assertTrue(pendingFile.exists())
+            assertTrue(freshFile.exists())
+            assertFalse(orphanOldFile.exists(), "BUG-017: aged uncommitted orphan photo must be pruned")
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 
     @Ignore("BUG-019: Android 12 API 31 GlassNavBar fallback, hardcoded SettingsScreen:3199 surface, <48dp timer controls")

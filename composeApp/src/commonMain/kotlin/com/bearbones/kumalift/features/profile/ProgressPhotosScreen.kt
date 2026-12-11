@@ -59,12 +59,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,11 +138,24 @@ fun ProgressPhotosScreen(
     val lengthUnit = settings.units.bodyMeasurementUnit
     val language = settings.appearance.language
 
-    var activeTab by remember { mutableStateOf(ProgressPhotosViewTab.TIMELINE) }
-    var pendingNewPhotoPath by remember { mutableStateOf<String?>(null) }
-    var selectedDetailPhoto by remember { mutableStateOf<ProgressPhotoEntry?>(null) }
+    var activeTab by rememberSaveable { mutableStateOf(ProgressPhotosViewTab.TIMELINE) }
+    var pendingNewPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedDetailPhotoId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedDetailPhoto = remember(selectedDetailPhotoId, photos) {
+        selectedDetailPhotoId?.let { id -> photos.firstOrNull { it.id == id } }
+    }
     var photoPendingDelete by remember { mutableStateOf<ProgressPhotoEntry?>(null) }
-    var showCameraPermissionDialog by remember { mutableStateOf(false) }
+    var showCameraPermissionDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val referenced = photos.map { it.imagePath }.toSet()
+        withContext(Dispatchers.IO) {
+            com.bearbones.kumalift.core.media.cleanupOrphanProgressPhotoFiles(
+                referencedPaths = referenced,
+                excludePath = pendingNewPhotoPath
+            )
+        }
+    }
 
     val mediaLaunchers = rememberProgressPhotoMediaLaunchers(
         onPhotoReady = { savedPath -> pendingNewPhotoPath = savedPath },
@@ -148,7 +165,7 @@ fun ProgressPhotosScreen(
     KumaBackHandler(enabled = true) {
         when {
             photoPendingDelete != null -> photoPendingDelete = null
-            selectedDetailPhoto != null -> selectedDetailPhoto = null
+            selectedDetailPhoto != null -> selectedDetailPhotoId = null
             pendingNewPhotoPath != null -> {
                 deleteProgressPhotoFile(pendingNewPhotoPath)
                 pendingNewPhotoPath = null
@@ -412,7 +429,7 @@ fun ProgressPhotosScreen(
                                                         weightUnit = weightUnit,
                                                         language = language,
                                                         s = s,
-                                                        onClick = { selectedDetailPhoto = entry },
+                                                        onClick = { selectedDetailPhotoId = entry.id },
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                 }
@@ -465,7 +482,7 @@ fun ProgressPhotosScreen(
             weightUnit = weightUnit,
             lengthUnit = lengthUnit,
             language = language,
-            onDismiss = { selectedDetailPhoto = null },
+            onDismiss = { selectedDetailPhotoId = null },
             onDeleteRequest = { photoPendingDelete = detail }
         )
     }
@@ -479,8 +496,8 @@ fun ProgressPhotosScreen(
             onConfirm = {
                 progressPhotoRepository.deletePhoto(target.id)
                 photoPendingDelete = null
-                if (selectedDetailPhoto?.id == target.id) {
-                    selectedDetailPhoto = null
+                if (selectedDetailPhotoId == target.id) {
+                    selectedDetailPhotoId = null
                 }
             },
             onDismiss = { photoPendingDelete = null }

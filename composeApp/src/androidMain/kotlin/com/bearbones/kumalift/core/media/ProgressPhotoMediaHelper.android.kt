@@ -194,6 +194,51 @@ actual fun deleteProgressPhotoFile(localPath: String?) {
     }
 }
 
+actual fun cleanupOrphanProgressPhotoFiles(
+    referencedPaths: Set<String>,
+    excludePath: String?,
+    minAgeMs: Long
+): Int {
+    val context = AndroidAppProvider.appContext ?: return 0
+    val dir = File(context.filesDir, PROGRESS_PHOTO_OUTPUT_DIR)
+    return pruneOrphanFilesInDir(
+        dir = dir,
+        prefix = PROGRESS_PHOTO_PREFIX,
+        referencedPaths = referencedPaths,
+        excludePath = excludePath,
+        nowMs = System.currentTimeMillis(),
+        minAgeMs = minAgeMs
+    )
+}
+
+internal fun pruneOrphanFilesInDir(
+    dir: File,
+    prefix: String,
+    referencedPaths: Set<String>,
+    excludePath: String?,
+    nowMs: Long,
+    minAgeMs: Long
+): Int {
+    if (!dir.isDirectory) return 0
+    val normalizedRefs = referencedPaths.map { it.removePrefix("file://") }.toSet()
+    val normalizedExclude = excludePath?.removePrefix("file://")
+    var removed = 0
+    dir.listFiles()?.forEach { file ->
+        if (
+            file.isFile &&
+            file.name.startsWith(prefix) &&
+            file.absolutePath !in normalizedRefs &&
+            file.absolutePath != normalizedExclude &&
+            (nowMs - file.lastModified()) >= minAgeMs
+        ) {
+            if (try { file.delete() } catch (_: Exception) { false }) {
+                removed++
+            }
+        }
+    }
+    return removed
+}
+
 actual fun shareProgressPhotoWithSummary(
     localPath: String?,
     summaryText: String,

@@ -224,7 +224,10 @@ fun RoutinesScreen(
     val allCategoryLabel = s.allProgramsCategory
     var selectedCategory by rememberSaveable(s.allProgramsCategory, activeProgram.id) { mutableStateOf(allCategoryLabel) }
     var showCreateRoutineScreen by rememberSaveable { mutableStateOf(false) }
-    var selectedRoutineForDetail by remember { mutableStateOf<RoutineBlueprint?>(null) }
+    var selectedRoutineForDetailId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedRoutineForDetail = remember(selectedRoutineForDetailId, routines) {
+        selectedRoutineForDetailId?.let { detailId -> routines.firstOrNull { it.id == detailId } }
+    }
     var routineBeingEditedId by rememberSaveable { mutableStateOf<String?>(null) }
     val routineBeingEdited = remember(routineBeingEditedId, routines) {
         routineBeingEditedId?.let { editId -> routines.firstOrNull { it.id == editId } }
@@ -272,7 +275,7 @@ fun RoutinesScreen(
                 showCreateRoutineScreen = false
                 routineBeingEditedId = null
             }
-            selectedRoutineForDetail != null -> selectedRoutineForDetail = null
+            selectedRoutineForDetail != null -> selectedRoutineForDetailId = null
         }
     }
 
@@ -613,7 +616,7 @@ fun RoutinesScreen(
                                 RoutineCardItem(
                                     routine = routine,
                                     isScheduledToday = isToday,
-                                    onClick = { selectedRoutineForDetail = routine },
+                                    onClick = { selectedRoutineForDetailId = routine.id },
                                     onStart = {
                                         if (activeWorkout != null) {
                                             pendingStartRoutine = routine
@@ -682,9 +685,9 @@ fun RoutinesScreen(
                             routine = routine,
                             weightUnit = detailUnit,
                             language = detailLang,
-                            onNavigateBack = { selectedRoutineForDetail = null },
+                            onNavigateBack = { selectedRoutineForDetailId = null },
                             onStartWorkout = { r ->
-                                selectedRoutineForDetail = null
+                                selectedRoutineForDetailId = null
                                 if (activeWorkout != null) {
                                     pendingStartRoutine = r
                                 } else {
@@ -694,12 +697,12 @@ fun RoutinesScreen(
                             },
                             onEditRoutine = { r ->
                                 routineBeingEditedId = r.id
-                                selectedRoutineForDetail = null
+                                selectedRoutineForDetailId = null
                                 showCreateRoutineScreen = true
                             },
                             onDeleteRoutine = { r ->
                                 routineToDelete = r
-                                selectedRoutineForDetail = null
+                                selectedRoutineForDetailId = null
                             },
                             onShareRoutine = { r ->
                                 planToShare = WorkoutPlanShareCodec.fromRoutine(r, s, currentProfile)

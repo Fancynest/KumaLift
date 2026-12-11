@@ -1441,7 +1441,7 @@ private fun UserChatBubble(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (isEditing) {
-            var draftField by remember(message.id, message.text) {
+            var draftField by rememberSaveable(message.id, message.text, stateSaver = TextFieldValue.Saver) {
                 mutableStateOf(
                     TextFieldValue(
                         text = message.text,

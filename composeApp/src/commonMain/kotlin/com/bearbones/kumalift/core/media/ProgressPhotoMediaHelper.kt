@@ -25,6 +25,12 @@ expect fun ProgressPhotoImage(
 
 expect fun deleteProgressPhotoFile(localPath: String?)
 
+expect fun cleanupOrphanProgressPhotoFiles(
+    referencedPaths: Set<String>,
+    excludePath: String? = null,
+    minAgeMs: Long = 15L * 60_000L
+): Int
+
 expect fun shareProgressPhotoWithSummary(
     localPath: String?,
     summaryText: String,

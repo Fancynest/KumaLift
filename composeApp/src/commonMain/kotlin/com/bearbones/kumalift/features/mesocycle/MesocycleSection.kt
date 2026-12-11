@@ -1,6 +1,16 @@
 package com.bearbones.kumalift.features.mesocycle
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -102,18 +112,29 @@ fun MesocycleSection(
             }
         }
 
-        val block = activeBlock
-        if (block != null) {
-            ActiveMesocycleCard(
-                block = block,
-                onAdvanceWeek = { mesocycleRepository.advanceWeek() },
-                onToggleDeload = { mesocycleRepository.toggleDeload() },
-                onCompleteBlock = { mesocycleRepository.completeMesocycle(block.id) }
-            )
-        } else {
-            EmptyMesocycleCard(
-                onStartNewBlock = { showCreateDialog = true }
-            )
+        val reducedMotion = LocalKumaReducedMotion.current
+        AnimatedContent(
+            targetState = activeBlock,
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(tween(90)) togetherWith fadeOut(tween(70))
+                } else {
+                    fadeIn(tween(200, easing = KumaMotion.EaseOutQuint)) togetherWith fadeOut(tween(140))
+                }
+            }
+        ) { block ->
+            if (block != null) {
+                ActiveMesocycleCard(
+                    block = block,
+                    onAdvanceWeek = { mesocycleRepository.advanceWeek() },
+                    onToggleDeload = { mesocycleRepository.toggleDeload() },
+                    onCompleteBlock = { mesocycleRepository.completeMesocycle(block.id) }
+                )
+            } else {
+                EmptyMesocycleCard(
+                    onStartNewBlock = { showCreateDialog = true }
+                )
+            }
         }
     }
 }
@@ -204,12 +225,19 @@ private fun ActiveMesocycleCard(
                     val isCurrent = w == block.currentWeek
                     val isDeloadWk = w == block.deloadWeek
 
-                    val dotColor = when {
-                        isCurrent -> phaseColor
-                        isPast -> colors.accentFill.copy(alpha = 0.85f)
-                        isDeloadWk -> colors.recoveryFresh.copy(alpha = 0.5f)
-                        else -> colors.surfaceVariant
-                    }
+                    val dotColor = animateColorAsState(
+                        targetValue = when {
+                            isCurrent -> phaseColor
+                            isPast -> colors.accentFill.copy(alpha = 0.85f)
+                            isDeloadWk -> colors.recoveryFresh.copy(alpha = 0.5f)
+                            else -> colors.surfaceVariant
+                        },
+                        animationSpec = KumaMotion.effectsSpec(190)
+                    ).value
+                    val dotSize = animateDpAsState(
+                        targetValue = if (isCurrent) 22.dp else 16.dp,
+                        animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.86f, stiffness = 500f)
+                    ).value
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -217,7 +245,7 @@ private fun ActiveMesocycleCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(if (isCurrent) 22.dp else 16.dp)
+                                .size(dotSize)
                                 .clip(CircleShape)
                                 .background(dotColor)
                                 .then(
@@ -265,13 +293,19 @@ private fun ActiveMesocycleCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Advance Week
+                val (advInteraction, advScale) = rememberKumaPressScale(targetScale = 0.95f)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .kumaScale(advScale)
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.accentFill)
-                        .clickable(onClick = onAdvanceWeek)
+                        .clickable(
+                            interactionSource = advInteraction,
+                            indication = null,
+                            onClick = onAdvanceWeek
+                        )
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -299,12 +333,26 @@ private fun ActiveMesocycleCard(
                 }
 
                 // Toggle Deload
+                val (deloadInteraction, deloadScale) = rememberKumaPressScale(targetScale = 0.95f)
+                val deloadBg = animateColorAsState(
+                    targetValue = if (block.isDeloadActive) colors.recoveryFresh else colors.surfaceVariant,
+                    animationSpec = KumaMotion.effectsSpec(180)
+                ).value
+                val deloadFg = animateColorAsState(
+                    targetValue = if (block.isDeloadActive) colors.onRecoveryFresh else colors.recoveryFresh,
+                    animationSpec = KumaMotion.effectsSpec(180)
+                ).value
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
+                        .kumaScale(deloadScale)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (block.isDeloadActive) colors.recoveryFresh else colors.surfaceVariant)
-                        .clickable(onClick = onToggleDeload)
+                        .background(deloadBg)
+                        .clickable(
+                            interactionSource = deloadInteraction,
+                            indication = null,
+                            onClick = onToggleDeload
+                        )
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -315,7 +363,7 @@ private fun ActiveMesocycleCard(
                         Icon(
                             imageVector = Icons.Default.Eco,
                             contentDescription = null,
-                            tint = if (block.isDeloadActive) colors.onRecoveryFresh else colors.recoveryFresh,
+                            tint = deloadFg,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(

@@ -42,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -552,15 +553,20 @@ fun SmartwatchSettingsPage(
                         )
 
                         if (connectedBleDevice != null) {
-                            val infiniteTransition = rememberInfiniteTransition()
-                            val heartScale by infiniteTransition.animateFloat(
-                                initialValue = 0.92f,
-                                targetValue = 1.18f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-                                    repeatMode = RepeatMode.Reverse
-                                )
-                            )
+                            val reducedMotion = LocalKumaReducedMotion.current
+                            val heartScale = if (reducedMotion) {
+                                1f
+                            } else {
+                                val infiniteTransition = rememberInfiniteTransition()
+                                infiniteTransition.animateFloat(
+                                    initialValue = 0.92f,
+                                    targetValue = 1.18f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                                        repeatMode = RepeatMode.Reverse
+                                    )
+                                ).value
+                            }
 
                             // Hero Live Telemetry Container
                             Box(

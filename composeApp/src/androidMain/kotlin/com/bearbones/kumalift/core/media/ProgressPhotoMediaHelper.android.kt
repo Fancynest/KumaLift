@@ -6,6 +6,11 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +30,7 @@ import androidx.core.content.FileProvider
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.core.timer.AndroidAppProvider
 import kotlinx.coroutines.Dispatchers
@@ -133,6 +139,17 @@ actual fun ProgressPhotoImage(
         return
     }
 
+    val reducedMotion = LocalKumaReducedMotion.current
+    val pulseTransition = rememberInfiniteTransition()
+    val shimmerAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (reducedMotion) 1200 else 750),
+            repeatMode = RepeatMode.Reverse
+        )
+    )
+
     SubcomposeAsyncImage(
         model = ImageRequest.Builder(context)
             .data(file)
@@ -141,6 +158,13 @@ actual fun ProgressPhotoImage(
         contentDescription = contentDescription,
         contentScale = contentScale,
         modifier = modifier,
+        loading = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(KumaColors.SurfaceContainer.copy(alpha = if (reducedMotion) 0.55f else shimmerAlpha))
+            )
+        },
         error = {
             Box(
                 modifier = Modifier

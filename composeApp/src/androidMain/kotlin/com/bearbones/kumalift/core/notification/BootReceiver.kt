@@ -21,6 +21,8 @@ class BootReceiver : BroadcastReceiver() {
                     repo.loadUserSettings()?.let { settings ->
                         AutoBackupScheduler.scheduleOrUpdate(appContext, settings)
                     }
+                    com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.scheduleNextMidnightRefresh(appContext)
+                    com.bearbones.kumalift.widget.KumaWidgetUpdateHelper.refreshAll(appContext)
                 } catch (_: Exception) {
                 } finally {
                     pendingResult.finish()

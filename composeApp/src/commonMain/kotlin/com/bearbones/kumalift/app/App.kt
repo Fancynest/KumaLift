@@ -42,12 +42,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.bearbones.kumalift.core.designsystem.GlassNavBar
 import com.bearbones.kumalift.core.designsystem.GlassNavDestination
+import com.bearbones.kumalift.core.designsystem.KumaOriginKeys
+import com.bearbones.kumalift.core.designsystem.KumaOriginOverlayHost
+import com.bearbones.kumalift.core.designsystem.KumaOriginRegistry
 import com.bearbones.kumalift.core.designsystem.LocalKumaBottomNavClearance
+import com.bearbones.kumalift.core.designsystem.LocalKumaOriginRegistry
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.features.timer.FloatingTimerOverlay
+import com.bearbones.kumalift.features.timer.isFloatingTimerAllowedLocation
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
@@ -229,6 +239,49 @@ fun App() {
         }
     }
 
+    val pendingWidgetAction by com.bearbones.kumalift.domain.model.WorkoutWidgetLaunchBus.pendingAction.collectAsState()
+    LaunchedEffect(pendingWidgetAction, settings.profile.hasCompletedOnboarding) {
+        val action = pendingWidgetAction ?: return@LaunchedEffect
+        if (!settings.profile.hasCompletedOnboarding) return@LaunchedEffect
+        com.bearbones.kumalift.domain.model.WorkoutWidgetLaunchBus.consume()
+        when (action) {
+            com.bearbones.kumalift.domain.model.WorkoutWidgetAction.QUICK_START -> {
+                if (workoutRepository.activeWorkout.value == null) {
+                    val todayPlan = com.bearbones.kumalift.domain.model.WorkoutWidgetSnapshotCalculator.resolveTodayPlan(
+                        programs = trainingProgramRepository.programs.value,
+                        routines = routineRepository.routines.value,
+                        scheduledEvents = workoutScheduleRepository.events.value,
+                        strings = appStrings,
+                        nowEpochMs = com.bearbones.kumalift.core.util.currentEpochMillis()
+                    )
+                    if (todayPlan.routine != null) {
+                        workoutRepository.startWorkoutFromRoutine(
+                            routine = todayPlan.routine,
+                            prefillSource = settings.logging.prefillSource,
+                            scheduledEventId = todayPlan.scheduledEventId
+                        )
+                    } else {
+                        workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
+                    }
+                }
+                navigator.clearOverlays()
+                navigator.push(Overlay.ActiveLogger)
+            }
+            com.bearbones.kumalift.domain.model.WorkoutWidgetAction.RESUME_ACTIVE -> {
+                navigator.clearOverlays()
+                if (workoutRepository.activeWorkout.value != null) {
+                    navigator.push(Overlay.ActiveLogger)
+                } else {
+                    navigator.selectTab(Tab.HOME)
+                }
+            }
+            com.bearbones.kumalift.domain.model.WorkoutWidgetAction.OPEN_HOME -> {
+                navigator.clearOverlays()
+                navigator.selectTab(Tab.HOME)
+            }
+        }
+    }
+
     LaunchedEffect(settings) {
         com.bearbones.kumalift.core.timer.RestTimerCoordinator.userSettingsProvider = { settings }
     }
@@ -261,15 +314,31 @@ fun App() {
         navigator.back()
     }
 
+    val originRegistry = remember { KumaOriginRegistry() }
+
     CompositionLocalProvider(
-        LocalStrings provides appStrings
+        LocalStrings provides appStrings,
+        LocalKumaOriginRegistry provides originRegistry
     ) {
         KumaLiftTheme(
             theme = settings.appearance.theme,
             highContrast = settings.appearance.highContrast,
-            dynamicColor = settings.appearance.dynamicColor
+            dynamicColor = settings.appearance.dynamicColor,
+            reduceMotion = settings.appearance.reduceMotion
         ) {
-            if (!settings.profile.hasCompletedOnboarding) {
+            val reducedMotion = LocalKumaReducedMotion.current
+            AnimatedContent(
+                targetState = !settings.profile.hasCompletedOnboarding,
+                transitionSpec = {
+                    KumaMotion.overlayTransform(
+                        isVertical = false,
+                        isEntering = !targetState,
+                        isExitingToRoot = false,
+                        reducedMotion = reducedMotion
+                    )
+                }
+            ) { showOnboarding ->
+            if (showOnboarding) {
                 com.bearbones.kumalift.features.onboarding.OnboardingScreen(
                     settingsRepository = settingsRepository,
                     routineRepository = routineRepository,
@@ -279,11 +348,27 @@ fun App() {
                 )
             } else {
                 val hazeState = remember { HazeState() }
+                var overlayBackdropProgress by remember { mutableStateOf(0f) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(KumaColors.CanvasLowest)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (!reducedMotion && overlayBackdropProgress > 0.001f) {
+                                    Modifier.graphicsLayer {
+                                        val s = lerp(1f, 0.968f, overlayBackdropProgress)
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
                     val startTodayOrFreestyle: () -> Unit = {
                         if (workoutRepository.activeWorkout.value == null) {
                             val nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
@@ -301,14 +386,33 @@ fun App() {
                     }
 
                     var navBarHeightPx by remember { mutableIntStateOf(0) }
+                    var floatingTimerPillHeightPx by remember { mutableIntStateOf(0) }
+                    var isRoutinesSubViewOpen by remember { mutableStateOf(false) }
+                    var isLibrarySubViewOpen by remember { mutableStateOf(false) }
+                    val isFloatingTimerVisible = isFloatingTimerAllowedLocation(
+                        selectedTab = navigator.selectedTab,
+                        currentOverlay = navigator.currentOverlay,
+                        isRoutinesSubViewOpen = isRoutinesSubViewOpen,
+                        isLibrarySubViewOpen = isLibrarySubViewOpen
+                    )
                     val density = LocalDensity.current
                     val systemNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val activeBottomNavClearance = if (navigator.currentOverlay == null) {
-                        if (navBarHeightPx > 0) {
-                            with(density) { navBarHeightPx.toDp() }
+                    val baseNavClearanceDp = if (navBarHeightPx > 0) {
+                        with(density) { navBarHeightPx.toDp() }
+                    } else {
+                        systemNavBottom + if (activeWorkout != null) 156.dp else 98.dp
+                    }
+                    val floatingTimerClearanceDp = if (isFloatingTimerVisible) {
+                        if (floatingTimerPillHeightPx > 0) {
+                            with(density) { floatingTimerPillHeightPx.toDp() } + 10.dp
                         } else {
-                            systemNavBottom + if (activeWorkout != null) 156.dp else 98.dp
+                            58.dp
                         }
+                    } else {
+                        0.dp
+                    }
+                    val activeBottomNavClearance = if (navigator.currentOverlay == null) {
+                        baseNavClearanceDp + floatingTimerClearanceDp
                     } else {
                         0.dp
                     }
@@ -320,8 +424,6 @@ fun App() {
                     )
                     var navbarDragSlot by remember { mutableStateOf<Float?>(null) }
                     var warmBeyondPageCount by remember { mutableIntStateOf(1) }
-                    var isRoutinesSubViewOpen by remember { mutableStateOf(false) }
-                    var isLibrarySubViewOpen by remember { mutableStateOf(false) }
                     var isProgrammaticScroll by remember { mutableStateOf(false) }
 
                     LaunchedEffect(Unit) {
@@ -349,13 +451,17 @@ fun App() {
                         ) {
                             isProgrammaticScroll = true
                             try {
-                                pagerState.animateScrollToPage(
-                                    page = targetPage,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
+                                if (reducedMotion) {
+                                    pagerState.scrollToPage(targetPage)
+                                } else {
+                                    pagerState.animateScrollToPage(
+                                        page = targetPage,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.92f,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
                                     )
-                                )
+                                }
                             } finally {
                                 isProgrammaticScroll = false
                             }
@@ -399,8 +505,8 @@ fun App() {
                                 beyondViewportPageCount = warmBeyondPageCount,
                                 flingBehavior = PagerDefaults.flingBehavior(
                                     state = pagerState,
-                                    snapAnimationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                    snapAnimationSpec = KumaMotion.spatialSpec(
+                                        dampingRatio = 0.92f,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
                                 ),
@@ -555,52 +661,40 @@ fun App() {
                                 onDragSlotChanged = { slot -> navbarDragSlot = slot }
                             )
                         }
+
+                        // Contextual Floating Timer strictly visible on Beranda & Latihan tabs
+                        FloatingTimerOverlay(
+                            isAllowedLocation = isFloatingTimerVisible,
+                            navBarClearanceDp = baseNavClearanceDp,
+                            onCollapsedOrActiveHeightChanged = { heightPx ->
+                                floatingTimerPillHeightPx = heightPx
+                            }
+                        )
+                    }
                     }
 
-                    // Fullscreen overlays rendered above tab content & floating navbar
-                    AnimatedContent(
-                    targetState = navigator.currentOverlay,
-                    modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        val enteringOverlay = targetState
-                        val exitingOverlay = initialState
-                        val isVertical = enteringOverlay is Overlay.ActiveLogger ||
-                            enteringOverlay is Overlay.Summary ||
-                            (enteringOverlay == null && (exitingOverlay is Overlay.ActiveLogger || exitingOverlay is Overlay.Summary))
-                        when {
-                            targetState != null && initialState == null -> {
-                                val enter = if (isVertical) {
-                                    slideInVertically(
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                    ) { it / 5 } + fadeIn(tween(200))
-                                } else {
-                                    slideInHorizontally(
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                    ) { it / 4 } + fadeIn(tween(180))
-                                }
-                                enter togetherWith fadeOut(tween(120))
+                    // Fullscreen overlays with reversible Origin-Based Container Transform
+                    KumaOriginOverlayHost(
+                        targetState = navigator.currentOverlay,
+                        modifier = Modifier.fillMaxSize(),
+                        originKeyFor = { overlay ->
+                            when (overlay) {
+                                is Overlay.Settings -> KumaOriginKeys.SETTINGS
+                                is Overlay.AiChat -> KumaOriginKeys.AI_CHAT
+                                is Overlay.ActiveLogger -> KumaOriginKeys.ACTIVE_LOGGER
+                                is Overlay.Summary -> KumaOriginKeys.SUMMARY
+                                is Overlay.ProgressPhotos -> KumaOriginKeys.PROGRESS_PHOTOS
                             }
-                            targetState == null && initialState != null -> {
-                                val exit = if (isVertical) {
-                                    slideOutVertically(tween(200)) { it / 5 } + fadeOut(tween(180))
-                                } else {
-                                    slideOutHorizontally(tween(180)) { it / 4 } + fadeOut(tween(160))
-                                }
-                                fadeIn(tween(120)) togetherWith exit
-                            }
-                            else -> {
-                                (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 5 } + fadeIn(tween(180))) togetherWith
-                                    (slideOutHorizontally(tween(150)) { -it / 6 } + fadeOut(tween(150)))
-                            }
-                        }
-                    }
-                ) { overlayState ->
-                    if (overlayState != null) {
+                        },
+                        isVerticalFallback = { overlay ->
+                            overlay is Overlay.ActiveLogger || overlay is Overlay.Summary
+                        },
+                        onBackdropProgressChanged = { p -> overlayBackdropProgress = p }
+                    ) { currentOverlay ->
                         Surface(
                             modifier = Modifier.fillMaxSize(),
                             color = KumaColors.CanvasLowest
                         ) {
-                            val currentOverlay: Overlay? = overlayState
                             when (currentOverlay) {
                                 is Overlay.ActiveLogger -> {
                                 ActiveWorkoutLoggerScreen(
@@ -709,11 +803,10 @@ fun App() {
                                     onNavigateBack = { navigator.back() }
                                 )
                             }
-                            null -> Unit
                             }
                         }
                     }
-                }
+            }
             }
         }
     }

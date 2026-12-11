@@ -1,6 +1,13 @@
 package com.bearbones.kumalift.features.summary
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.BorderStroke
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +93,7 @@ fun WorkoutSummaryScreen(
     val settings = settingsRepository?.settings?.collectAsState()?.value
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
     val weightUnit = settings?.units?.weightUnit ?: WeightUnit.KG
     val calcSettings = settings?.calculations ?: CalculationSettings()
     val userBwKg = settings?.profile?.bodyweightKg
@@ -150,9 +159,13 @@ fun WorkoutSummaryScreen(
                     )
                 )
                 if (workout != null) {
+                    val (shareIconInteraction, shareIconScale) = rememberKumaPressScale(targetScale = 0.90f)
                     IconButton(
                         onClick = { showShareWorkoutDialog = true },
-                        modifier = Modifier.size(36.dp)
+                        interactionSource = shareIconInteraction,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .kumaScale(shareIconScale)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
@@ -367,27 +380,41 @@ fun WorkoutSummaryScreen(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             if (muscleMap.isNotEmpty()) {
-                                // Segmented bar
-                                Row(
+                                // Segmented bar with smooth horizontal entrance fill
+                                var barRevealed by remember(muscleMap) { mutableStateOf(false) }
+                                LaunchedEffect(muscleMap) { barRevealed = true }
+                                val barRevealFraction by animateFloatAsState(
+                                    targetValue = if (reducedMotion || barRevealed) 1f else 0f,
+                                    animationSpec = if (reducedMotion) tween(0) else KumaMotion.chartProgressSpec()
+                                )
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(12.dp)
                                         .clip(PillShape)
+                                        .background(KumaColors.SurfaceContainer)
                                 ) {
-                                    val barColors = listOf(
-                                        KumaColors.ElectricLime,
-                                        KumaColors.SurfaceContainerHigh,
-                                        KumaColors.SecondaryContainer
-                                    )
-                                    val totalDisplayedPct = muscleMap.sumOf { it.second }.coerceAtLeast(1)
-                                    for ((idx, pair) in muscleMap.withIndex()) {
-                                        val weightFraction = (pair.second.coerceAtLeast(1).toFloat() / totalDisplayedPct.toFloat())
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(weightFraction)
-                                                .fillMaxSize()
-                                                .background(barColors.getOrElse(idx) { KumaColors.SurfaceContainerHighest })
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth(barRevealFraction.coerceIn(0.01f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(PillShape)
+                                    ) {
+                                        val barColors = listOf(
+                                            KumaColors.ElectricLime,
+                                            KumaColors.SurfaceContainerHigh,
+                                            KumaColors.SecondaryContainer
                                         )
+                                        val totalDisplayedPct = muscleMap.sumOf { it.second }.coerceAtLeast(1)
+                                        for ((idx, pair) in muscleMap.withIndex()) {
+                                            val weightFraction = (pair.second.coerceAtLeast(1).toFloat() / totalDisplayedPct.toFloat())
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(weightFraction)
+                                                    .fillMaxSize()
+                                                    .background(barColors.getOrElse(idx) { KumaColors.SurfaceContainerHighest })
+                                            )
+                                        }
                                     }
                                 }
 
@@ -425,9 +452,14 @@ fun WorkoutSummaryScreen(
                 item {
                     Spacer(modifier = Modifier.height(10.dp))
                     if (workout != null) {
+                        val (shareInteraction, shareScale) = rememberKumaPressScale(targetScale = 0.97f)
                         OutlinedButton(
                             onClick = { showShareWorkoutDialog = true },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            interactionSource = shareInteraction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .kumaScale(shareScale),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             shape = PillShape,
                             border = BorderStroke(1.dp, colors.accentText.copy(alpha = 0.65f))

@@ -78,6 +78,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -94,6 +98,45 @@ fun Modifier.kumaScale(scale: Float): Modifier = graphicsLayer {
 }
 
 /**
+ * Combines root-space origin tracking with spring press compression so buttons/cards can launch
+ * origin-based container transforms without duplicating positioning logic.
+ */
+@Composable
+fun rememberKumaOriginTrigger(
+    originKey: Any,
+    cornerRadius: Dp = 24.dp,
+    tintColor: Color? = null,
+    pressScale: Float = 0.92f,
+    enabled: Boolean = true,
+    onTrigger: () -> Unit
+): Pair<Modifier, () -> Unit> {
+    val registry = LocalKumaOriginRegistry.current
+    val (_, scale) = rememberKumaPressScale(enabled = enabled, targetScale = pressScale)
+    val latestBounds = androidx.compose.runtime.remember(originKey) {
+        object {
+            var rect: androidx.compose.ui.geometry.Rect? = null
+        }
+    }
+    val trackedMod = Modifier
+        .kumaScale(scale)
+        .onGloballyPositioned { coords ->
+            if (coords.isAttached) {
+                val r = coords.boundsInRoot()
+                if (r.width > 0f && r.height > 0f) {
+                    latestBounds.rect = r
+                }
+            }
+        }
+    val wrappedTrigger: () -> Unit = {
+        latestBounds.rect?.let { rect ->
+            registry.record(originKey, KumaOriginBounds(rect, cornerRadius, tintColor))
+        }
+        onTrigger()
+    }
+    return trackedMod to wrappedTrigger
+}
+
+/**
  * State-animated vector icon with spring morphing between icons and optional spring rotation.
  */
 @Composable
@@ -104,24 +147,26 @@ fun KumaAnimatedIcon(
     modifier: Modifier = Modifier,
     rotationDegrees: Float = 0f
 ) {
+    val reducedMotion = LocalKumaReducedMotion.current
     val animatedRotation = animateFloatAsState(
         targetValue = rotationDegrees,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+        animationSpec = KumaMotion.spatialSpec(
+            dampingRatio = 0.86f,
             stiffness = Spring.StiffnessMedium
         )
     ).value
     AnimatedContent(
         targetState = imageVector,
         transitionSpec = {
-            (scaleIn(
-                initialScale = 0.72f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            ) + fadeIn(tween(120))) togetherWith
-                (scaleOut(targetScale = 0.72f, animationSpec = tween(90)) + fadeOut(tween(90)))
+            if (reducedMotion) {
+                fadeIn(tween(90)) togetherWith fadeOut(tween(80))
+            } else {
+                (scaleIn(
+                    initialScale = 0.78f,
+                    animationSpec = KumaMotion.tactilePressSpring()
+                ) + fadeIn(tween(130, easing = KumaMotion.EaseOutQuint))) togetherWith
+                    (scaleOut(targetScale = 0.78f, animationSpec = tween(90)) + fadeOut(tween(90)))
+            }
         }
     ) { icon ->
         Icon(
@@ -173,13 +218,11 @@ fun rememberKumaPressScale(
     targetScale: Float = 0.96f
 ): Pair<MutableInteractionSource, Float> {
     val interactionSource = remember { MutableInteractionSource() }
+    val reducedMotion = LocalKumaReducedMotion.current
     val isPressed = interactionSource.collectIsPressedAsState().value
     val scale = animateFloatAsState(
-        targetValue = if (isPressed && enabled) targetScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        )
+        targetValue = if (!reducedMotion && isPressed && enabled) targetScale else 1f,
+        animationSpec = KumaMotion.snappySpec()
     ).value
     return interactionSource to scale
 }
@@ -255,11 +298,28 @@ fun KumaCard(
     backgroundColor: Color = KumaColors.SurfaceContainerLow,
     borderColor: Color = KumaColors.BorderDefault,
     cornerRadius: Dp = 16.dp,
+    onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    val (interactionSource, pressScale) = rememberKumaPressScale(
+        enabled = onClick != null,
+        targetScale = 0.985f
+    )
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.kumaScale(pressScale) else Modifier)
+            .clip(RoundedCornerShape(cornerRadius))
+            .then(clickMod)
             .border(1.dp, borderColor, RoundedCornerShape(cornerRadius)),
         shape = RoundedCornerShape(cornerRadius),
         colors = CardDefaults.cardColors(containerColor = backgroundColor)
@@ -275,14 +335,15 @@ fun KumaSetCheckbox(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val reducedMotion = LocalKumaReducedMotion.current
     val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.88f)
     val containerColor = animateColorAsState(
         targetValue = if (isCompleted) KumaColors.ElectricLime else KumaColors.SurfaceContainer,
-        animationSpec = tween(durationMillis = 180)
+        animationSpec = KumaMotion.effectsSpec(170)
     ).value
     val borderColor = animateColorAsState(
         targetValue = if (isCompleted) Color.Transparent else KumaColors.BorderDefault,
-        animationSpec = tween(durationMillis = 180)
+        animationSpec = KumaMotion.effectsSpec(170)
     ).value
     // 48x48 touch target
     Box(
@@ -315,13 +376,19 @@ fun KumaSetCheckbox(
         ) {
             AnimatedVisibility(
                 visible = isCompleted,
-                enter = scaleIn(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ) + fadeIn(tween(120)),
-                exit = scaleOut(tween(100)) + fadeOut(tween(100))
+                enter = if (reducedMotion) {
+                    fadeIn(tween(90))
+                } else {
+                    scaleIn(
+                        initialScale = 0.72f,
+                        animationSpec = KumaMotion.tactilePressSpring()
+                    ) + fadeIn(tween(130, easing = KumaMotion.EaseOutQuint))
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(tween(80))
+                } else {
+                    scaleOut(targetScale = 0.72f, animationSpec = tween(90)) + fadeOut(tween(90))
+                }
             ) {
                 Icon(
                     imageVector = Icons.Default.Check,
@@ -472,6 +539,8 @@ fun KumaPageTopBar(
 ) {
     val colors = LocalKumaColors.current
     val metrics = KumaTheme.metrics
+    val haptic = LocalHapticFeedback.current
+    val (backInteraction, backScale) = rememberKumaPressScale(targetScale = 0.90f)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -483,8 +552,15 @@ fun KumaPageTopBar(
         Box(
             modifier = Modifier
                 .size(48.dp)
+                .kumaScale(backScale)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onNavigateBack),
+                .clickable(
+                    interactionSource = backInteraction,
+                    indication = LocalIndication.current
+                ) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onNavigateBack()
+                },
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -517,6 +593,83 @@ fun KumaPageTopBar(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun KumaAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    containerColor: Color = KumaColors.SurfaceContainerLow,
+    originKey: Any? = null,
+    properties: DialogProperties = DialogProperties()
+) {
+    androidx.compose.material3.BasicAlertDialog(
+        onDismissRequest = onDismissRequest,
+        properties = properties,
+        modifier = modifier
+    ) {
+        KumaDialogEntrance(originKey = originKey) {
+            Surface(
+                modifier = Modifier.widthIn(min = 280.dp, max = 560.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = containerColor,
+                border = BorderStroke(1.dp, LocalKumaColors.current.border),
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    title?.invoke()
+                    if (text != null) {
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                            text()
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (dismissButton != null) {
+                            dismissButton()
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        confirmButton()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Custom full-content Dialog wrapper with reversible origin-aware spring enter & exit.
+ */
+@Composable
+fun KumaDialog(
+    onDismissRequest: () -> Unit,
+    originKey: Any? = null,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable (requestClose: () -> Unit) -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = properties
+    ) {
+        KumaDialogHost(
+            onDismiss = onDismissRequest,
+            originKey = originKey,
+            content = content
+        )
+    }
+}
+
 @Composable
 fun KumaDeleteConfirmationDialog(
     title: String,
@@ -524,12 +677,14 @@ fun KumaDeleteConfirmationDialog(
     confirmText: String,
     cancelText: String,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    originKey: Any? = null
 ) {
     val colors = LocalKumaColors.current
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = KumaColors.SurfaceContainer,
+        originKey = originKey,
         title = {
             Text(
                 text = title,
@@ -609,9 +764,13 @@ fun HairlineRow(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
+    val (interactionSource, pressScale) = rememberKumaPressScale(
+        enabled = onClick != null,
+        targetScale = 0.985f
+    )
     val clickModifier = if (onClick != null) {
         Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
+            interactionSource = interactionSource,
             indication = LocalIndication.current,
             onClick = onClick
         )
@@ -623,6 +782,7 @@ fun HairlineRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
+                .then(if (onClick != null) Modifier.kumaScale(pressScale) else Modifier)
                 .then(clickModifier)
                 .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -703,20 +863,22 @@ fun KumaUnderlineTabRow(
             ) {
                 labels.forEachIndexed { idx, label ->
                     val isSelected = idx == safeIndex
+                    val (tabInteraction, tabScale) = rememberKumaPressScale(targetScale = 0.96f)
                     val textColor = animateColorAsState(
                         targetValue = if (isSelected) colors.textPrimary else colors.textSecondary,
-                        animationSpec = tween(150)
+                        animationSpec = KumaMotion.effectsSpec(150)
                     ).value
                     val indicatorAlpha = animateFloatAsState(
                         targetValue = if (isSelected) 1f else 0f,
-                        animationSpec = tween(150)
+                        animationSpec = KumaMotion.effectsSpec(150)
                     ).value
                     Column(
                         modifier = Modifier
                             .widthIn(min = 48.dp)
                             .heightIn(min = 48.dp)
+                            .kumaScale(tabScale)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = tabInteraction,
                                 indication = LocalIndication.current
                             ) { onSelect(idx) }
                             .padding(horizontal = 2.dp),
@@ -748,7 +910,7 @@ fun KumaUnderlineTabRow(
                 val tabWidth = maxWidth / labels.size
                 val indicatorX = animateDpAsState(
                     targetValue = tabWidth * safeIndex,
-                    animationSpec = KumaMotion.expressiveSpatialSpring()
+                    animationSpec = KumaMotion.spatialSpec()
                 ).value
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -757,16 +919,18 @@ fun KumaUnderlineTabRow(
                     ) {
                         labels.forEachIndexed { idx, label ->
                             val isSelected = idx == safeIndex
+                            val (tabInteraction, tabScale) = rememberKumaPressScale(targetScale = 0.96f)
                             val textColor = animateColorAsState(
                                 targetValue = if (isSelected) colors.textPrimary else colors.textSecondary,
-                                animationSpec = tween(150)
+                                animationSpec = KumaMotion.effectsSpec(150)
                             ).value
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
+                                    .kumaScale(tabScale)
                                     .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
+                                        interactionSource = tabInteraction,
                                         indication = LocalIndication.current
                                     ) { onSelect(idx) }
                                     .padding(horizontal = 3.dp, vertical = 6.dp),
@@ -810,34 +974,43 @@ fun KumaSwitch(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
+    val haptic = LocalHapticFeedback.current
+    val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.94f)
     val trackColor = animateColorAsState(
         targetValue = if (checked) colors.accentFill else Color.Transparent,
-        animationSpec = tween(160)
+        animationSpec = KumaMotion.effectsSpec(160)
     ).value
     val borderColor = animateColorAsState(
         targetValue = if (checked) colors.accentFill else colors.borderStrong,
-        animationSpec = tween(160)
+        animationSpec = KumaMotion.effectsSpec(160)
     ).value
     val thumbColor = animateColorAsState(
         targetValue = if (checked) colors.onAccentFill else colors.textSecondary,
-        animationSpec = tween(160)
+        animationSpec = KumaMotion.effectsSpec(160)
     ).value
     val thumbSize = animateDpAsState(
         targetValue = if (checked) 22.dp else 16.dp,
-        animationSpec = KumaMotion.expressiveSpatialSpring()
+        animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.86f, stiffness = 560f)
     ).value
     val thumbOffset = animateDpAsState(
         targetValue = if (checked) 22.dp else 5.dp,
-        animationSpec = KumaMotion.expressiveSpatialSpring()
+        animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.86f, stiffness = 560f)
     ).value
 
     Box(
         modifier = modifier
+            .kumaScale(pressScale)
             .size(width = 50.dp, height = 30.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(trackColor)
             .border(width = 2.dp, color = borderColor, shape = RoundedCornerShape(15.dp))
-            .clickable { onCheckedChange(!checked) },
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            },
         contentAlignment = Alignment.CenterStart
     ) {
         Box(

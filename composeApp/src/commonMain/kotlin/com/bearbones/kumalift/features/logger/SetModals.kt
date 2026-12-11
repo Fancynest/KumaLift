@@ -1,5 +1,7 @@
 package com.bearbones.kumalift.features.logger
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,7 +45,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +70,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -129,7 +135,7 @@ fun WeightInputDialog(
         )
     }
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
         containerColor = KumaColors.SurfaceContainerLow,
@@ -276,7 +282,7 @@ fun RepsInputDialog(
         }
     }
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
         containerColor = KumaColors.SurfaceContainerLow,
@@ -416,7 +422,7 @@ fun RpePickerDialog(
         6.0 to "4+ RIR"
     )
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
         containerColor = KumaColors.SurfaceContainerLow,
@@ -597,7 +603,7 @@ fun PrevInputDialog(
         mutableStateOf(if (initialReps != null && initialReps > 0) initialReps.toString() else "")
     }
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
         containerColor = KumaColors.SurfaceContainerLow,
@@ -806,7 +812,7 @@ fun CustomRestTimerDialog(
 
     val presets = listOf(30, 45, 60, 90, 120, 150, 180, 240, 300)
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
         containerColor = KumaColors.SurfaceContainerLow,
@@ -855,11 +861,24 @@ fun CustomRestTimerDialog(
                 ) {
                     presets.forEach { secPreset ->
                         val isSelected = totalSeconds == secPreset
+                        val (chipInteraction, chipScale) = rememberKumaPressScale(targetScale = 0.93f)
+                        val chipBg = animateColorAsState(
+                            targetValue = if (isSelected) colors.accentFill else KumaColors.SurfaceContainer,
+                            animationSpec = KumaMotion.effectsSpec(160)
+                        ).value
+                        val chipText = animateColorAsState(
+                            targetValue = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                            animationSpec = KumaMotion.effectsSpec(160)
+                        ).value
                         Box(
                             modifier = Modifier
+                                .kumaScale(chipScale)
                                 .clip(PillShape)
-                                .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                .clickable {
+                                .background(chipBg)
+                                .clickable(
+                                    interactionSource = chipInteraction,
+                                    indication = null
+                                ) {
                                     totalSeconds = secPreset
                                     minText = "${secPreset / 60}"
                                     secText = "${secPreset % 60}"
@@ -871,7 +890,7 @@ fun CustomRestTimerDialog(
                                 text = s.secondsShort(secPreset),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) colors.onAccentFill else colors.textPrimary
+                                    color = chipText
                                 )
                             )
                         }
@@ -989,8 +1008,9 @@ fun ExerciseRestTimerDialog(
 
     val presets = listOf(30, 45, 60, 90, 120, 150, 180, 240, 300)
     var activeEditingSetId by remember { mutableStateOf(sets.firstOrNull()?.first ?: "") }
+    val reducedMotion = LocalKumaReducedMotion.current
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
         containerColor = KumaColors.SurfaceContainerLow,
@@ -1026,55 +1046,58 @@ fun ExerciseRestTimerDialog(
                         .background(KumaColors.SurfaceContainer)
                         .padding(3.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedTab == 0) colors.accentFill else KumaColors.SurfaceContainer)
-                            .clickable { selectedTab = 0 }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = s.restTimerAllSetsTab,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (selectedTab == 0) colors.onAccentFill else colors.textPrimary
+                    listOf(0 to s.restTimerAllSetsTab, 1 to s.restTimerPerSetTab).forEach { (tabIdx, tabLabel) ->
+                        val isTabActive = selectedTab == tabIdx
+                        val (tabInteraction, tabScale) = rememberKumaPressScale(targetScale = 0.96f)
+                        val tabBg = animateColorAsState(
+                            targetValue = if (isTabActive) colors.accentFill else KumaColors.SurfaceContainer,
+                            animationSpec = KumaMotion.effectsSpec(160)
+                        ).value
+                        val tabTextColor = animateColorAsState(
+                            targetValue = if (isTabActive) colors.onAccentFill else colors.textPrimary,
+                            animationSpec = KumaMotion.effectsSpec(160)
+                        ).value
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .kumaScale(tabScale)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(tabBg)
+                                .clickable(
+                                    interactionSource = tabInteraction,
+                                    indication = null
+                                ) { selectedTab = tabIdx }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tabLabel,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = tabTextColor
+                                )
                             )
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedTab == 1) colors.accentFill else KumaColors.SurfaceContainer)
-                            .clickable { selectedTab = 1 }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = s.restTimerPerSetTab,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (selectedTab == 1) colors.onAccentFill else colors.textPrimary
-                            )
-                        )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (selectedTab == 0) {
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        KumaMotion.subtleStepTransform(
+                            forward = targetState > initialState,
+                            reducedMotion = reducedMotion
+                        )
+                    }
+                ) { tabMode ->
+                if (tabMode == 0) {
                     // ALL SETS MODE
                     Box(
                         modifier = Modifier
@@ -1102,11 +1125,24 @@ fun ExerciseRestTimerDialog(
                     ) {
                         presets.forEach { secPreset ->
                             val isSelected = globalSeconds == secPreset
+                            val (presetInteraction, presetScale) = rememberKumaPressScale(targetScale = 0.93f)
+                            val presetBg = animateColorAsState(
+                                targetValue = if (isSelected) colors.accentFill else KumaColors.SurfaceContainer,
+                                animationSpec = KumaMotion.effectsSpec(160)
+                            ).value
+                            val presetText = animateColorAsState(
+                                targetValue = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                                animationSpec = KumaMotion.effectsSpec(160)
+                            ).value
                             Box(
                                 modifier = Modifier
+                                    .kumaScale(presetScale)
                                     .clip(PillShape)
-                                    .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                    .clickable {
+                                    .background(presetBg)
+                                    .clickable(
+                                        interactionSource = presetInteraction,
+                                        indication = null
+                                    ) {
                                         globalSeconds = secPreset
                                         // update all per-set maps as well
                                         sets.forEach { (id, _, _) -> setTimerMap.value[id] = secPreset }
@@ -1118,7 +1154,7 @@ fun ExerciseRestTimerDialog(
                                     text = s.secondsShort(secPreset),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) colors.onAccentFill else colors.textPrimary
+                                        color = presetText
                                     )
                                 )
                             }
@@ -1302,16 +1338,17 @@ fun ExerciseRestTimerDialog(
                                                 setTimerMap.value = map
                                             }
                                             .padding(horizontal = 9.dp, vertical = 5.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = s.secondsShort(secPreset),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) colors.onAccentFill else colors.textPrimary,
-                                                fontSize = 11.sp
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = s.secondsShort(secPreset),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                                                    fontSize = 11.sp
+                                                )
                                             )
-                                        )
+                                        }
                                     }
                                 }
                             }

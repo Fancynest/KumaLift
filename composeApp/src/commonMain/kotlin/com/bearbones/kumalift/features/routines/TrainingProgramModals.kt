@@ -56,10 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaDialog
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -77,6 +77,7 @@ fun TrainingProgramSelectorModal(
     programs: List<TrainingProgram>,
     activeProgramId: String,
     routinesCountByProgram: Map<String, Int>,
+    originKey: Any? = null,
     onSelectProgram: (TrainingProgram) -> Unit,
     onEditProgram: (TrainingProgram) -> Unit,
     onDeleteProgram: (TrainingProgram) -> Unit,
@@ -87,50 +88,45 @@ fun TrainingProgramSelectorModal(
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
+        originKey = originKey,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
+    ) { requestClose ->
+        Surface(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.75f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 620.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = KumaColors.SurfaceDim,
+            tonalElevation = 8.dp
         ) {
-            Surface(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .heightIn(max = 620.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = KumaColors.SurfaceDim,
-                tonalElevation = 8.dp
+                    .fillMaxWidth()
+                    .padding(20.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp)
+                // Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Header Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = s.trainingProgramsTitle,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = KumaColors.TextWhite
-                            )
+                    Text(
+                        text = s.trainingProgramsTitle,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KumaColors.TextWhite
                         )
+                    )
 
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
-                        ) {
+                    IconButton(
+                        onClick = requestClose,
+                        modifier = Modifier.size(32.dp)
+                    ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = s.cancel,
@@ -173,7 +169,6 @@ fun TrainingProgramSelectorModal(
                         onClick = onCreateNewProgram,
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
             }
         }
     }
@@ -412,24 +407,18 @@ fun CreateEditProgramModal(
     var category by remember(programToEdit) { mutableStateOf(programToEdit?.category ?: TrainingGoal.HYPERTROPHY) }
     var nameError by remember { mutableStateOf(false) }
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
+    ) { requestClose ->
+        Surface(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.75f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 680.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = KumaColors.SurfaceDim,
+            tonalElevation = 8.dp
         ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .heightIn(max = 680.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = KumaColors.SurfaceDim,
-                tonalElevation = 8.dp
-            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -557,7 +546,7 @@ fun CreateEditProgramModal(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         TextButton(
-                            onClick = onDismiss,
+                            onClick = requestClose,
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp)
@@ -601,7 +590,6 @@ fun CreateEditProgramModal(
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -615,7 +603,7 @@ fun DeleteProgramConfirmationDialog(
 ) {
     val s = LocalStrings.current
 
-    Dialog(onDismissRequest = onDismiss) {
+    KumaDialog(onDismissRequest = onDismiss) { requestClose ->
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = KumaColors.SurfaceDim,
@@ -649,7 +637,7 @@ fun DeleteProgramConfirmationDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = requestClose) {
                         Text(
                             text = s.cancel,
                             style = MaterialTheme.typography.labelLarge.copy(

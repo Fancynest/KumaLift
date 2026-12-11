@@ -149,6 +149,12 @@ enum class AppTheme {
 }
 
 @Serializable
+enum class WidgetGlassStyle {
+    FROSTED,
+    CLEAR
+}
+
+@Serializable
 enum class AppLanguage {
     SYSTEM,
     ID,
@@ -328,7 +334,8 @@ data class AppearanceSettings(
     val showWorkoutCalendar: Boolean = true,
     val showMonthlyGlance: Boolean = true,
     val showRecentWorkouts: Boolean = true,
-    val recentWorkoutsCount: Int = 5
+    val recentWorkoutsCount: Int = 5,
+    val widgetGlassStyle: WidgetGlassStyle = WidgetGlassStyle.FROSTED
 )
 
 @Serializable

@@ -38,7 +38,7 @@ actual object PlatformSoundPlayer {
         customPath: String?
     ) {
         val context = AndroidAppProvider.appContext ?: return
-        KumaSoundPlayer.playRestTimerSound(context, volumePercent, source, customPath)
+        KumaSoundPlayer.playRestTimerSound(context, volumePercent, source, customPath, loop = true)
     }
 
     actual fun playCustomSound(filePath: String, volumePercent: Int) {

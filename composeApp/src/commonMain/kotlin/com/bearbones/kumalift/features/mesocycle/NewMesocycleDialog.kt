@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaDialogEntrance
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.LocalStrings
@@ -50,7 +51,8 @@ fun NewMesocycleDialog(
     val weekOptions = listOf(4, 5, 6, 8)
 
     BasicAlertDialog(onDismissRequest = onDismiss) {
-        Column(
+        KumaDialogEntrance {
+            Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
@@ -192,6 +194,7 @@ fun NewMesocycleDialog(
                     )
                 }
             }
+        }
         }
     }
 }

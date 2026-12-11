@@ -1,6 +1,8 @@
 package com.bearbones.kumalift.features.settings
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -67,13 +69,16 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.ai.AiSecretStore
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaSwitch
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
@@ -97,6 +102,7 @@ fun AiSettingsPage(
 ) {
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
 
@@ -383,28 +389,37 @@ fun AiSettingsPage(
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                         ) {
-                            if (isTesting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = colors.accentText
-                                )
-                            } else {
-                                KumaFitText(
-                                    text = s.aiTestConnectionAction,
-                                    maxLines = 1,
-                                    minFontSize = 10.sp,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.textPrimary
+                            AnimatedContent(
+                                targetState = isTesting,
+                                transitionSpec = { KumaMotion.fadeThrough(reducedMotion) }
+                            ) { testing ->
+                                if (testing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.accentText
                                     )
-                                )
+                                } else {
+                                    KumaFitText(
+                                        text = s.aiTestConnectionAction,
+                                        maxLines = 1,
+                                        minFontSize = 10.sp,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
 
-                    testStatusMessage?.let { statusMsg ->
-                        Spacer(modifier = Modifier.height(10.dp))
+                    var lastStatusMessage by remember { mutableStateOf("") }
+                    if (testStatusMessage != null) {
+                        lastStatusMessage = testStatusMessage!!
+                    }
+                    KumaAnimatedVisibility(visible = testStatusMessage != null) {
+                        val statusMsg = testStatusMessage ?: lastStatusMessage
                         val bg = when (testStatusSuccess) {
                             true -> colors.accentTint
                             false -> colors.errorTint
@@ -415,27 +430,30 @@ fun AiSettingsPage(
                             false -> colors.error
                             null -> colors.textSecondary
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(bg)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (testStatusSuccess == true) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = fg,
-                                    modifier = Modifier.size(16.dp)
+                        Column {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bg)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (testStatusSuccess == true) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = fg,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = statusMsg,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = fg)
                                 )
                             }
-                            Text(
-                                text = statusMsg,
-                                style = MaterialTheme.typography.bodySmall.copy(color = fg)
-                            )
                         }
                     }
 
@@ -814,15 +832,22 @@ private fun ModelDropdownSection(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
+            val reducedMotion = LocalKumaReducedMotion.current
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                animationSpec = if (reducedMotion) tween(80) else KumaMotion.snappySpec()
+            )
             Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                imageVector = Icons.Default.ExpandMore,
                 contentDescription = title,
                 tint = colors.textSecondary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = chevronRotation }
             )
         }
 
-        AnimatedVisibility(visible = expanded) {
+        KumaAnimatedVisibility(visible = expanded) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 models.forEach { modelId ->
                     val selected = selectedModelId == modelId

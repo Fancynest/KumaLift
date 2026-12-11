@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -134,8 +136,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.bearbones.kumalift.core.designsystem.KumaDialog
 import com.bearbones.kumalift.core.ai.AiChatFullscreenImageViewer
 import com.bearbones.kumalift.core.ai.AiChatImageThumbnail
 import com.bearbones.kumalift.core.ai.AiSecretStore
@@ -737,7 +739,9 @@ fun KumaAiChatScreen(
                 if (isWorking) {
                     item(key = "live_working_indicator") {
                         Box(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
@@ -781,7 +785,7 @@ fun KumaAiChatScreen(
             )
 
             // Pending Attached Photos Strip
-            if (attachedImagePaths.isNotEmpty()) {
+            KumaAnimatedVisibility(visible = attachedImagePaths.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .widthIn(max = 820.dp)
@@ -1906,31 +1910,37 @@ private fun AssistantThinkingBubble(
     statusLabel: String
 ) {
     val colors = LocalKumaColors.current
-    val transition = rememberInfiniteTransition()
-    val dot1 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+    val reducedMotion = LocalKumaReducedMotion.current
+    val (dot1, dot2, dot3) = if (reducedMotion) {
+        Triple(0.85f, 0.85f, 0.85f)
+    } else {
+        val transition = rememberInfiniteTransition()
+        val a1 by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
         )
-    )
-    val dot2 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 550, delayMillis = 150, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+        val a2 by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 550, delayMillis = 150, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
         )
-    )
-    val dot3 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 550, delayMillis = 300, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+        val a3 by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 550, delayMillis = 300, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
         )
-    )
+        Triple(a1, a2, a3)
+    }
 
     Row(
         modifier = Modifier.padding(vertical = 4.dp),
@@ -2223,7 +2233,7 @@ private fun ProposalReviewCard(
             )
         }
 
-        if (proposal.status == AiProposalStatus.PENDING) {
+        KumaAnimatedVisibility(visible = proposal.status == AiProposalStatus.PENDING) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2297,10 +2307,10 @@ private fun ProposalDetailDialog(
         AiProposalStatus.FAILED -> Triple(s.aiFailedBadge, colors.errorTint, colors.error)
     }
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { requestClose ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
@@ -2336,7 +2346,7 @@ private fun ProposalDetailDialog(
                         )
                     )
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = requestClose,
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
@@ -2400,7 +2410,7 @@ private fun ProposalDetailDialog(
                         OutlinedButton(
                             onClick = {
                                 onCancel()
-                                onDismiss()
+                                requestClose()
                             },
                             modifier = Modifier
                                 .weight(0.85f)

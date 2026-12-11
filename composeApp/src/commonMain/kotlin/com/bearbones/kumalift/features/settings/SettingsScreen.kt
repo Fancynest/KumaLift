@@ -1,6 +1,12 @@
 package com.bearbones.kumalift.features.settings
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
+import com.bearbones.kumalift.core.designsystem.KumaDialogEntrance
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
+import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,7 +59,6 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -182,6 +187,7 @@ enum class SettingsDestination {
     UNITS,
     LANGUAGE,
     THEME,
+    WIDGET_APPEARANCE,
     EXPORT_IMPORT,
     HEALTH,
     SMARTWATCH,
@@ -213,6 +219,8 @@ fun SettingsScreen(
         )
     ) { mutableStateListOf(initialDestination) }
     val currentDestination = destinationStack.lastOrNull() ?: SettingsDestination.MAIN
+    var isNavigatingForward by remember { mutableStateOf(true) }
+    val reducedMotion = LocalKumaReducedMotion.current
 
     DisposableEffect(Unit) {
         onDispose {
@@ -222,6 +230,7 @@ fun SettingsScreen(
 
     val popDestination: () -> Unit = {
         SoundManager.stopSound()
+        isNavigatingForward = false
         if (destinationStack.size > 1) {
             destinationStack.removeAt(destinationStack.lastIndex)
         } else {
@@ -233,6 +242,7 @@ fun SettingsScreen(
         enabled = destinationStack.size > 1
     ) {
         SoundManager.stopSound()
+        isNavigatingForward = false
         if (destinationStack.size > 1) {
             destinationStack.removeAt(destinationStack.lastIndex)
         }
@@ -242,7 +252,17 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize(),
         color = KumaColors.CanvasLowest
     ) {
-        Crossfade(targetState = currentDestination) { destination ->
+        AnimatedContent(
+            targetState = currentDestination,
+            transitionSpec = {
+                val forward = when {
+                    targetState == SettingsDestination.MAIN -> false
+                    initialState == SettingsDestination.MAIN -> true
+                    else -> isNavigatingForward
+                }
+                KumaMotion.pushTransform(forward = forward, reducedMotion = reducedMotion)
+            }
+        ) { destination ->
             when (destination) {
                 SettingsDestination.MAIN -> {
                     SettingsMainMenu(
@@ -250,6 +270,7 @@ fun SettingsScreen(
                         onNavigateBack = onNavigateBack,
                         onNavigateTo = { target ->
                             if (destinationStack.lastOrNull() != target) {
+                                isNavigatingForward = true
                                 destinationStack.add(target)
                             }
                         }
@@ -294,6 +315,18 @@ fun SettingsScreen(
                 }
                 SettingsDestination.THEME -> {
                     ThemeSettingsPage(
+                        settingsRepository = settingsRepository,
+                        onOpenWidgetAppearance = {
+                            if (destinationStack.lastOrNull() != SettingsDestination.WIDGET_APPEARANCE) {
+                                isNavigatingForward = true
+                                destinationStack.add(SettingsDestination.WIDGET_APPEARANCE)
+                            }
+                        },
+                        onNavigateBack = popDestination
+                    )
+                }
+                SettingsDestination.WIDGET_APPEARANCE -> {
+                    WidgetAppearanceSettingsPage(
                         settingsRepository = settingsRepository,
                         onNavigateBack = popDestination
                     )
@@ -1389,7 +1422,7 @@ private fun NotificationSettingsPage(
                                 }
                             )
 
-                            if (settings.notifications.restTimerSoundSource == RestTimerSoundSource.CUSTOM) {
+                            KumaAnimatedVisibility(visible = settings.notifications.restTimerSoundSource == RestTimerSoundSource.CUSTOM) {
                                 val customFileName = settings.notifications.customRestTimerSoundName
                                 val customFilePath = settings.notifications.customRestTimerSoundPath
 
@@ -1611,7 +1644,8 @@ private fun NotificationSettingsPage(
                                         )
                                     }
                                 }
-                            } else if (settings.notifications.restTimerSoundSource == RestTimerSoundSource.SYSTEM_DEFAULT) {
+                            }
+                            KumaAnimatedVisibility(visible = settings.notifications.restTimerSoundSource == RestTimerSoundSource.SYSTEM_DEFAULT) {
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -1939,7 +1973,11 @@ private fun NotificationSettingsPage(
                                 )
                             }
 
-                            if (settings.notifications.workoutReminders) {
+                            KumaAnimatedVisibility(visible = settings.notifications.workoutReminders) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                 SettingsDivider()
 
                                 // Time selector presets + Custom
@@ -2054,13 +2092,14 @@ private fun NotificationSettingsPage(
                                         }
                                     }
                                 }
+                                }
                             }
                         }
                     }
                 }
 
 
-                item { Spacer(modifier = Modifier.height(40.dp)) }
+                item { Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(24.dp))) }
             }
         }
     }
@@ -2074,7 +2113,7 @@ private fun NotificationSettingsPage(
         var hourInputBuffer by remember { mutableStateOf("") }
         var minuteInputBuffer by remember { mutableStateOf("") }
 
-        androidx.compose.material3.AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showCustomTimeDialog = false },
             modifier = Modifier.imePadding(),
             containerColor = KumaColors.SurfaceContainerLow,
@@ -2996,6 +3035,7 @@ private fun LanguageSettingsPage(
 @Composable
 private fun ThemeSettingsPage(
     settingsRepository: SettingsRepository,
+    onOpenWidgetAppearance: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val settings by settingsRepository.settings.collectAsState()
@@ -3106,6 +3146,276 @@ private fun ThemeSettingsPage(
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = colors.onAccentFill,
                                 checkedTrackColor = colors.accentFill
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                KumaCard(modifier = Modifier.fillMaxWidth()) {
+                    SettingsNavigationRow(
+                        icon = Icons.Default.Palette,
+                        title = s.widgetAppearanceMenuTitle,
+                        subtitle = if (settings.appearance.widgetGlassStyle == com.bearbones.kumalift.domain.model.WidgetGlassStyle.CLEAR) {
+                            s.widgetGlassClearTitle
+                        } else {
+                            s.widgetGlassFrostedTitle
+                        },
+                        onClick = onOpenWidgetAppearance
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(12.dp)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetAppearanceSettingsPage(
+    settingsRepository: SettingsRepository,
+    onNavigateBack: () -> Unit
+) {
+    val settings by settingsRepository.settings.collectAsState()
+    val colors = LocalKumaColors.current
+    val s = LocalStrings.current
+    val selectedStyle = settings.appearance.widgetGlassStyle
+    val isClear = selectedStyle == com.bearbones.kumalift.domain.model.WidgetGlassStyle.CLEAR
+
+    val dynamicSupported = remember {
+        com.bearbones.kumalift.core.designsystem.isPlatformDynamicColorSupported()
+    }
+    val platformDynamicDark = if (dynamicSupported && settings.appearance.dynamicColor) {
+        com.bearbones.kumalift.core.designsystem.rememberPlatformDynamicColorScheme(isDark = true)
+    } else {
+        null
+    }
+    val previewAccent = platformDynamicDark?.primary ?: com.bearbones.kumalift.core.designsystem.DarkColors.accentFill
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KumaColors.CanvasLowest)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            SettingsTopBar(
+                title = s.widgetAppearanceMenuTitle,
+                backContentDescription = s.back,
+                onNavigateBack = onNavigateBack
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Live Dark Glass preview stage
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .background(
+                            brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                colors = listOf(
+                                    com.bearbones.kumalift.core.designsystem.DarkColors.supersetBadge.copy(alpha = 0.72f),
+                                    com.bearbones.kumalift.core.designsystem.DarkColors.info.copy(alpha = 0.78f),
+                                    com.bearbones.kumalift.core.designsystem.DarkColors.canvas
+                                )
+                            ),
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val glassAlpha = if (isClear) 0.14f else 0.44f
+                    val rimTopAlpha = if (isClear) 0.90f else 0.72f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(106.dp)
+                            .background(
+                                color = com.bearbones.kumalift.core.designsystem.DarkColors.canvas.copy(alpha = glassAlpha),
+                                shape = RoundedCornerShape(22.dp)
+                            )
+                            .border(
+                                width = 1.2.dp,
+                                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = rimTopAlpha),
+                                        Color.White.copy(alpha = 0.14f),
+                                        Color.White.copy(alpha = 0.48f)
+                                    )
+                                ),
+                                shape = RoundedCornerShape(22.dp)
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "${s.widgetWeeklyProgressTitle} · ${s.widgetWeeklySessionsSummary(3, 4)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = previewAccent,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = s.routinePushDayTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        color = com.bearbones.kumalift.core.designsystem.DarkColors.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = s.widgetLatestPrLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = com.bearbones.kumalift.core.designsystem.DarkColors.textPrimary.copy(alpha = 0.80f)
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(Color.White.copy(alpha = if (isClear) 0.18f else 0.24f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FitnessCenter,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(previewAccent, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = s.widgetGlassEffectHeader,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = colors.textSecondary,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                )
+
+                listOf(
+                    Triple(
+                        com.bearbones.kumalift.domain.model.WidgetGlassStyle.FROSTED,
+                        s.widgetGlassFrostedTitle,
+                        s.widgetGlassFrostedSubtitle
+                    ),
+                    Triple(
+                        com.bearbones.kumalift.domain.model.WidgetGlassStyle.CLEAR,
+                        s.widgetGlassClearTitle,
+                        s.widgetGlassClearSubtitle
+                    )
+                ).forEach { (style, title, subtitle) ->
+                    val isSelected = selectedStyle == style
+                    KumaCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                settingsRepository.update {
+                                    it.copy(appearance = it.appearance.copy(widgetGlassStyle = style))
+                                }
+                            },
+                        borderColor = if (isSelected) colors.accentText else colors.border
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) colors.accentText else colors.textPrimary
+                                    )
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = colors.textSecondary
+                                    )
+                                )
+                            }
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentText,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                KumaCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = s.widgetBehaviorInfoTitle,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary
+                            )
+                        )
+                        Text(
+                            text = s.widgetBehaviorInfoBody,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = colors.textSecondary
                             )
                         )
                     }
@@ -3264,7 +3574,7 @@ private fun ExportImportDataPage(
     }
 
     if (showDuplicateBackupDialog) {
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showDuplicateBackupDialog = false },
             containerColor = colors.surface,
             title = {
@@ -3305,12 +3615,13 @@ private fun ExportImportDataPage(
     // Dialog for Restore: Merge vs Replace (symmetrical full-width stacked actions)
     if (pendingImportContent != null) {
         Dialog(onDismissRequest = { pendingImportContent = null }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                color = colors.surface,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
+            KumaDialogEntrance {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.border)
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3444,12 +3755,13 @@ private fun ExportImportDataPage(
                     }
                 }
             }
+            }
         }
     }
 
     // Dialog for Prompting Password on Encrypted Backup Import
     if (showPasswordPromptDialog && pendingImportBytes != null) {
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = {
                 showPasswordPromptDialog = false
                 pendingImportBytes = null
@@ -3459,7 +3771,10 @@ private fun ExportImportDataPage(
             title = {
                 Text(
                     text = s.restoreFromBackupTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
                 )
             },
             text = {
@@ -3520,14 +3835,17 @@ private fun ExportImportDataPage(
 
     // Dialog for Setting Password on Encrypted Backup Export
     if (showSetPasswordExportDialog) {
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showSetPasswordExportDialog = false },
             modifier = Modifier.imePadding(),
             containerColor = colors.surface,
             title = {
                 Text(
                     text = s.encryptBackupsTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
                 )
             },
             text = {
@@ -3586,7 +3904,7 @@ private fun ExportImportDataPage(
 
     // Confirmation: Clear Workout History Only
     if (showClearHistoryDialog) {
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
             containerColor = colors.surface,
             title = {
@@ -3598,7 +3916,7 @@ private fun ExportImportDataPage(
             text = {
                 Text(
                     text = s.clearHistoryDialogBody,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
                 )
             },
             confirmButton = {
@@ -3634,7 +3952,7 @@ private fun ExportImportDataPage(
 
     // Confirmation: Delete All Data
     if (showDeleteAllDialog) {
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showDeleteAllDialog = false },
             containerColor = colors.surface,
             title = {
@@ -3646,7 +3964,7 @@ private fun ExportImportDataPage(
             text = {
                 Text(
                     text = s.deleteAllDataDialogBody,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
                 )
             },
             confirmButton = {
@@ -3833,7 +4151,8 @@ private fun ExportImportDataPage(
                             }
 
                             // 3. Frequency & Retention Settings
-                            if (settings.dataBackup.autoBackupEnabled) {
+                            KumaAnimatedVisibility(visible = settings.dataBackup.autoBackupEnabled) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                 SettingsDivider()
                                 Column(
                                     modifier = Modifier
@@ -3961,6 +4280,7 @@ private fun ExportImportDataPage(
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
 
@@ -4253,44 +4573,46 @@ private fun ExportImportDataPage(
                                     )
                                 )
                             }
-                            if (settings.security.localLogging) {
-                                SettingsDivider()
-                                SettingsNavigationRow(
-                                    icon = Icons.Default.FileDownload,
-                                    title = s.exportDiagnosticLogTitle,
-                                    subtitle = "${s.exportDiagnosticLogSubtitle} (${s.diagnosticLogEntriesCount(KumaLogger.logCount())})",
-                                    onClick = {
-                                        val logs = KumaLogger.getLogs()
-                                        if (logs.isNotBlank()) {
-                                            val now = currentEpochMillis()
-                                            exportLauncher("kumalift_diagnostic_$now.log", logs)
-                                        } else {
-                                            statusMessage = s.noDiagnosticLogsYet
+                            KumaAnimatedVisibility(visible = settings.security.localLogging) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    SettingsDivider()
+                                    SettingsNavigationRow(
+                                        icon = Icons.Default.FileDownload,
+                                        title = s.exportDiagnosticLogTitle,
+                                        subtitle = "${s.exportDiagnosticLogSubtitle} (${s.diagnosticLogEntriesCount(KumaLogger.logCount())})",
+                                        onClick = {
+                                            val logs = KumaLogger.getLogs()
+                                            if (logs.isNotBlank()) {
+                                                val now = currentEpochMillis()
+                                                exportLauncher("kumalift_diagnostic_$now.log", logs)
+                                            } else {
+                                                statusMessage = s.noDiagnosticLogsYet
+                                            }
                                         }
+                                    )
+                                    SettingsDivider()
+                                    var showClearDiagnosticLogDialog by remember { mutableStateOf(false) }
+                                    if (showClearDiagnosticLogDialog) {
+                                        KumaDeleteConfirmationDialog(
+                                            title = s.clearDiagnosticLogConfirmTitle,
+                                            message = s.clearDiagnosticLogConfirmMessage,
+                                            confirmText = s.delete,
+                                            cancelText = s.cancel,
+                                            onConfirm = {
+                                                showClearDiagnosticLogDialog = false
+                                                KumaLogger.clear()
+                                                statusMessage = s.diagnosticLogCleared
+                                            },
+                                            onDismiss = { showClearDiagnosticLogDialog = false }
+                                        )
                                     }
-                                )
-                                SettingsDivider()
-                                var showClearDiagnosticLogDialog by remember { mutableStateOf(false) }
-                                if (showClearDiagnosticLogDialog) {
-                                    KumaDeleteConfirmationDialog(
-                                        title = s.clearDiagnosticLogConfirmTitle,
-                                        message = s.clearDiagnosticLogConfirmMessage,
-                                        confirmText = s.delete,
-                                        cancelText = s.cancel,
-                                        onConfirm = {
-                                            showClearDiagnosticLogDialog = false
-                                            KumaLogger.clear()
-                                            statusMessage = s.diagnosticLogCleared
-                                        },
-                                        onDismiss = { showClearDiagnosticLogDialog = false }
+                                    SettingsNavigationRow(
+                                        icon = Icons.Default.DeleteForever,
+                                        title = s.clearDiagnosticLogTitle,
+                                        subtitle = s.clearDiagnosticLogSubtitle,
+                                        onClick = { showClearDiagnosticLogDialog = true }
                                     )
                                 }
-                                SettingsNavigationRow(
-                                    icon = Icons.Default.DeleteForever,
-                                    title = s.clearDiagnosticLogTitle,
-                                    subtitle = s.clearDiagnosticLogSubtitle,
-                                    onClick = { showClearDiagnosticLogDialog = true }
-                                )
                             }
                         }
                     }
@@ -4356,14 +4678,18 @@ private fun ExportImportDataPage(
                 }
 
                 // Status Message Toast Banner
-                if (statusMessage != null) {
-                    item {
+                item {
+                    var lastStatus by remember { mutableStateOf("") }
+                    if (statusMessage != null) {
+                        lastStatus = statusMessage!!
+                    }
+                    KumaAnimatedVisibility(visible = statusMessage != null) {
                         KumaCard(
                             modifier = Modifier.fillMaxWidth(),
                             borderColor = colors.accentText
                         ) {
                             Text(
-                                text = statusMessage!!,
+                                text = statusMessage ?: lastStatus,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     color = colors.accentText,
                                     fontWeight = FontWeight.SemiBold

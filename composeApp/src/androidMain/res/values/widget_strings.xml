@@ -1,0 +1,7 @@
+<resources>
+    <string name="widget_name">KumaLift Workout</string>
+    <string name="widget_description">Track weekly sessions, latest PR, or active workout progress right from your home screen.</string>
+    <string name="widget_preview_weekly">THIS WEEK · 3/4 WORKOUTS</string>
+    <string name="widget_preview_routine">Push Day A</string>
+    <string name="widget_preview_pr">LATEST PR · Bench Press 82.5 kg × 6</string>
+</resources>

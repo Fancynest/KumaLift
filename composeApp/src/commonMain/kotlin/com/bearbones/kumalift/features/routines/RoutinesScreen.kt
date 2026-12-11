@@ -1,5 +1,15 @@
 package com.bearbones.kumalift.features.routines
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,13 +70,19 @@ import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.KumaOriginOverlayHost
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.SectionLabel
+import com.bearbones.kumalift.core.designsystem.kumaOriginSource
+import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
@@ -315,12 +331,22 @@ fun RoutinesScreen(
                     )
                 )
 
+                val (qrInteraction, qrScale) = rememberKumaPressScale(targetScale = 0.92f)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
+                        .kumaOriginSource(
+                            originKey = "routines_qr",
+                            cornerRadius = 24.dp,
+                            tintColor = colors.surface
+                        )
+                        .kumaScale(qrScale)
                         .clip(CircleShape)
                         .background(colors.surface)
-                        .clickable { showQrScannerModal = true },
+                        .clickable(
+                            interactionSource = qrInteraction,
+                            indication = LocalIndication.current
+                        ) { showQrScannerModal = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -331,12 +357,22 @@ fun RoutinesScreen(
                     )
                 }
 
+                val (createInteraction, createScale) = rememberKumaPressScale(targetScale = 0.92f)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
+                        .kumaOriginSource(
+                            originKey = "routines_create",
+                            cornerRadius = 24.dp,
+                            tintColor = colors.accentFill
+                        )
+                        .kumaScale(createScale)
                         .clip(CircleShape)
                         .background(colors.accentFill)
-                        .clickable { showCreateRoutineScreen = true },
+                        .clickable(
+                            interactionSource = createInteraction,
+                            indication = LocalIndication.current
+                        ) { showCreateRoutineScreen = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -358,11 +394,18 @@ fun RoutinesScreen(
             ) {
                 // 1. Editorial Training Program Block (cardless + segmented adherence bar)
                 item {
+                    val (progInteraction, progScale) = rememberKumaPressScale(targetScale = 0.98f)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .kumaOriginSource(
+                                originKey = "routines_program_selector",
+                                cornerRadius = 12.dp,
+                                tintColor = colors.surface
+                            )
+                            .kumaScale(progScale)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = progInteraction,
                                 indication = LocalIndication.current
                             ) { showProgramSelectorModal = true }
                     ) {
@@ -414,14 +457,16 @@ fun RoutinesScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             for (segIdx in 0 until targetDays) {
+                                val segColor = animateColorAsState(
+                                    targetValue = if (segIdx < completedDaysCount) colors.accentFill else colors.border,
+                                    animationSpec = KumaMotion.effectsSpec(220)
+                                ).value
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(8.dp)
                                         .clip(PillShape)
-                                        .background(
-                                            if (segIdx < completedDaysCount) colors.accentFill else colors.border
-                                        )
+                                        .background(segColor)
                                 )
                             }
                         }
@@ -560,23 +605,35 @@ fun RoutinesScreen(
                 } else {
                     items(filteredRoutines, key = { it.id }) { routine ->
                         val isToday = routine.scheduledDays.contains(todayDayOfWeek)
-                        RoutineCardItem(
-                            routine = routine,
-                            isScheduledToday = isToday,
-                            onClick = { selectedRoutineForDetail = routine },
-                            onStart = {
-                                if (activeWorkout != null) {
-                                    pendingStartRoutine = routine
-                                } else {
-                                    workoutRepository.startWorkoutFromRoutine(routine)
-                                    onStartRoutine()
-                                }
-                            },
-                            onShare = {
-                                planToShare = WorkoutPlanShareCodec.fromRoutine(routine, s, currentProfile)
-                            },
-                            onDelete = { routineToDelete = routine }
-                        )
+                        Box(modifier = Modifier.animateItem()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .kumaOriginSource(
+                                        originKey = "routines_detail",
+                                        cornerRadius = 14.dp,
+                                        tintColor = colors.canvas
+                                    )
+                            ) {
+                                RoutineCardItem(
+                                    routine = routine,
+                                    isScheduledToday = isToday,
+                                    onClick = { selectedRoutineForDetail = routine },
+                                    onStart = {
+                                        if (activeWorkout != null) {
+                                            pendingStartRoutine = routine
+                                        } else {
+                                            workoutRepository.startWorkoutFromRoutine(routine)
+                                            onStartRoutine()
+                                        }
+                                    },
+                                    onShare = {
+                                        planToShare = WorkoutPlanShareCodec.fromRoutine(routine, s, currentProfile)
+                                    },
+                                    onDelete = { routineToDelete = routine }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -600,65 +657,87 @@ fun RoutinesScreen(
             )
         }
 
-        // Routine Detail Screen Overlay
+        // Sub-view Overlays (Routine Detail <-> Create / Edit Routine) with origin container transforms
+        val reducedMotion = LocalKumaReducedMotion.current
+        var cachedDetailRoutine by remember { mutableStateOf<RoutineBlueprint?>(null) }
         if (selectedRoutineForDetail != null) {
-            val routine = selectedRoutineForDetail!!
-            val detailUnit = currentSettings?.units?.weightUnit ?: com.bearbones.kumalift.domain.model.WeightUnit.KG
-            val detailLang = currentSettings?.appearance?.language ?: com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
-            RoutineDetailScreen(
-                routine = routine,
-                weightUnit = detailUnit,
-                language = detailLang,
-                onNavigateBack = { selectedRoutineForDetail = null },
-                onStartWorkout = { r ->
-                    selectedRoutineForDetail = null
-                    if (activeWorkout != null) {
-                        pendingStartRoutine = r
-                    } else {
-                        workoutRepository.startWorkoutFromRoutine(r)
-                        onStartRoutine()
-                    }
-                },
-                onEditRoutine = { r ->
-                    routineBeingEditedId = r.id
-                    selectedRoutineForDetail = null
-                    showCreateRoutineScreen = true
-                },
-                onDeleteRoutine = { r ->
-                    routineToDelete = r
-                    selectedRoutineForDetail = null
-                },
-                onShareRoutine = { r ->
-                    planToShare = WorkoutPlanShareCodec.fromRoutine(r, s, currentProfile)
-                }
-            )
+            cachedDetailRoutine = selectedRoutineForDetail
         }
-
-        // Create / Edit Routine Screen Overlay
-        if (showCreateRoutineScreen) {
-            val userSettingsState = settingsRepository?.settings?.collectAsState()
-            val currentWeightUnit = userSettingsState?.value?.units?.weightUnit ?: com.bearbones.kumalift.domain.model.WeightUnit.KG
-            val currentLanguage = userSettingsState?.value?.appearance?.language ?: com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
-            CreateRoutineScreen(
-                exerciseRepository = exerciseRepository,
-                routineToEdit = routineBeingEdited,
-                currentProgramId = activeProgram.id,
-                weightUnit = currentWeightUnit,
-                language = currentLanguage,
-                onNavigateBack = {
-                    showCreateRoutineScreen = false
-                    routineBeingEditedId = null
-                },
-                onSaveRoutine = { updatedOrNewRoutine ->
-                    if (routineBeingEdited != null) {
-                        routineRepository.updateRoutine(updatedOrNewRoutine)
-                    } else {
-                        routineRepository.addRoutine(updatedOrNewRoutine)
-                    }
-                    showCreateRoutineScreen = false
-                    routineBeingEditedId = null
+        val activeOverlayStage = when {
+            showCreateRoutineScreen -> RoutinesOverlayStage.CREATE
+            selectedRoutineForDetail != null -> RoutinesOverlayStage.DETAIL
+            else -> null
+        }
+        KumaOriginOverlayHost(
+            targetState = activeOverlayStage,
+            originKeyFor = { stage ->
+                when (stage) {
+                    RoutinesOverlayStage.DETAIL -> "routines_detail"
+                    RoutinesOverlayStage.CREATE -> "routines_create"
                 }
-            )
+            }
+        ) { stage ->
+            when (stage) {
+                RoutinesOverlayStage.DETAIL -> {
+                    val routine = selectedRoutineForDetail ?: cachedDetailRoutine
+                    if (routine != null) {
+                        val detailUnit = currentSettings?.units?.weightUnit ?: com.bearbones.kumalift.domain.model.WeightUnit.KG
+                        val detailLang = currentSettings?.appearance?.language ?: com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
+                        RoutineDetailScreen(
+                            routine = routine,
+                            weightUnit = detailUnit,
+                            language = detailLang,
+                            onNavigateBack = { selectedRoutineForDetail = null },
+                            onStartWorkout = { r ->
+                                selectedRoutineForDetail = null
+                                if (activeWorkout != null) {
+                                    pendingStartRoutine = r
+                                } else {
+                                    workoutRepository.startWorkoutFromRoutine(r)
+                                    onStartRoutine()
+                                }
+                            },
+                            onEditRoutine = { r ->
+                                routineBeingEditedId = r.id
+                                selectedRoutineForDetail = null
+                                showCreateRoutineScreen = true
+                            },
+                            onDeleteRoutine = { r ->
+                                routineToDelete = r
+                                selectedRoutineForDetail = null
+                            },
+                            onShareRoutine = { r ->
+                                planToShare = WorkoutPlanShareCodec.fromRoutine(r, s, currentProfile)
+                            }
+                        )
+                    }
+                }
+                RoutinesOverlayStage.CREATE -> {
+                    val userSettingsState = settingsRepository?.settings?.collectAsState()
+                    val currentWeightUnit = userSettingsState?.value?.units?.weightUnit ?: com.bearbones.kumalift.domain.model.WeightUnit.KG
+                    val currentLanguage = userSettingsState?.value?.appearance?.language ?: com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
+                    CreateRoutineScreen(
+                        exerciseRepository = exerciseRepository,
+                        routineToEdit = routineBeingEdited,
+                        currentProgramId = activeProgram.id,
+                        weightUnit = currentWeightUnit,
+                        language = currentLanguage,
+                        onNavigateBack = {
+                            showCreateRoutineScreen = false
+                            routineBeingEditedId = null
+                        },
+                        onSaveRoutine = { updatedOrNewRoutine ->
+                            if (routineBeingEdited != null) {
+                                routineRepository.updateRoutine(updatedOrNewRoutine)
+                            } else {
+                                routineRepository.addRoutine(updatedOrNewRoutine)
+                            }
+                            showCreateRoutineScreen = false
+                            routineBeingEditedId = null
+                        }
+                    )
+                }
+            }
         }
 
         // Modal 1: Training Programs Selector
@@ -667,6 +746,7 @@ fun RoutinesScreen(
                 programs = programs,
                 activeProgramId = activeProgram.id,
                 routinesCountByProgram = routinesCountByProgram,
+                originKey = "routines_program_selector",
                 onSelectProgram = { prog ->
                     trainingProgramRepository.setActiveProgramId(prog.id)
                     settingsRepository?.updateProfile {
@@ -864,18 +944,40 @@ fun RoutinesScreen(
             )
         }
 
-        shareFeedbackBanner?.let { bannerMsg ->
+        var lastBannerMsg by remember { mutableStateOf("") }
+        if (shareFeedbackBanner != null) {
+            lastBannerMsg = shareFeedbackBanner!!
+        }
+        val bannerBottomClearance = rememberKumaBottomScrollClearance(16.dp)
+        AnimatedVisibility(
+            visible = shareFeedbackBanner != null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 24.dp, end = 24.dp, bottom = bannerBottomClearance),
+            enter = if (reducedMotion) {
+                fadeIn(androidx.compose.animation.core.tween(100))
+            } else {
+                fadeIn(androidx.compose.animation.core.tween(200, easing = KumaMotion.EaseOutQuint)) +
+                    slideInVertically(androidx.compose.animation.core.tween(220, easing = KumaMotion.EaseOutQuint)) { it / 2 } +
+                    scaleIn(initialScale = 0.94f, animationSpec = KumaMotion.tactilePressSpring())
+            },
+            exit = if (reducedMotion) {
+                fadeOut(androidx.compose.animation.core.tween(80))
+            } else {
+                fadeOut(androidx.compose.animation.core.tween(150)) +
+                    slideOutVertically(androidx.compose.animation.core.tween(160)) { it / 2 } +
+                    scaleOut(targetScale = 0.95f)
+            }
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 24.dp, vertical = 100.dp)
                     .clip(PillShape)
                     .background(KumaColors.SurfaceContainerHigh)
                     .border(1.dp, colors.accentFill.copy(alpha = 0.5f), PillShape)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = bannerMsg,
+                    text = shareFeedbackBanner ?: lastBannerMsg,
                     style = MaterialTheme.typography.labelMedium.copy(
                         color = colors.accentText,
                         fontWeight = FontWeight.Bold
@@ -976,12 +1078,18 @@ fun RoutineCardItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            val (playInteraction, playScale) = rememberKumaPressScale(targetScale = 0.90f)
             Box(
                 modifier = Modifier
                     .size(48.dp)
+                    .kumaScale(playScale)
                     .clip(CircleShape)
                     .background(if (isScheduledToday) colors.accentFill else colors.surface)
-                    .clickable(onClick = onStart),
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = LocalIndication.current,
+                        onClick = onStart
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1047,5 +1155,7 @@ fun RoutineCardItem(
         }
     }
 }
+
+private enum class RoutinesOverlayStage { DETAIL, CREATE }
 
 

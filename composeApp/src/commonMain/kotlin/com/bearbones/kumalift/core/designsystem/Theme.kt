@@ -25,6 +25,10 @@ object KumaTheme {
     val metrics: KumaLayoutMetrics
         @Composable
         get() = LocalKumaLayoutMetrics.current
+
+    val reducedMotion: Boolean
+        @Composable
+        get() = LocalKumaReducedMotion.current
 }
 
 private fun KumaColors.toMaterialColorScheme() = if (isDark) {
@@ -88,6 +92,7 @@ fun KumaLiftTheme(
     theme: AppTheme = AppTheme.SYSTEM,
     highContrast: Boolean = false,
     dynamicColor: Boolean = false,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -109,6 +114,7 @@ fun KumaLiftTheme(
     }
 
     PlatformSystemBarsEffect(isDark = resolvedColors.isDark, canvasColor = resolvedColors.canvas)
+    val effectiveReducedMotion = reduceMotion || rememberSystemReducedMotion()
 
     val spaceGrotesk = rememberSpaceGroteskFontFamily()
     val inter = rememberInterFontFamily()
@@ -131,7 +137,8 @@ fun KumaLiftTheme(
         CompositionLocalProvider(
             LocalKumaColors provides resolvedColors,
             LocalKumaCustomTypography provides customTypography,
-            LocalKumaLayoutMetrics provides layoutMetrics
+            LocalKumaLayoutMetrics provides layoutMetrics,
+            LocalKumaReducedMotion provides effectiveReducedMotion
         ) {
             MaterialTheme(
                 colorScheme = materialScheme,

@@ -253,6 +253,7 @@ actual fun notifyRestTimerStarted(targetEndEpochMs: Long, totalSeconds: Int, exe
     }
     val initialSeconds = ((deltaMs + 999L) / 1000L).toInt()
     postSmartbandRestMirrorIfEnabled(context, settings, initialSeconds, exerciseName)
+    com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
 }
 
 actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int) {
@@ -273,6 +274,7 @@ actual fun notifyRestTimerUpdated(targetEndEpochMs: Long, remainingSeconds: Int)
         notifyRestTimerStopped()
     }
     postSmartbandRestMirrorIfEnabled(context, settings, remainingSeconds, lastOngoingExerciseName)
+    com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
 }
 
 actual fun notifyRestTimerStopped() {
@@ -288,6 +290,7 @@ actual fun notifyRestTimerStopped() {
         manager?.cancel(NOTIF_ID_ALERT)
     } catch (_: Throwable) {}
     PlatformSoundPlayer.cancelRestFinishedNotification()
+    com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
 }
 
 actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
@@ -303,6 +306,7 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             manager?.cancel(NOTIF_ID_REST_TIMER_ONGOING)
         } catch (_: Throwable) {}
+        com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
         return
     }
 
@@ -393,6 +397,7 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
     } catch (_: Throwable) {
         // Fallback gracefully
     }
+    com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
 }
 
 actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Long) {
@@ -411,6 +416,7 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
     }
     if (alreadyAlerted) {
         RestTimerForegroundService.stop(context)
+        com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
         return
     }
 
@@ -461,7 +467,8 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
                 volumePercent = settings.notifications.soundVolume,
                 source = settings.notifications.restTimerSoundSource,
                 customPath = settings.notifications.customRestTimerSoundPath,
-                forceAlarmStream = true
+                forceAlarmStream = true,
+                loop = true
             )
         } catch (_: Throwable) {}
     }
@@ -605,6 +612,7 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
         // wakeLock was acquired with 3_500ms timeout so brief background audio finishes cleanly
         wakeLock?.let { /* timed acquire(3_500L) auto-releases */ }
     }
+    com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
 }
 
 private fun updateOngoingNotification(context: Context, targetEndEpochMs: Long, exerciseName: String?) {

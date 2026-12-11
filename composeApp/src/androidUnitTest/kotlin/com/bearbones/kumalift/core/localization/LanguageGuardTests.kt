@@ -240,7 +240,10 @@ class LanguageGuardTests {
             "aiNutritionProteinLabel",      // Universal macronutrient term "Protein"
             "prBadge",                      // Universal athletic badge "PR"
             "languageOptionIndonesian",     // Native autonym "Bahasa Indonesia"
-            "languageOptionEnglish"         // Native autonym "English"
+            "languageOptionEnglish",        // Native autonym "English"
+            "floatingTimerTriggerLabel",    // Universal timer trigger "Timer"
+            "floatingTimerActivityPlank",   // Universal exercise name "Plank"
+            "floatingTimerActivityHiit"     // Universal interval acronym "HIIT"
         )
 
         val blankViolations = mutableListOf<String>()

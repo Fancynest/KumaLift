@@ -1,6 +1,9 @@
 package com.bearbones.kumalift.features.library
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,7 +49,6 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -257,10 +259,22 @@ fun ExerciseDetailScreen(
                 )
             }
 
-            // Scrollable Content
+            // Scrollable Content with smooth directional tab transitions
+            val reducedMotion = LocalKumaReducedMotion.current
+            val bottomClearance = rememberKumaBottomScrollClearance(24.dp)
+            AnimatedContent(
+                targetState = selectedTab,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    KumaMotion.subtleStepTransform(
+                        forward = targetState == ExerciseDetailTab.HOW_TO,
+                        reducedMotion = reducedMotion
+                    )
+                }
+            ) { currentTab ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = rememberKumaBottomScrollClearance(24.dp))
+                contentPadding = PaddingValues(bottom = bottomClearance)
             ) {
                 // Shared Visual Animation on Top (matching exercises-dataset GIF/video player)
                 item {
@@ -270,7 +284,7 @@ fun ExerciseDetailScreen(
                     )
                 }
 
-                when (selectedTab) {
+                when (currentTab) {
                     ExerciseDetailTab.SUMMARY -> {
                         // Exercise Header & Target Muscles
                         item {
@@ -989,18 +1003,25 @@ fun ExerciseDetailScreen(
                     }
                 }
             }
+            }
         }
     }
 
     // Pinned Note Editor Dialog
     if (showNoteDialog) {
         var noteInput by rememberSaveable(currentNote) { mutableStateOf(currentNote) }
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showNoteDialog = false },
             containerColor = colors.surface,
             modifier = Modifier.imePadding(),
             title = {
-                Text(text = s.pinnedNoteSection, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text(
+                    text = s.pinnedNoteSection,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                )
             },
             text = {
                 Column(
@@ -1064,10 +1085,23 @@ fun ExerciseDetailScreen(
 
     // Help Dialog
     if (showHelpDialog != null) {
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showHelpDialog = null },
-            title = { Text(s.infoTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
-            text = { Text(showHelpDialog!!, style = MaterialTheme.typography.bodyMedium) },
+            title = {
+                Text(
+                    s.infoTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                )
+            },
+            text = {
+                Text(
+                    showHelpDialog!!,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = { showHelpDialog = null },
@@ -1085,11 +1119,22 @@ fun ExerciseDetailScreen(
     // Barbell Tip Dialog
     if (showTipDialog) {
         val equipmentStr = exercise.localizedEquipmentDetail(s)
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showTipDialog = false },
-            title = { Text(s.howToLogDialogTitle(equipmentStr), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            title = {
+                Text(
+                    s.howToLogDialogTitle(equipmentStr),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                )
+            },
             text = {
-                Text(s.howToLogDialogBody(equipmentStr), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    s.howToLogDialogBody(equipmentStr),
+                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
+                )
             },
             confirmButton = {
                 Button(
@@ -1131,14 +1176,17 @@ fun ExerciseDetailScreen(
         var healthPullNote by remember { mutableStateOf<String?>(null) }
         var isPullingHealth by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showStrengthProfileDialog = false },
             containerColor = colors.surface,
             modifier = Modifier.imePadding(),
             title = {
                 Text(
                     text = s.strengthLevelDialogTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
                 )
             },
             text = {

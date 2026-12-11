@@ -311,7 +311,27 @@ object KumaSoundPlayer {
     private var activeCustomPlayer: MediaPlayer? = null
     private val customPlayerLock = Any()
 
-    fun playCustomSound(context: Context, filePath: String, volumeMultiplier: Float) {
+    private val loopSafetyLock = Any()
+    private var loopSafetyRunnable: Runnable? = null
+
+    private fun scheduleLoopSafetyStop(context: Context) {
+        val appContext = context.applicationContext ?: context
+        val runnable = Runnable { stopAllSounds(appContext) }
+        synchronized(loopSafetyLock) {
+            loopSafetyRunnable?.let { handler.removeCallbacks(it) }
+            loopSafetyRunnable = runnable
+        }
+        handler.postDelayed(runnable, 300_000L)
+    }
+
+    private fun cancelLoopSafetyStop() {
+        synchronized(loopSafetyLock) {
+            loopSafetyRunnable?.let { handler.removeCallbacks(it) }
+            loopSafetyRunnable = null
+        }
+    }
+
+    fun playCustomSound(context: Context, filePath: String, volumeMultiplier: Float, loop: Boolean = false) {
         stopCustomSound()
         if (volumeMultiplier <= 0f) {
             KumaLogger.d(TAG, "Muted (volume 0%) for custom sound")
@@ -321,16 +341,20 @@ object KumaSoundPlayer {
         val file = File(filePath)
         if (!file.exists() || !file.canRead()) {
             KumaLogger.w(TAG, "Custom sound file not found or unreadable: $filePath. Falling back to built-in sound.")
-            play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+            if (loop) {
+                playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, forceAlarmStream = false, loop = true)
+            } else {
+                play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+            }
             return
         }
 
-        playAlarmMediaPlayer(appContext, volumeMultiplier, "custom sound from $filePath") { mp ->
+        playAlarmMediaPlayer(appContext, volumeMultiplier, "custom sound from $filePath", loop = loop) { mp ->
             mp.setDataSource(file.absolutePath)
         }
     }
 
-    fun playSystemDefaultSound(context: Context, volumeMultiplier: Float) {
+    fun playSystemDefaultSound(context: Context, volumeMultiplier: Float, loop: Boolean = false) {
         stopCustomSound()
         if (volumeMultiplier <= 0f) {
             KumaLogger.d(TAG, "Muted (volume 0%) for system default sound")
@@ -340,11 +364,15 @@ object KumaSoundPlayer {
         val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         if (defaultUri == null) {
-            play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+            if (loop) {
+                playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, forceAlarmStream = false, loop = true)
+            } else {
+                play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+            }
             return
         }
 
-        playAlarmMediaPlayer(appContext, volumeMultiplier, "system default sound") { mp ->
+        playAlarmMediaPlayer(appContext, volumeMultiplier, "system default sound", loop = loop) { mp ->
             mp.setDataSource(appContext, defaultUri)
         }
     }
@@ -361,11 +389,13 @@ object KumaSoundPlayer {
         appContext: Context,
         volumeMultiplier: Float,
         label: String,
+        loop: Boolean = false,
+        forceUsageMedia: Boolean = false,
         configureSource: (MediaPlayer) -> Unit
     ) {
         var mp: MediaPlayer? = null
         val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val useAlarmUsage = resolveAlarmUsage(audioManager)
+        val useAlarmUsage = if (forceUsageMedia) false else resolveAlarmUsage(audioManager)
         try {
             audioManager?.let { requestTransientDuckFocus(it, useAlarmUsage = useAlarmUsage) }
 
@@ -379,7 +409,16 @@ object KumaSoundPlayer {
                     .build()
             )
             player.setVolume(volumeMultiplier, volumeMultiplier)
+            player.isLooping = loop
             player.setOnCompletionListener {
+                if (loop && activeCustomPlayer === it && isLoopScheduled()) {
+                    // Fallback for OEM streams that ignore native isLooping
+                    try {
+                        it.seekTo(0)
+                        it.start()
+                        return@setOnCompletionListener
+                    } catch (_: Throwable) {}
+                }
                 synchronized(customPlayerLock) {
                     if (activeCustomPlayer === it) {
                         activeCustomPlayer = null
@@ -399,7 +438,11 @@ object KumaSoundPlayer {
                 try { it.release() } catch (_: Throwable) {}
                 audioManager?.let { am -> abandonFocus(am) }
                 notifyPlaybackStopped()
-                play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+                if (loop) {
+                    playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, forceAlarmStream = !forceUsageMedia, loop = true)
+                } else {
+                    play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+                }
                 true
             }
             player.prepare()
@@ -407,15 +450,24 @@ object KumaSoundPlayer {
             synchronized(customPlayerLock) {
                 activeCustomPlayer = player
             }
-            KumaLogger.i(TAG, "Playing $label at volume $volumeMultiplier")
+            if (loop) {
+                scheduleLoopSafetyStop(appContext)
+            }
+            KumaLogger.i(TAG, "Playing $label at volume $volumeMultiplier (loop=$loop)")
         } catch (e: Exception) {
             KumaLogger.e(TAG, "Failed to play $label: ${e.message}. Falling back.", e)
             try { mp?.release() } catch (_: Throwable) {}
             audioManager?.let { abandonFocus(it) }
             stopCustomSound()
-            play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+            if (loop) {
+                playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, forceAlarmStream = !forceUsageMedia, loop = true)
+            } else {
+                play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+            }
         }
     }
+
+    private fun isLoopScheduled(): Boolean = synchronized(loopSafetyLock) { loopSafetyRunnable != null }
 
     private fun notifyPlaybackStopped() {
         try {
@@ -432,7 +484,8 @@ object KumaSoundPlayer {
         volumePercent: Int,
         source: RestTimerSoundSource,
         customPath: String?,
-        forceAlarmStream: Boolean = false
+        forceAlarmStream: Boolean = false,
+        loop: Boolean = false
     ) {
         val volumeMultiplier = (volumePercent / 100f).coerceIn(0f, 1f)
         if (volumeMultiplier <= 0f) {
@@ -443,16 +496,16 @@ object KumaSoundPlayer {
         when (source) {
             RestTimerSoundSource.CUSTOM -> {
                 if (!customPath.isNullOrBlank()) {
-                    playCustomSound(appContext, customPath, volumeMultiplier)
+                    playCustomSound(appContext, customPath, volumeMultiplier, loop = loop)
                 } else {
-                    playBuiltinRestEnd(appContext, volumePercent, volumeMultiplier, forceAlarmStream)
+                    playBuiltinRestEnd(appContext, volumePercent, volumeMultiplier, forceAlarmStream, loop = loop)
                 }
             }
             RestTimerSoundSource.SYSTEM_DEFAULT -> {
-                playSystemDefaultSound(appContext, volumeMultiplier)
+                playSystemDefaultSound(appContext, volumeMultiplier, loop = loop)
             }
             RestTimerSoundSource.BUILTIN -> {
-                playBuiltinRestEnd(appContext, volumePercent, volumeMultiplier, forceAlarmStream)
+                playBuiltinRestEnd(appContext, volumePercent, volumeMultiplier, forceAlarmStream, loop = loop)
             }
         }
     }
@@ -461,17 +514,23 @@ object KumaSoundPlayer {
         appContext: Context,
         volumePercent: Int,
         volumeMultiplier: Float,
-        forceAlarmStream: Boolean
+        forceAlarmStream: Boolean,
+        loop: Boolean = false
     ) {
-        if (!forceAlarmStream) {
+        if (!forceAlarmStream && !loop) {
             play(appContext, SoundEvent.REST_END, volumePercent)
             return
         }
-        // In background / lockscreen, bypass SoundPool (USAGE_MEDIA) and play via USAGE_ALARM
-        // so timer completion remains audible even when Media/Notification volumes differ or screen is off.
         stopCustomSound()
         stopFallbackPlayer()
-        playAlarmMediaPlayer(appContext, volumeMultiplier, "builtin rest_end alarm") { mp ->
+        // Unified MediaPlayer path supports hardware isLooping for 1s/2s+ alarms in foreground (USAGE_MEDIA) and background (USAGE_ALARM)
+        playAlarmMediaPlayer(
+            appContext,
+            volumeMultiplier,
+            if (forceAlarmStream) "builtin rest_end alarm" else "builtin rest_end media",
+            loop = loop,
+            forceUsageMedia = !forceAlarmStream
+        ) { mp ->
             val afd = appContext.resources.openRawResourceFd(R.raw.kumalift_rest_end)
                 ?: throw IllegalStateException("Missing raw resource kumalift_rest_end")
             afd.use { d -> mp.setDataSource(d.fileDescriptor, d.startOffset, d.length) }
@@ -488,6 +547,7 @@ object KumaSoundPlayer {
     }
 
     fun stopCustomSound() {
+        cancelLoopSafetyStop()
         val player = synchronized(customPlayerLock) {
             val p = activeCustomPlayer
             activeCustomPlayer = null
@@ -504,6 +564,7 @@ object KumaSoundPlayer {
     }
 
     fun stopAllSounds(context: Context? = null) {
+        cancelLoopSafetyStop()
         stopRestTimerRingingLoop(context)
         stopCustomSound()
         stopFallbackPlayer()
@@ -538,6 +599,10 @@ object KumaSoundPlayer {
         val appContext = context.applicationContext ?: context
         stopRestTimerRingingLoop(appContext)
         ringingLoopActive = true
+        if (playSound && volumePercent > 0) {
+            playRestTimerSound(appContext, volumePercent, source, customPath, forceAlarmStream = true, loop = true)
+        }
+        if (!vibrate) return
         val startedAtMs = System.currentTimeMillis()
         val runnable = object : Runnable {
             override fun run() {
@@ -547,12 +612,7 @@ object KumaSoundPlayer {
                     stopRestTimerRingingLoop(appContext)
                     return
                 }
-                if (playSound && volumePercent > 0) {
-                    playRestTimerSound(appContext, volumePercent, source, customPath, forceAlarmStream = true)
-                }
-                if (vibrate) {
-                    triggerAlarmPulseVibration(appContext)
-                }
+                triggerAlarmPulseVibration(appContext)
                 if (ringingLoopActive) {
                     handler.postDelayed(this, 2_400L)
                 }

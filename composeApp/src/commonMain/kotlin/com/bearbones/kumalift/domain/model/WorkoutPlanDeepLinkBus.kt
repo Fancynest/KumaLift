@@ -21,3 +21,26 @@ object WorkoutPlanDeepLinkBus {
         return current
     }
 }
+
+enum class WorkoutWidgetAction {
+    QUICK_START,
+    RESUME_ACTIVE,
+    OPEN_HOME
+}
+
+object WorkoutWidgetLaunchBus {
+    private val _pendingAction = MutableStateFlow<WorkoutWidgetAction?>(null)
+    val pendingAction: StateFlow<WorkoutWidgetAction?> = _pendingAction.asStateFlow()
+
+    fun submit(action: WorkoutWidgetAction?) {
+        if (action != null) {
+            _pendingAction.value = action
+        }
+    }
+
+    fun consume(): WorkoutWidgetAction? {
+        val current = _pendingAction.value
+        _pendingAction.value = null
+        return current
+    }
+}

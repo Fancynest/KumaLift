@@ -1,7 +1,15 @@
 package com.bearbones.kumalift.features.progress
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.graphicsLayer
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedMetricContent
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,6 +101,7 @@ fun ProgressAnalyticsScreen(
 ) {
     val settings = settingsRepository?.settings?.collectAsState()?.value
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
     val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     val language = settings?.appearance?.language ?: AppLanguage.SYSTEM
@@ -180,151 +189,162 @@ fun ProgressAnalyticsScreen(
                 item {
                     val activePrPool = filteredPrs
                     val topPr = activePrPool.maxByOrNull { effectiveOneRmKg(it) }
-                    if (topPr == null) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SectionLabel(text = s.estimatedOneRepMaxHeader, color = colors.accentText)
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = s.noPrsLoggedYet,
-                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            HairlineDivider()
-                        }
-                    } else {
-                        val exercisePrs = activePrPool
-                            .filter { it.exerciseId == topPr.exerciseId }
-                            .sortedBy { it.dateAchievedEpochMs }
-                            .takeLast(6)
-                        val heroOneRmDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(topPr), weightUnit)
-                        val heroNumberText = formatMetricDecimal(heroOneRmDisplay, language)
-                        val actualWeightText = formatMetricDecimal(
-                            UnitConverters.toDisplayWeight(topPr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0, weightUnit),
-                            language
-                        )
-                        val actualLiftSummary = "$actualWeightText $unitStr × ${topPr.reps} ${s.repsAbbrev}"
-
-                        var selectedPrIdx by remember(exercisePrs) {
-                            mutableStateOf((exercisePrs.size - 1).coerceAtLeast(0))
-                        }
-                        val clampedPrIdx = selectedPrIdx.coerceIn(0, (exercisePrs.size - 1).coerceAtLeast(0))
-
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SectionLabel(
-                                text = "${s.estimatedOneRepMaxHeader} · ${topPr.exerciseName}",
-                                maxLines = 2
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1.25f)
-                                        .padding(end = metrics.smallGap),
-                                    verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    KumaFitText(
-                                        text = heroNumberText,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        maxLines = 1,
-                                        minFontSize = 28.sp,
-                                        style = KumaTheme.typography.statNumber64.copy(
-                                            color = colors.textPrimary
-                                        )
-                                    )
-                                    Text(
-                                        text = unitStr,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(bottom = 8.dp),
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            color = colors.textSecondary
-                                        )
-                                    )
-                                }
-
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    modifier = Modifier
-                                        .weight(0.75f)
-                                        .padding(bottom = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    KumaFitText(
-                                        text = topPr.prTier.ifBlank { s.prBadge },
-                                        maxLines = 1,
-                                        minFontSize = 10.sp,
-                                        textAlign = TextAlign.End,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            color = colors.accentText,
-                                            fontFeatureSettings = "tnum"
-                                        )
-                                    )
-                                    Text(
-                                        text = "${s.bestSetLabel} · $actualLiftSummary",
-                                        maxLines = 2,
-                                        textAlign = TextAlign.End,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = colors.textSecondary,
-                                            fontFeatureSettings = "tnum"
-                                        )
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            val chartPoints = remember(exercisePrs, weightUnit, language, dateFormat, s.todayShortLabel) {
-                                val xLabels = buildDistinctChartDateLabels(
-                                    epochs = exercisePrs.map { it.dateAchievedEpochMs },
-                                    fallbacks = exercisePrs.map { it.dateAchieved },
-                                    pref = dateFormat,
-                                    language = language,
-                                    todayFallback = s.todayShortLabel
-                                )
-                                exercisePrs.mapIndexed { idx, pr ->
-                                    val valueDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(pr), weightUnit)
-                                    val weightDisplay = UnitConverters.toDisplayWeight(
-                                        pr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
-                                        weightUnit
-                                    )
-                                    OneRmPlotPoint(
-                                        valueDisplay = valueDisplay,
-                                        valueLabel = formatMetricDecimal(valueDisplay, language),
-                                        xLabel = xLabels[idx],
-                                        detailSummary = "${xLabels[idx]} · ${formatMetricDecimal(weightDisplay, language)} $unitStr × ${pr.reps} ${s.repsAbbrev} · ${s.estimatedOneRmLabel}: ${formatMetricDecimal(valueDisplay, language)} $unitStr"
-                                    )
-                                }
-                            }
-
-                            OneRepMaxLineChart(
-                                points = chartPoints,
-                                selectedIndex = clampedPrIdx,
-                                onSelectPoint = { selectedPrIdx = it },
-                                language = language
-                            )
-
-                            chartPoints.getOrNull(clampedPrIdx)?.let { activePoint ->
-                                Spacer(modifier = Modifier.height(8.dp))
+                    AnimatedContent(
+                        targetState = Triple(selectedTimeframe, topPr?.exerciseId, topPr == null),
+                        transitionSpec = { KumaMotion.fadeThrough(reducedMotion) }
+                    ) { (_, _, isEmpty) ->
+                        if (isEmpty || topPr == null) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SectionLabel(text = s.estimatedOneRepMaxHeader, color = colors.accentText)
+                                Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = activePoint.detailSummary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = colors.textSecondary,
-                                        fontFeatureSettings = "tnum"
-                                    )
+                                    text = s.noPrsLoggedYet,
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
                                 )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                HairlineDivider()
                             }
+                        } else {
+                            val exercisePrs = activePrPool
+                                .filter { it.exerciseId == topPr.exerciseId }
+                                .sortedBy { it.dateAchievedEpochMs }
+                                .takeLast(6)
+                            val heroOneRmDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(topPr), weightUnit)
+                            val heroNumberText = formatMetricDecimal(heroOneRmDisplay, language)
+                            val actualWeightText = formatMetricDecimal(
+                                UnitConverters.toDisplayWeight(topPr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0, weightUnit),
+                                language
+                            )
+                            val actualLiftSummary = "$actualWeightText $unitStr × ${topPr.reps} ${s.repsAbbrev}"
 
-                            Spacer(modifier = Modifier.height(18.dp))
-                            HairlineDivider()
+                            var selectedPrIdx by remember(exercisePrs) {
+                                mutableStateOf((exercisePrs.size - 1).coerceAtLeast(0))
+                            }
+                            val clampedPrIdx = selectedPrIdx.coerceIn(0, (exercisePrs.size - 1).coerceAtLeast(0))
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SectionLabel(
+                                    text = "${s.estimatedOneRepMaxHeader} · ${topPr.exerciseName}",
+                                    maxLines = 2
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    KumaAnimatedMetricContent(
+                                        targetState = heroNumberText,
+                                        modifier = Modifier
+                                            .weight(1.25f)
+                                            .padding(end = metrics.smallGap)
+                                    ) { animatedHero ->
+                                        Row(
+                                            verticalAlignment = Alignment.Bottom,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            KumaFitText(
+                                                text = animatedHero,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                maxLines = 1,
+                                                minFontSize = 28.sp,
+                                                style = KumaTheme.typography.statNumber64.copy(
+                                                    color = colors.textPrimary
+                                                )
+                                            )
+                                            Text(
+                                                text = unitStr,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(bottom = 8.dp),
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    color = colors.textSecondary
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        horizontalAlignment = Alignment.End,
+                                        modifier = Modifier
+                                            .weight(0.75f)
+                                            .padding(bottom = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        KumaFitText(
+                                            text = topPr.prTier.ifBlank { s.prBadge },
+                                            maxLines = 1,
+                                            minFontSize = 10.sp,
+                                            textAlign = TextAlign.End,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                color = colors.accentText,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                        Text(
+                                            text = "${s.bestSetLabel} · $actualLiftSummary",
+                                            maxLines = 2,
+                                            textAlign = TextAlign.End,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = colors.textSecondary,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                val chartPoints = remember(exercisePrs, weightUnit, language, dateFormat, s.todayShortLabel) {
+                                    val xLabels = buildDistinctChartDateLabels(
+                                        epochs = exercisePrs.map { it.dateAchievedEpochMs },
+                                        fallbacks = exercisePrs.map { it.dateAchieved },
+                                        pref = dateFormat,
+                                        language = language,
+                                        todayFallback = s.todayShortLabel
+                                    )
+                                    exercisePrs.mapIndexed { idx, pr ->
+                                        val valueDisplay = UnitConverters.toDisplayWeight(effectiveOneRmKg(pr), weightUnit)
+                                        val weightDisplay = UnitConverters.toDisplayWeight(
+                                            pr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+                                            weightUnit
+                                        )
+                                        OneRmPlotPoint(
+                                            valueDisplay = valueDisplay,
+                                            valueLabel = formatMetricDecimal(valueDisplay, language),
+                                            xLabel = xLabels[idx],
+                                            detailSummary = "${xLabels[idx]} · ${formatMetricDecimal(weightDisplay, language)} $unitStr × ${pr.reps} ${s.repsAbbrev} · ${s.estimatedOneRmLabel}: ${formatMetricDecimal(valueDisplay, language)} $unitStr"
+                                        )
+                                    }
+                                }
+
+                                OneRepMaxLineChart(
+                                    points = chartPoints,
+                                    selectedIndex = clampedPrIdx,
+                                    onSelectPoint = { selectedPrIdx = it },
+                                    language = language
+                                )
+
+                                chartPoints.getOrNull(clampedPrIdx)?.let { activePoint ->
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    KumaAnimatedMetricContent(targetState = activePoint.detailSummary) { summaryText ->
+                                        Text(
+                                            text = summaryText,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = colors.textSecondary,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(18.dp))
+                                HairlineDivider()
+                            }
                         }
                     }
                 }
@@ -332,105 +352,114 @@ fun ProgressAnalyticsScreen(
                 // 2. Weekly Volume (shared BarChart, no card wrapper)
                 item {
                     val activeWorkouts = filteredWorkouts
-                    if (activeWorkouts.isEmpty()) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            SectionLabel(text = s.weeklyVolumeTonnageHeader)
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = s.noVolumeHistoryYet,
-                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            HairlineDivider()
-                        }
-                    } else {
-                        val recentWorkouts = remember(activeWorkouts) {
-                            activeWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
-                        }
-                        val recentVolDisplays = remember(recentWorkouts, calcSettings, userBwKg, weightUnit) {
-                            recentWorkouts.map { w ->
-                                val rawKg = VolumeCalculator.calculateWorkoutVolumeKg(w, calcSettings, userBwKg)
-                                UnitConverters.toDisplayWeight(rawKg, weightUnit)
-                            }
-                        }
-                        val avgVolDisplay = if (recentVolDisplays.isNotEmpty()) {
-                            recentVolDisplays.average().takeIf { it.isFinite() } ?: 0.0
-                        } else 0.0
-                        val formattedAvg = formatIntegerChartValue(avgVolDisplay, language)
-                        var selectedBarIdx by remember(recentWorkouts) {
-                            mutableStateOf((recentWorkouts.size - 1).coerceAtLeast(0))
-                        }
-                        val clampedBarIdx = selectedBarIdx.coerceIn(0, (recentWorkouts.size - 1).coerceAtLeast(0))
-
-                        val barItems = remember(recentWorkouts, recentVolDisplays, language, dateFormat, s.todayShortLabel, unitStr) {
-                            val xLabels = buildDistinctChartDateLabels(
-                                epochs = recentWorkouts.map { it.startTimeEpochMs },
-                                fallbacks = recentWorkouts.map { "" },
-                                pref = dateFormat,
-                                language = language,
-                                todayFallback = s.todayShortLabel
-                            )
-                            recentWorkouts.mapIndexed { idx, w ->
-                                val displayVol = recentVolDisplays.getOrElse(idx) { 0.0 }
-                                val fullVol = formatIntegerChartValue(displayVol, language)
-                                KumaSessionBarItem(
-                                    valueDisplay = displayVol,
-                                    compactValueLabel = formatCompactChartValue(displayVol, language),
-                                    xLabel = xLabels[idx],
-                                    detailSummary = "${xLabels[idx]} · ${w.title} · $fullVol $unitStr"
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SectionLabel(
-                                    text = s.weeklyVolumeTonnageHeader,
-                                    maxLines = 2,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
-                                SectionLabel(
-                                    text = "${s.avgPrefix} $formattedAvg $unitStr",
-                                    color = colors.accentText,
-                                    maxLines = 2
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = s.progressRecentSessionsCount(recentWorkouts.size),
-                                style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            KumaSessionBarChart(
-                                bars = barItems,
-                                avgDisplay = avgVolDisplay,
-                                selectedIndex = clampedBarIdx,
-                                onSelectBar = { selectedBarIdx = it },
-                                language = language
-                            )
-
-                            barItems.getOrNull(clampedBarIdx)?.let { activeBar ->
-                                Spacer(modifier = Modifier.height(6.dp))
+                    AnimatedContent(
+                        targetState = Pair(selectedTimeframe, activeWorkouts.isEmpty()),
+                        transitionSpec = { KumaMotion.fadeThrough(reducedMotion) }
+                    ) { (_, isEmpty) ->
+                        if (isEmpty) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SectionLabel(text = s.weeklyVolumeTonnageHeader)
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text = activeBar.detailSummary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = colors.textSecondary,
-                                        fontFeatureSettings = "tnum"
-                                    )
+                                    text = s.noVolumeHistoryYet,
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
                                 )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                HairlineDivider()
+                            }
+                        } else {
+                            val recentWorkouts = remember(activeWorkouts) {
+                                activeWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
+                            }
+                            val recentVolDisplays = remember(recentWorkouts, calcSettings, userBwKg, weightUnit) {
+                                recentWorkouts.map { w ->
+                                    val rawKg = VolumeCalculator.calculateWorkoutVolumeKg(w, calcSettings, userBwKg)
+                                    UnitConverters.toDisplayWeight(rawKg, weightUnit)
+                                }
+                            }
+                            val avgVolDisplay = if (recentVolDisplays.isNotEmpty()) {
+                                recentVolDisplays.average().takeIf { it.isFinite() } ?: 0.0
+                            } else 0.0
+                            val formattedAvg = formatIntegerChartValue(avgVolDisplay, language)
+                            var selectedBarIdx by remember(recentWorkouts) {
+                                mutableStateOf((recentWorkouts.size - 1).coerceAtLeast(0))
+                            }
+                            val clampedBarIdx = selectedBarIdx.coerceIn(0, (recentWorkouts.size - 1).coerceAtLeast(0))
+
+                            val barItems = remember(recentWorkouts, recentVolDisplays, language, dateFormat, s.todayShortLabel, unitStr) {
+                                val xLabels = buildDistinctChartDateLabels(
+                                    epochs = recentWorkouts.map { it.startTimeEpochMs },
+                                    fallbacks = recentWorkouts.map { "" },
+                                    pref = dateFormat,
+                                    language = language,
+                                    todayFallback = s.todayShortLabel
+                                )
+                                recentWorkouts.mapIndexed { idx, w ->
+                                    val displayVol = recentVolDisplays.getOrElse(idx) { 0.0 }
+                                    val fullVol = formatIntegerChartValue(displayVol, language)
+                                    KumaSessionBarItem(
+                                        valueDisplay = displayVol,
+                                        compactValueLabel = formatCompactChartValue(displayVol, language),
+                                        xLabel = xLabels[idx],
+                                        detailSummary = "${xLabels[idx]} · ${w.title} · $fullVol $unitStr"
+                                    )
+                                }
                             }
 
-                            Spacer(modifier = Modifier.height(18.dp))
-                            HairlineDivider()
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SectionLabel(
+                                        text = s.weeklyVolumeTonnageHeader,
+                                        maxLines = 2,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    KumaAnimatedMetricContent(targetState = formattedAvg) { avgLabel ->
+                                        SectionLabel(
+                                            text = "${s.avgPrefix} $avgLabel $unitStr",
+                                            color = colors.accentText,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = s.progressRecentSessionsCount(recentWorkouts.size),
+                                    style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                KumaSessionBarChart(
+                                    bars = barItems,
+                                    avgDisplay = avgVolDisplay,
+                                    selectedIndex = clampedBarIdx,
+                                    onSelectBar = { selectedBarIdx = it },
+                                    language = language
+                                )
+
+                                barItems.getOrNull(clampedBarIdx)?.let { activeBar ->
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    KumaAnimatedMetricContent(targetState = activeBar.detailSummary) { barSummary ->
+                                        Text(
+                                            text = barSummary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = colors.textSecondary,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(18.dp))
+                                HairlineDivider()
+                            }
                         }
                     }
                 }
@@ -552,6 +581,18 @@ private fun OneRepMaxLineChart(
                 val normalizedHeights = values.map { v ->
                     ((v - yMin) / (yMax - yMin)).toFloat().coerceIn(0f, 1f)
                 }
+                val animatedHeights = normalizedHeights.map { targetH ->
+                    animateFloatAsState(
+                        targetValue = targetH,
+                        animationSpec = KumaMotion.spatialSpec()
+                    ).value
+                }
+                val animatedDotRadii = points.indices.map { idx ->
+                    animateDpAsState(
+                        targetValue = if (idx == selectedIndex) 5.dp else 3.dp,
+                        animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.86f, stiffness = 560f)
+                    ).value
+                }
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val padX = horizontalSlotPadding.toPx()
@@ -572,7 +613,7 @@ private fun OneRepMaxLineChart(
                         )
                     }
 
-                    val coords = normalizedHeights.mapIndexed { idx, norm ->
+                    val coords = animatedHeights.mapIndexed { idx, norm ->
                         val cx = padX + usableWidthPx * ((idx + 0.5f) / count)
                         val cy = topPx + (1f - norm) * usableHeightPx
                         Offset(cx, cy)
@@ -598,21 +639,22 @@ private fun OneRepMaxLineChart(
 
                     coords.forEachIndexed { idx, center ->
                         val active = idx == selectedIndex
+                        val rPx = animatedDotRadii[idx].toPx()
                         if (active) {
                             drawCircle(
                                 color = accentColor,
-                                radius = 5.dp.toPx(),
+                                radius = rPx,
                                 center = center
                             )
                         } else {
                             drawCircle(
                                 color = innerCutoutColor,
-                                radius = 4.5.dp.toPx(),
+                                radius = rPx + 1.5.dp.toPx(),
                                 center = center
                             )
                             drawCircle(
                                 color = inactiveDotFill,
-                                radius = 3.dp.toPx(),
+                                radius = rPx,
                                 center = center
                             )
                         }
@@ -626,8 +668,12 @@ private fun OneRepMaxLineChart(
                 ) {
                     points.forEachIndexed { idx, pt ->
                         val active = idx == selectedIndex
-                        val dotTopDp = topPad + usableHeight * (1f - normalizedHeights[idx])
+                        val dotTopDp = topPad + usableHeight * (1f - animatedHeights[idx])
                         val labelYDp = (dotTopDp - 22.dp).coerceAtLeast(2.dp)
+                        val labelColor = animateColorAsState(
+                            targetValue = if (active) colors.accentText else colors.textSecondary,
+                            animationSpec = KumaMotion.effectsSpec(170)
+                        ).value
 
                         Box(
                             modifier = Modifier
@@ -648,7 +694,7 @@ private fun OneRepMaxLineChart(
                                     fontSize = 10.sp,
                                     fontFeatureSettings = "tnum",
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) colors.accentText else colors.textSecondary
+                                    color = labelColor
                                 )
                             )
                         }
@@ -776,15 +822,21 @@ private fun GroupedPersonalRecordRow(
                 )
             }
 
+            val chevronRotation = animateFloatAsState(
+                targetValue = if (isExpanded) 180f else 0f,
+                animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.88f, stiffness = 500f)
+            ).value
             Icon(
-                imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = if (isExpanded) s.prCollapseDetailsDesc else s.prExpandDetailsDesc,
                 tint = colors.accentText,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer { rotationZ = chevronRotation }
             )
         }
 
-        AnimatedVisibility(visible = isExpanded) {
+        KumaAnimatedVisibility(visible = isExpanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -48,6 +48,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
+import com.bearbones.kumalift.core.designsystem.rememberSheetDismissHandler
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -71,6 +74,7 @@ fun WorkoutScheduleModal(
     val s = LocalStrings.current
     val settings by settingsRepository.settings.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dismissSheet = rememberSheetDismissHandler(sheetState, onDismiss)
 
     val currentDays = settings.profile.selectedTrainingDays.ifEmpty {
         listOf(1, 3, 5, 6)
@@ -137,7 +141,7 @@ fun WorkoutScheduleModal(
                 IconButtonBox(
                     icon = Icons.Default.Close,
                     contentDescription = s.close,
-                    onClick = onDismiss
+                    onClick = dismissSheet
                 )
             }
 
@@ -336,7 +340,7 @@ fun WorkoutScheduleModal(
                             )
                         )
                     }
-                    onDismiss()
+                    dismissSheet()
                 },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
@@ -358,12 +362,18 @@ private fun IconButtonBox(
     onClick: () -> Unit
 ) {
     val colors = LocalKumaColors.current
+    val (btnInteraction, btnScale) = rememberKumaPressScale(targetScale = 0.90f)
     Box(
         modifier = Modifier
             .size(36.dp)
+            .kumaScale(btnScale)
             .clip(RoundedCornerShape(8.dp))
             .background(KumaColors.SurfaceContainer)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = btnInteraction,
+                indication = null,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(

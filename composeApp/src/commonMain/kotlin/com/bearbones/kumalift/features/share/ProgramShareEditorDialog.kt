@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaDialogEntrance
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.ShareTokens
 import com.bearbones.kumalift.core.localization.LocalStrings
@@ -164,7 +165,8 @@ fun ProgramShareEditorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        KumaDialogEntrance {
+            Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .heightIn(max = 760.dp),
@@ -558,6 +560,7 @@ fun ProgramShareEditorDialog(
                     }
                 }
             }
+        }
         }
     }
 }

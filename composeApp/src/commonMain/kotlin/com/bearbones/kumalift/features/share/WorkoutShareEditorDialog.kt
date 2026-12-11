@@ -5,6 +5,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.bearbones.kumalift.core.designsystem.KumaDialogEntrance
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -493,7 +496,8 @@ fun WorkoutShareEditorDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        Column(
+        KumaDialogEntrance {
+            Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(KumaColors.CanvasLowest)
@@ -1405,6 +1409,7 @@ fun WorkoutShareEditorDialog(
                     }
                 }
             }
+        }
         }
     }
 }

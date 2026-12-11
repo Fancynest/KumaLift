@@ -57,7 +57,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedMetricContent
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
+import com.bearbones.kumalift.core.designsystem.KumaDialogHost
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.KumaOriginKeys
+import com.bearbones.kumalift.core.designsystem.kumaOriginSource
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaOriginTrigger
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
+import com.bearbones.kumalift.core.designsystem.rememberSheetDismissHandler
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.ui.text.style.TextAlign
@@ -215,12 +227,17 @@ fun MeScreen(
                         horizontalArrangement = Arrangement.spacedBy(metrics.smallGap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val (editInteraction, editScale) = rememberKumaPressScale(targetScale = 0.90f)
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
+                                .kumaScale(editScale)
                                 .clip(CircleShape)
                                 .background(colors.surface)
-                                .clickable { showEditProfileDialog = true },
+                                .clickable(
+                                    interactionSource = editInteraction,
+                                    indication = LocalIndication.current
+                                ) { showEditProfileDialog = true },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -231,12 +248,24 @@ fun MeScreen(
                             )
                         }
 
+                        val (settingsOriginMod, openSettingsWithOrigin) = rememberKumaOriginTrigger(
+                            originKey = KumaOriginKeys.SETTINGS,
+                            cornerRadius = 24.dp,
+                            tintColor = colors.surface,
+                            pressScale = 0.90f,
+                            onTrigger = onNavigateToSettings
+                        )
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
+                                .then(settingsOriginMod)
                                 .clip(CircleShape)
                                 .background(colors.surface)
-                                .clickable(onClick = onNavigateToSettings),
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = LocalIndication.current,
+                                    onClick = openSettingsWithOrigin
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -257,13 +286,25 @@ fun MeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val (avatarOriginMod, openAvatarWithOrigin) = rememberKumaOriginTrigger(
+                            originKey = KumaOriginKeys.ME_AVATAR,
+                            cornerRadius = 40.dp,
+                            tintColor = colors.surface,
+                            pressScale = 0.94f,
+                            onTrigger = { showAvatarPreview = true }
+                        )
                         Box(
                             modifier = Modifier
                                 .size(metrics.avatarSizeLarge)
+                                .then(avatarOriginMod)
                                 .clip(CircleShape)
                                 .background(colors.surface)
                                 .border(2.dp, colors.accentFill, CircleShape)
-                                .clickable { showAvatarPreview = true },
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = LocalIndication.current,
+                                    onClick = openAvatarWithOrigin
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             ProfileAvatarMedia(
@@ -368,23 +409,53 @@ fun MeScreen(
                         }
                     }
 
-                    SectionLabel(text = metricTitle, maxLines = 2)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = heroMetricValue,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = KumaTheme.typography.statNumberHero.copy(
-                            fontSize = 32.sp,
-                            lineHeight = 36.sp,
-                            color = colors.textPrimary
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = metricSubtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
-                    )
+                    KumaAnimatedMetricContent(targetState = selectedMetric) { currentMetric ->
+                        val titleTxt = when (currentMetric) {
+                            AnalyticsMetric.DURATION -> s.workoutDurationMetricLabel
+                            AnalyticsMetric.VOLUME -> s.totalVolumeLiftedMetricLabel
+                            AnalyticsMetric.REPS -> s.totalRepetitionsMetricLabel
+                        }
+                        val subTxt = when (currentMetric) {
+                            AnalyticsMetric.DURATION -> s.profileDurationChartSubtitle
+                            AnalyticsMetric.VOLUME -> s.profileVolumeChartSubtitle
+                            AnalyticsMetric.REPS -> s.profileRepsChartSubtitle
+                        }
+                        val heroTxt = if (completedWorkouts.isEmpty()) "—" else when (currentMetric) {
+                            AnalyticsMetric.DURATION -> {
+                                val avgMins = completedWorkouts
+                                    .map { (it.durationSeconds / 60).coerceAtLeast(1) }
+                                    .average()
+                                    .toInt()
+                                s.avgMinutesLabel(avgMins)
+                            }
+                            AnalyticsMetric.VOLUME -> totalVolumeText
+                            AnalyticsMetric.REPS -> {
+                                val totalReps = completedWorkouts.sumOf { w ->
+                                    w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps } }
+                                }
+                                "${formatIntegerChartValue(totalReps.toDouble(), language)} ${s.repsAbbrev}"
+                            }
+                        }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SectionLabel(text = titleTxt, maxLines = 2)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = heroTxt,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = KumaTheme.typography.statNumberHero.copy(
+                                    fontSize = 32.sp,
+                                    lineHeight = 36.sp,
+                                    color = colors.textPrimary
+                                )
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = subTxt,
+                                style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
+                            )
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -455,15 +526,17 @@ fun MeScreen(
 
                         barItems.getOrNull(clampedIdx)?.let { activeItem ->
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = activeItem.detailSummary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = colors.textSecondary,
-                                    fontFeatureSettings = "tnum"
+                            KumaAnimatedMetricContent(targetState = activeItem.detailSummary) { summaryText ->
+                                Text(
+                                    text = summaryText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = colors.textSecondary,
+                                        fontFeatureSettings = "tnum"
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
 
@@ -526,11 +599,21 @@ fun MeScreen(
                         subtitle = s.trainingDaysSubtitle(settings.profile.trainingDaysPerWeek),
                         onClick = { showScheduleModal = true }
                     )
-                    DashboardHairlineItem(
-                        title = s.progressPhotosTitle,
-                        subtitle = s.progressPhotosDashboardSubtitle(photoCount),
-                        onClick = onOpenProgressPhotos
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .kumaOriginSource(
+                                originKey = KumaOriginKeys.PROGRESS_PHOTOS,
+                                cornerRadius = 16.dp,
+                                tintColor = colors.surface
+                            )
+                    ) {
+                        DashboardHairlineItem(
+                            title = s.progressPhotosTitle,
+                            subtitle = s.progressPhotosDashboardSubtitle(photoCount),
+                            onClick = onOpenProgressPhotos
+                        )
+                    }
                     DashboardHairlineItem(
                         title = s.shareStudioCardTitle,
                         subtitle = s.shareStudioCardSubtitle,
@@ -569,10 +652,21 @@ fun MeScreen(
                                 .weight(1f)
                                 .padding(end = 8.dp)
                         )
+                        val (viewAllMod, openAllHistory) = rememberKumaOriginTrigger(
+                            originKey = KumaOriginKeys.ME_HISTORY,
+                            cornerRadius = 14.dp,
+                            pressScale = 0.94f,
+                            onTrigger = { showAllWorkoutHistoryDialog = true }
+                        )
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .clickable { showAllWorkoutHistoryDialog = true }
+                                .then(viewAllMod)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = LocalIndication.current,
+                                    onClick = openAllHistory
+                                )
                                 .padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -657,6 +751,7 @@ fun MeScreen(
         ProfilePhotoPreviewDialog(
             avatarUri = settings.profile.avatarUri,
             fallbackInitial = athleteName.take(1).ifBlank { "K" },
+            originKey = KumaOriginKeys.ME_AVATAR,
             onDismiss = { showAvatarPreview = false },
             onChangePicture = {
                 showAvatarPreview = false
@@ -794,15 +889,21 @@ private fun MonthlyWorkoutGroupCard(
                     )
                 )
             }
+            val chevronRotation = animateFloatAsState(
+                targetValue = if (isExpanded) 180f else 0f,
+                animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.88f, stiffness = 500f)
+            ).value
             Icon(
-                imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = if (isExpanded) s.collapseMonthActionDesc else s.expandMonthActionDesc,
                 tint = colors.accentText,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer { rotationZ = chevronRotation }
             )
         }
 
-        AnimatedVisibility(visible = isExpanded) {
+        KumaAnimatedVisibility(visible = isExpanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -852,40 +953,49 @@ private fun FullMonthlyWorkoutHistoryDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 28.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = KumaColors.SurfaceDim,
-            tonalElevation = 8.dp
-        ) {
-            Column(
+        KumaDialogHost(
+            onDismiss = onDismiss,
+            originKey = KumaOriginKeys.ME_HISTORY
+        ) { requestClose ->
+            Surface(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 28.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = KumaColors.SurfaceDim,
+                tonalElevation = 8.dp
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = s.workoutHistoryFullTitle,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textPrimary
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = s.workoutHistoryFullTitle,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colors.textPrimary
+                            )
                         )
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = s.close,
-                            tint = colors.textSecondary
-                        )
+                        val (closeInteraction, closeScale) = rememberKumaPressScale(targetScale = 0.90f)
+                        IconButton(
+                            onClick = requestClose,
+                            interactionSource = closeInteraction,
+                            modifier = Modifier.kumaScale(closeScale)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = s.close,
+                                tint = colors.textSecondary
+                            )
+                        }
                     }
-                }
 
                 if (groups.isEmpty()) {
                     Column(
@@ -939,6 +1049,7 @@ private fun FullMonthlyWorkoutHistoryDialog(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1057,6 +1168,7 @@ private fun EditProfileModal(
     val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dismissSheet = rememberSheetDismissHandler(sheetState, onDismiss)
 
     var nameInput by remember { mutableStateOf(settings.profile.name) }
     var usernameInput by remember { mutableStateOf(settings.profile.username) }
@@ -1117,7 +1229,7 @@ private fun EditProfileModal(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onDismiss),
+                        .clickable(onClick = dismissSheet),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Icon(
@@ -1155,7 +1267,7 @@ private fun EditProfileModal(
                                 )
                             )
                         }
-                        onDismiss()
+                        dismissSheet()
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentFill,
@@ -1372,6 +1484,7 @@ private fun MeasuresModal(
     val metrics = KumaTheme.metrics
     val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dismissSheet = rememberSheetDismissHandler(sheetState, onDismiss)
     val healthSyncController = com.bearbones.kumalift.features.settings.rememberHealthBodyMetricsSyncController(
         settingsRepository = settingsRepository
     )
@@ -1513,7 +1626,7 @@ private fun MeasuresModal(
                         if (currentHealth.healthEnabled && (currentHealth.syncBodyMetrics || currentHealth.writeBodyWeight)) {
                             onSyncWriteMetrics(parsedW, parsedH)
                         }
-                        onDismiss()
+                        dismissSheet()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),

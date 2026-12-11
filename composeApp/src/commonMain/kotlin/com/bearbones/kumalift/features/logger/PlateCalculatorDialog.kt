@@ -1,5 +1,7 @@
 package com.bearbones.kumalift.features.logger
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,11 +45,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
@@ -70,6 +77,7 @@ fun PlateCalculatorDialog(
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
 
     val isLb = unit == WeightUnit.LB
     val unitLabel = if (isLb) s.unitLb else s.unitKg
@@ -101,7 +109,7 @@ fun PlateCalculatorDialog(
         )
     }
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = KumaColors.SurfaceContainerLow,
         title = {
@@ -207,12 +215,17 @@ fun PlateCalculatorDialog(
                             val quickDeltas = if (isLb) listOf(-20.0, -10.0, 10.0, 20.0) else listOf(-10.0, -5.0, 5.0, 10.0)
                             quickDeltas.forEach { delta ->
                                 val label = if (delta > 0) "+${delta.toInt()}" else "${delta.toInt()}"
+                                val (deltaInteraction, deltaScale) = rememberKumaPressScale(targetScale = 0.92f)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .kumaScale(deltaScale)
                                         .clip(PillShape)
                                         .background(KumaColors.SurfaceContainerHigh)
-                                        .clickable {
+                                        .clickable(
+                                            interactionSource = deltaInteraction,
+                                            indication = LocalIndication.current
+                                        ) {
                                             targetWeight = (targetWeight + delta).coerceAtLeast(selectedBarWeight)
                                         }
                                         .padding(vertical = 6.dp),
@@ -250,12 +263,25 @@ fun PlateCalculatorDialog(
                     ) {
                         barPresets.forEach { barWeight ->
                             val isSelected = selectedBarWeight == barWeight
+                            val (barInteraction, barScale) = rememberKumaPressScale(targetScale = 0.94f)
+                            val barBg by animateColorAsState(
+                                targetValue = if (isSelected) colors.accentFill else KumaColors.SurfaceContainer,
+                                animationSpec = KumaMotion.colorSpec(reducedMotion)
+                            )
+                            val barTextColor by animateColorAsState(
+                                targetValue = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                                animationSpec = KumaMotion.colorSpec(reducedMotion)
+                            )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .kumaScale(barScale)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
-                                    .clickable {
+                                    .background(barBg)
+                                    .clickable(
+                                        interactionSource = barInteraction,
+                                        indication = LocalIndication.current
+                                    ) {
                                         selectedBarWeight = barWeight
                                         if (targetWeight < barWeight) targetWeight = barWeight
                                     }
@@ -270,7 +296,7 @@ fun PlateCalculatorDialog(
                                     minFontSize = 8.5.sp,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) colors.onAccentFill else colors.textPrimary
+                                        color = barTextColor
                                     )
                                 )
                             }
@@ -295,16 +321,18 @@ fun PlateCalculatorDialog(
                             color = colors.textPrimary
                         )
                     )
-                    if (!calcResult.isExactMatch) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "≈ ${formatWeightDisplay(calcResult.totalCalculatedWeightKg, language)} $unitLabel (−${formatWeightDisplay(calcResult.remainderKg, language)} $unitLabel)",
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.accentText
+                    KumaAnimatedVisibility(visible = !calcResult.isExactMatch) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "≈ ${formatWeightDisplay(calcResult.totalCalculatedWeightKg, language)} $unitLabel (−${formatWeightDisplay(calcResult.remainderKg, language)} $unitLabel)",
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.accentText
+                                )
                             )
-                        )
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
 

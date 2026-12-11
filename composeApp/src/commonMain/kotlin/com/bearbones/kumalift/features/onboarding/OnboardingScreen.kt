@@ -1,5 +1,8 @@
 package com.bearbones.kumalift.features.onboarding
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,9 +46,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.notification.syncPlatformNotificationChannels
@@ -189,20 +196,26 @@ fun OnboardingScreen(
                 // Step Indicator Pills
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1, 2, 3, 4).forEach { stepIndex ->
+                        val pillWidth by animateDpAsState(
+                            targetValue = if (stepIndex == currentStep) 28.dp else 10.dp,
+                            animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.88f, stiffness = 520f)
+                        )
+                        val pillColor by animateColorAsState(
+                            targetValue = if (stepIndex <= currentStep) colors.accentFill else KumaColors.SurfaceContainerHigh,
+                            animationSpec = KumaMotion.effectsSpec(180)
+                        )
                         Box(
                             modifier = Modifier
-                                .width(if (stepIndex == currentStep) 28.dp else 10.dp)
+                                .width(pillWidth)
                                 .height(6.dp)
                                 .clip(PillShape)
-                                .background(
-                                    if (stepIndex <= currentStep) colors.accentFill
-                                    else KumaColors.SurfaceContainerHigh
-                                )
+                                .background(pillColor)
                         )
                     }
                 }
 
                 // Skip button
+                val (skipInteraction, skipScale) = rememberKumaPressScale(targetScale = 0.94f)
                 Text(
                     text = s.onboardingSkip,
                     style = MaterialTheme.typography.labelMedium.copy(
@@ -210,8 +223,12 @@ fun OnboardingScreen(
                         color = KumaColors.TextMuted
                     ),
                     modifier = Modifier
+                        .kumaScale(skipScale)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { finishOnboarding(createStarterRoutine = false) }
+                        .clickable(
+                            interactionSource = skipInteraction,
+                            indication = null
+                        ) { finishOnboarding(createStarterRoutine = false) }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
@@ -219,13 +236,24 @@ fun OnboardingScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Step Content
+            val reducedMotion = LocalKumaReducedMotion.current
+            AnimatedContent(
+                targetState = currentStep,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    KumaMotion.subtleStepTransform(
+                        forward = targetState >= initialState,
+                        reducedMotion = reducedMotion
+                    )
+                }
+            ) { animatedStep ->
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxSize()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                when (currentStep) {
+                when (animatedStep) {
                     1 -> {
                         // Step 1: Language Picker
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -604,6 +632,7 @@ fun OnboardingScreen(
                         }
                     }
                 }
+            }
             }
 
             // Bottom Action Button

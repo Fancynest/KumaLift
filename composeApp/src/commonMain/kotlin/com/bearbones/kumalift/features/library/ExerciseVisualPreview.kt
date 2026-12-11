@@ -37,8 +37,11 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bearbones.kumalift.core.designsystem.DarkColors
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedIcon
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.media.ControllableGifPlayer
 import com.bearbones.kumalift.core.media.ExerciseGifMedia
 import com.bearbones.kumalift.core.media.ExerciseThumbnailMedia
@@ -140,17 +143,22 @@ fun ExerciseVisualAnimation(
 
         val s = com.bearbones.kumalift.core.localization.LocalStrings.current
         // Minimal Play/Pause button in top-right corner (icon only, semi-transparent white bg, dark icon)
+        val (playBtnInteraction, playBtnScale) = rememberKumaPressScale(targetScale = 0.90f)
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(12.dp)
                 .size(36.dp)
+                .kumaScale(playBtnScale)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.85f))
-                .clickable { isPlaying = !isPlaying },
+                .clickable(
+                    interactionSource = playBtnInteraction,
+                    indication = null
+                ) { isPlaying = !isPlaying },
             contentAlignment = Alignment.Center
         ) {
-            Icon(
+            KumaAnimatedIcon(
                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = if (isPlaying) s.pauseAnimationDesc else s.playAnimationDesc,
                 tint = LocalKumaColors.current.onAccentFill,

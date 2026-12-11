@@ -1,5 +1,8 @@
 package com.bearbones.kumalift.features.logger
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,10 +45,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.domain.model.Equipment
@@ -59,11 +66,13 @@ import com.bearbones.kumalift.domain.model.SmartExerciseAlternativeAdvisor
 fun SmartAlternativeDialog(
     currentExercise: Exercise,
     allExercises: List<Exercise>,
+    originKey: Any? = null,
     onSelectAlternative: (Exercise) -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
 
     var selectedEquipmentFilter by remember { mutableStateOf<Equipment?>(null) }
 
@@ -86,8 +95,9 @@ fun SmartAlternativeDialog(
         Equipment.SMITH_MACHINE
     )
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
+        originKey = originKey,
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(
@@ -158,16 +168,33 @@ fun SmartAlternativeDialog(
                     equipmentFilters.forEach { equip ->
                         val isSelected = equip == selectedEquipmentFilter
                         val label = equip?.label(s) ?: s.allEquipmentLabel
+                        val (chipInteraction, chipScale) = rememberKumaPressScale(targetScale = 0.94f)
+                        val chipBg by animateColorAsState(
+                            targetValue = if (isSelected) colors.surfaceBright else colors.surfaceVariant,
+                            animationSpec = KumaMotion.colorSpec(reducedMotion)
+                        )
+                        val chipBorder by animateColorAsState(
+                            targetValue = if (isSelected) colors.accentFill else colors.border,
+                            animationSpec = KumaMotion.colorSpec(reducedMotion)
+                        )
+                        val chipText by animateColorAsState(
+                            targetValue = if (isSelected) colors.accentText else colors.textSecondary,
+                            animationSpec = KumaMotion.colorSpec(reducedMotion)
+                        )
                         Box(
                             modifier = Modifier
+                                .kumaScale(chipScale)
                                 .clip(PillShape)
-                                .background(if (isSelected) colors.surfaceBright else colors.surfaceVariant)
+                                .background(chipBg)
                                 .border(
                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) colors.accentFill else colors.border,
+                                    color = chipBorder,
                                     shape = PillShape
                                 )
-                                .clickable { selectedEquipmentFilter = equip }
+                                .clickable(
+                                    interactionSource = chipInteraction,
+                                    indication = LocalIndication.current
+                                ) { selectedEquipmentFilter = equip }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -177,7 +204,7 @@ fun SmartAlternativeDialog(
                                 softWrap = false,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) colors.accentText else colors.textSecondary,
+                                    color = chipText,
                                     fontSize = 11.sp
                                 )
                             )
@@ -188,46 +215,56 @@ fun SmartAlternativeDialog(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 // Alternatives List
-                if (alternatives.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = s.exercisesFoundCount(0),
-                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
-                        )
-                    }
-                } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 340.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(alternatives, key = { it.exercise.id }) { item ->
-                        val (reasonColor, reasonText) = when (item.matchReasonCode) {
-                            "same_pattern" -> Pair(colors.recoveryFresh, s.matchReasonSamePattern)
-                            "same_muscle" -> Pair(colors.info, s.matchReasonSameMuscle)
-                            else -> Pair(colors.warning, s.matchReasonSecondary)
-                        }
-
+                AnimatedContent(
+                    targetState = alternatives.isEmpty(),
+                    transitionSpec = { KumaMotion.fadeThrough(reducedMotion) }
+                ) { isEmpty ->
+                    if (isEmpty) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.surfaceVariant)
-                                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onSelectAlternative(item.exercise)
-                                    onDismiss()
-                                }
-                                .padding(12.dp)
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
+                            Text(
+                                text = s.exercisesFoundCount(0),
+                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 340.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(alternatives, key = { it.exercise.id }) { item ->
+                                val (reasonColor, reasonText) = when (item.matchReasonCode) {
+                                    "same_pattern" -> Pair(colors.recoveryFresh, s.matchReasonSamePattern)
+                                    "same_muscle" -> Pair(colors.info, s.matchReasonSameMuscle)
+                                    else -> Pair(colors.warning, s.matchReasonSecondary)
+                                }
+                                val (rowInteraction, rowScale) = rememberKumaPressScale(targetScale = 0.98f)
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .kumaScale(rowScale)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.surfaceVariant)
+                                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                                        .clickable(
+                                            interactionSource = rowInteraction,
+                                            indication = LocalIndication.current
+                                        ) {
+                                            onSelectAlternative(item.exercise)
+                                            onDismiss()
+                                        }
+                                        .padding(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -315,7 +352,8 @@ fun SmartAlternativeDialog(
                         }
                     }
                 }
-                }
+            }
+        }
             }
         }
     )

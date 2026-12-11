@@ -6,6 +6,8 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -47,11 +49,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaDialog
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.core.media.compressAndStoreJpeg
@@ -261,6 +265,7 @@ actual fun AiChatFullscreenImageViewer(
     val safePaths = imagePaths.filter { it.isNotBlank() }
     if (safePaths.isEmpty()) return
     val context = LocalContext.current
+    val reducedMotion = LocalKumaReducedMotion.current
     val safeStart = initialIndex.coerceIn(0, safePaths.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeStart) { safePaths.size }
     var activeZoomScale by remember { mutableFloatStateOf(1f) }
@@ -269,10 +274,10 @@ actual fun AiChatFullscreenImageViewer(
         activeZoomScale = 1f
     }
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
+    ) { requestClose ->
         com.bearbones.kumalift.core.media.PlatformFullScreenDialogEffect()
         Box(
             modifier = Modifier
@@ -288,6 +293,18 @@ actual fun AiChatFullscreenImageViewer(
                 val (modelData, isAsset) = remember(rawPath) { resolveAiImageModel(rawPath) }
                 var scale by remember(page) { mutableFloatStateOf(1f) }
                 var panOffset by remember(page) { mutableStateOf(Offset.Zero) }
+                val animatedScale by animateFloatAsState(
+                    targetValue = scale,
+                    animationSpec = if (reducedMotion) tween(90) else KumaMotion.morphContainerSpring()
+                )
+                val animatedPanX by animateFloatAsState(
+                    targetValue = panOffset.x,
+                    animationSpec = if (reducedMotion) tween(90) else KumaMotion.snappySpec()
+                )
+                val animatedPanY by animateFloatAsState(
+                    targetValue = panOffset.y,
+                    animationSpec = if (reducedMotion) tween(90) else KumaMotion.snappySpec()
+                )
 
                 LaunchedEffect(pagerState.currentPage) {
                     if (pagerState.currentPage != page) {
@@ -350,10 +367,10 @@ actual fun AiChatFullscreenImageViewer(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer(
-                                    scaleX = scale,
-                                    scaleY = scale,
-                                    translationX = panOffset.x,
-                                    translationY = panOffset.y
+                                    scaleX = animatedScale,
+                                    scaleY = animatedScale,
+                                    translationX = animatedPanX,
+                                    translationY = animatedPanY
                                 ),
                             loading = { AiImageFallbackBox(Modifier.fillMaxSize()) },
                             error = { AiImageFallbackBox(Modifier.fillMaxSize()) }
@@ -386,7 +403,7 @@ actual fun AiChatFullscreenImageViewer(
                 }
 
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = requestClose,
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)

@@ -47,6 +47,8 @@ kotlin {
             implementation("androidx.camera:camera-view:1.4.1")
             implementation("com.google.guava:guava:32.1.3-android")
             implementation("androidx.graphics:graphics-shapes:1.0.1")
+            implementation(libs.androidx.glance.appwidget)
+            implementation(libs.androidx.glance.material3)
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -85,8 +87,8 @@ android {
         applicationId = "com.bearbones.kumalift"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.0.11"
+        versionCode = 13
+        versionName = "1.0.12"
     }
     sourceSets {
         getByName("main") {

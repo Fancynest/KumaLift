@@ -1,5 +1,9 @@
 package com.bearbones.kumalift.features.analytics
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,8 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.localization.LocalStrings
@@ -131,9 +137,18 @@ fun AnatomyBodyHighlighter(
                     status = MuscleVolumeStatus.RECOVERING
                 )
                 val mColor = statusColor(mStat.status)
+                val reducedMotion = LocalKumaReducedMotion.current
                 val isSelected = muscle == selectedMuscle
                 val maxVolume = maxOf(mStat.landmark.mrv, 20)
                 val fillFraction = if (mStat.weeklySets <= 0) 0f else (mStat.weeklySets.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+                val animatedFill by animateFloatAsState(
+                    targetValue = fillFraction,
+                    animationSpec = if (reducedMotion) tween(90) else KumaMotion.chartProgressSpec()
+                )
+                val animatedBarColor by animateColorAsState(
+                    targetValue = mColor,
+                    animationSpec = KumaMotion.colorSpec(reducedMotion)
+                )
 
                 HairlineRow(
                     minHeight = 52.dp,
@@ -167,13 +182,13 @@ fun AnatomyBodyHighlighter(
                             .clip(PillShape)
                             .background(colors.border)
                     ) {
-                        if (fillFraction > 0f) {
+                        if (animatedFill > 0f) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(fillFraction)
+                                    .fillMaxWidth(animatedFill)
                                     .height(8.dp)
                                     .clip(PillShape)
-                                    .background(mColor)
+                                    .background(animatedBarColor)
                             )
                         }
                     }
@@ -218,12 +233,18 @@ fun AnatomyBodyHighlighter(
                 }
             )
 
-            AnatomySvgBodyCanvas(
-                currentView = currentView,
-                selectedMuscle = selectedMuscle,
-                statsMap = statsMap,
-                statusColor = ::statusColor
-            )
+            val reducedMotion = LocalKumaReducedMotion.current
+            AnimatedContent(
+                targetState = currentView,
+                transitionSpec = { KumaMotion.fadeThrough(reducedMotion) }
+            ) { animatedView ->
+                AnatomySvgBodyCanvas(
+                    currentView = animatedView,
+                    selectedMuscle = selectedMuscle,
+                    statsMap = statsMap,
+                    statusColor = ::statusColor
+                )
+            }
         }
 
         // 4. Muscle Selector Underlined Tabs + Inspection Detail
@@ -338,8 +359,17 @@ private fun MuscleVolumeDetailCard(
                 )
             }
 
+            val reducedMotion = LocalKumaReducedMotion.current
             val maxScale = maxOf(stat.landmark.mrv + 4, stat.weeklySets + 2)
             val fillFraction = if (stat.weeklySets <= 0) 0f else (stat.weeklySets.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
+            val animatedDetailFill by animateFloatAsState(
+                targetValue = fillFraction,
+                animationSpec = if (reducedMotion) tween(90) else KumaMotion.chartProgressSpec()
+            )
+            val animatedDetailColor by animateColorAsState(
+                targetValue = statusColor,
+                animationSpec = KumaMotion.colorSpec(reducedMotion)
+            )
 
             Box(
                 modifier = Modifier
@@ -348,13 +378,13 @@ private fun MuscleVolumeDetailCard(
                     .clip(PillShape)
                     .background(colors.border)
             ) {
-                if (fillFraction > 0f) {
+                if (animatedDetailFill > 0f) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(fillFraction)
+                            .fillMaxWidth(animatedDetailFill)
                             .height(8.dp)
                             .clip(PillShape)
-                            .background(statusColor)
+                            .background(animatedDetailColor)
                     )
                 }
             }

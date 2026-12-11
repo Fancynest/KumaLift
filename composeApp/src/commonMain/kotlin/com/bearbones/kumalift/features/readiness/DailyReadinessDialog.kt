@@ -1,5 +1,7 @@
 package com.bearbones.kumalift.features.readiness
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +26,6 @@ import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,9 +49,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.domain.model.DailyReadinessCheckIn
 import com.bearbones.kumalift.domain.model.ReadinessRecommendation
@@ -62,11 +68,13 @@ fun DailyReadinessDialog(
     initialEnergy: Int = 4,
     initialStress: Int = 4,
     initialNotes: String = "",
+    originKey: Any? = null,
     onConfirm: (sleep: Int, soreness: Int, energy: Int, stress: Int, notes: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
 
     var sleep by remember { mutableStateOf(initialSleep) }
     var soreness by remember { mutableStateOf(initialSoreness) }
@@ -78,15 +86,20 @@ fun DailyReadinessDialog(
         DailyReadinessCheckIn.calculate(sleep, soreness, energy, stress)
     }
 
-    val (statusColor, statusText) = when (recommendation) {
+    val (rawStatusColor, statusText) = when (recommendation) {
         ReadinessRecommendation.FULL_INTENSITY -> Pair(colors.recoveryFresh, s.readinessScoreFullIntensity)
         ReadinessRecommendation.MODERATE_LOAD -> Pair(colors.warning, s.readinessScoreModerate)
         ReadinessRecommendation.LIGHT_RECOVERY -> Pair(colors.error, s.readinessScoreLightRecovery)
     }
+    val statusColor by animateColorAsState(
+        targetValue = rawStatusColor,
+        animationSpec = KumaMotion.colorSpec(reducedMotion)
+    )
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
+        originKey = originKey,
         confirmButton = {
             Button(
                 onClick = {
@@ -351,6 +364,20 @@ private fun ReadinessPillarRow(
         ) {
             for (level in 1..5) {
                 val isSelected = level == value
+                val reducedMotion = LocalKumaReducedMotion.current
+                val pillBg by animateColorAsState(
+                    targetValue = if (isSelected) colors.accentFill else colors.surfaceVariant,
+                    animationSpec = KumaMotion.colorSpec(reducedMotion)
+                )
+                val pillBorder by animateColorAsState(
+                    targetValue = if (isSelected) colors.accentFill else colors.border,
+                    animationSpec = KumaMotion.colorSpec(reducedMotion)
+                )
+                val pillContentColor by animateColorAsState(
+                    targetValue = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                    animationSpec = KumaMotion.colorSpec(reducedMotion)
+                )
+                val (pillInteraction, pillScale) = rememberKumaPressScale(targetScale = 0.93f)
                 val indicator = when (level) {
                     1 -> minLabel
                     3 -> midLabel
@@ -367,21 +394,25 @@ private fun ReadinessPillarRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
+                            .kumaScale(pillScale)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSelected) colors.accentFill else colors.surfaceVariant)
+                            .background(pillBg)
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) colors.accentFill else colors.border,
+                                color = pillBorder,
                                 shape = RoundedCornerShape(8.dp)
                             )
-                            .clickable { onValueChange(level) },
+                            .clickable(
+                                interactionSource = pillInteraction,
+                                indication = LocalIndication.current
+                            ) { onValueChange(level) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "$level",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                                color = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                                color = pillContentColor,
                                 fontSize = 14.sp
                             )
                         )

@@ -23,6 +23,7 @@ class KumaApplication : Application(), ImageLoaderFactory {
         KumaSoundPlayer.initialize(this)
         PlatformNotificationChannels.ensureChannels(this, AppLanguage.SYSTEM)
         ShareImageExporter.cleanupOldSharedImages(maxKeep = 20)
+        com.bearbones.kumalift.widget.KumaWidgetMidnightWorker.scheduleNextMidnightRefresh(this)
     }
 
     override fun newImageLoader(): ImageLoader {

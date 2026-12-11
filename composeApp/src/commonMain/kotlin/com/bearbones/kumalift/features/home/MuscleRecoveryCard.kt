@@ -1,5 +1,6 @@
 package com.bearbones.kumalift.features.home
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -114,14 +115,20 @@ fun MuscleRecoveryCard(
                 val fillFraction = (state.readinessPercentage / 100f).coerceIn(0f, 1f)
                 val animatedFraction = animateFloatAsState(
                     targetValue = fillFraction,
-                    animationSpec = KumaMotion.expressiveSpatialSpring()
+                    animationSpec = KumaMotion.spatialSpec()
                 ).value
-                val barColor = when {
-                    state.readinessPercentage >= 95 -> colors.textPrimary
-                    state.status == MuscleRecoveryStatus.RECOVERING || state.readinessPercentage >= 45 -> colors.recoveryMid
-                    else -> colors.accentFill
-                }
-                val pctColor = if (state.readinessPercentage < 45) colors.accentText else colors.textPrimary
+                val barColor = animateColorAsState(
+                    targetValue = when {
+                        state.readinessPercentage >= 95 -> colors.textPrimary
+                        state.status == MuscleRecoveryStatus.RECOVERING || state.readinessPercentage >= 45 -> colors.recoveryMid
+                        else -> colors.accentFill
+                    },
+                    animationSpec = KumaMotion.effectsSpec(200)
+                ).value
+                val pctColor = animateColorAsState(
+                    targetValue = if (state.readinessPercentage < 45) colors.accentText else colors.textPrimary,
+                    animationSpec = KumaMotion.effectsSpec(200)
+                ).value
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

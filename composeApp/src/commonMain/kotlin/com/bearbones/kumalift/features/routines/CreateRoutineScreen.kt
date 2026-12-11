@@ -1,6 +1,10 @@
 package com.bearbones.kumalift.features.routines
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1086,10 +1090,27 @@ private fun SelectedExerciseRow(
         )
     }
 
-    val cardBorder = when {
-        isDragging -> Modifier.border(2.dp, colors.accentFill, RoundedCornerShape(14.dp))
-        config.supersetGroupId != null -> Modifier.border(1.5.dp, colors.supersetBadge, RoundedCornerShape(14.dp))
-        else -> Modifier
+    val dragScale = animateFloatAsState(
+        targetValue = if (isDragging) 1.03f else 1f,
+        animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.88f, stiffness = 520f)
+    ).value
+    val dragElevation = animateDpAsState(
+        targetValue = if (isDragging) 16.dp else 0.dp,
+        animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.88f, stiffness = 520f)
+    ).value
+    val borderColor = animateColorAsState(
+        targetValue = when {
+            isDragging -> colors.accentFill
+            config.supersetGroupId != null -> colors.supersetBadge
+            else -> androidx.compose.ui.graphics.Color.Transparent
+        },
+        animationSpec = KumaMotion.effectsSpec(160)
+    ).value
+    val borderWidth = if (isDragging) 2.dp else if (config.supersetGroupId != null) 1.5.dp else 0.dp
+    val cardBorder = if (borderWidth > 0.dp) {
+        Modifier.border(borderWidth, borderColor, RoundedCornerShape(14.dp))
+    } else {
+        Modifier
     }
 
     Box(
@@ -1099,15 +1120,15 @@ private fun SelectedExerciseRow(
             .graphicsLayer {
                 if (isDragging) {
                     translationY = dragOffsetY
-                    scaleX = 1.03f
-                    scaleY = 1.03f
-                    shadowElevation = 16.dp.toPx()
-                    shape = RoundedCornerShape(14.dp)
-                    clip = false
                 }
+                scaleX = dragScale
+                scaleY = dragScale
+                shadowElevation = dragElevation.toPx()
+                shape = RoundedCornerShape(14.dp)
+                clip = false
             }
             .then(cardBorder)
-            .animateContentSize()
+            .animateContentSize(animationSpec = KumaMotion.spatialSpec())
     ) {
         KumaCard(
             modifier = Modifier.fillMaxWidth(),

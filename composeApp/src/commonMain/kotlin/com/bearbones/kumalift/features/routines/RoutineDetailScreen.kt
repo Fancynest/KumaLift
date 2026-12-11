@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
@@ -377,18 +377,21 @@ fun RoutineDetailScreen(
 
         // Delete Confirmation Dialog
         if (showDeleteDialog) {
-            AlertDialog(
+            KumaAlertDialog(
                 onDismissRequest = { showDeleteDialog = false },
                 title = {
                     Text(
                         text = s.deleteRoutineDialogTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
                     )
                 },
                 text = {
                     Text(
                         text = s.deleteRoutineDialogMessage,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
                     )
                 },
                 confirmButton = {
@@ -411,9 +414,7 @@ fun RoutineDetailScreen(
                         Text(text = s.cancel, style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary))
                     }
                 },
-                containerColor = KumaColors.SurfaceContainerHigh,
-                titleContentColor = KumaColors.TextWhite,
-                textContentColor = KumaColors.TextSecondary
+                containerColor = KumaColors.SurfaceContainerHigh
             )
         }
     }

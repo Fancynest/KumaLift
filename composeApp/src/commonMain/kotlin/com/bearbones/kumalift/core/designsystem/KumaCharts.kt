@@ -150,11 +150,11 @@ fun KumaSessionBarChart(
                         } else 0f
                         val heightFraction = androidx.compose.animation.core.animateFloatAsState(
                             targetValue = targetFraction,
-                            animationSpec = KumaMotion.expressiveSpatialSpring()
+                            animationSpec = KumaMotion.spatialSpec()
                         ).value
                         val barColor = androidx.compose.animation.animateColorAsState(
                             targetValue = if (active) accentColor else colors.surfaceBright,
-                            animationSpec = androidx.compose.animation.core.tween(180)
+                            animationSpec = KumaMotion.effectsSpec(180)
                         ).value
                         val barDp = (barPlotHeight * heightFraction).coerceAtLeast(if (safeValue > 0.0) 6.dp else 0.dp)
 
@@ -210,11 +210,16 @@ fun KumaSessionBarChart(
         ) {
             bars.forEachIndexed { idx, item ->
                 val active = idx == selectedIndex
+                val (labelInteraction, labelScale) = rememberKumaPressScale(targetScale = 0.94f)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .clickable { onSelectBar(idx) },
+                        .kumaScale(labelScale)
+                        .clickable(
+                            interactionSource = labelInteraction,
+                            indication = LocalIndication.current
+                        ) { onSelectBar(idx) },
                     contentAlignment = Alignment.TopCenter
                 ) {
                     KumaFitText(

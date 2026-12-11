@@ -20,7 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.rememberSheetDismissHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -86,6 +88,7 @@ fun WorkoutScheduleDialog(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dismissSheet = rememberSheetDismissHandler(sheetState, onDismiss)
 
     var targetDate by remember { mutableStateOf(initialDate) }
     var selectedRoutineId by remember {
@@ -128,7 +131,7 @@ fun WorkoutScheduleDialog(
                     )
                 )
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = dismissSheet,
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
@@ -312,7 +315,7 @@ fun WorkoutScheduleDialog(
                     onClick = {
                         selectedRoutine?.let { routine ->
                             onSaveSchedule(routine, targetDate, notes)
-                            onDismiss()
+                            dismissSheet()
                         }
                     },
                     modifier = Modifier
@@ -339,7 +342,7 @@ fun WorkoutScheduleDialog(
                 val currentNotesNorm = notes.trim()
                 val hasDateChange = existingEvent.isPlanned && onReschedule != null && targetDate != initialDate
                 val hasNotesChange = onUpdateNotes != null && currentNotesNorm != initialNotesNorm
-                if (hasDateChange || hasNotesChange) {
+                KumaAnimatedVisibility(visible = hasDateChange || hasNotesChange) {
                     Button(
                         onClick = {
                             if (hasDateChange) {
@@ -348,7 +351,7 @@ fun WorkoutScheduleDialog(
                             if (hasNotesChange) {
                                 onUpdateNotes?.invoke(existingEvent.id, currentNotesNorm.ifBlank { null })
                             }
-                            onDismiss()
+                            dismissSheet()
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -376,7 +379,7 @@ fun WorkoutScheduleDialog(
                         Button(
                             onClick = {
                                 onRestoreSchedule?.invoke(existingEvent.id)
-                                onDismiss()
+                                dismissSheet()
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -399,7 +402,7 @@ fun WorkoutScheduleDialog(
                         Button(
                             onClick = {
                                 onCancelSchedule?.invoke(existingEvent.id)
-                                onDismiss()
+                                dismissSheet()
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -431,7 +434,7 @@ fun WorkoutScheduleDialog(
                                 onConfirm = {
                                     showDeleteConfirm = false
                                     onDelete(existingEvent.id)
-                                    onDismiss()
+                                    dismissSheet()
                                 },
                                 onDismiss = { showDeleteConfirm = false }
                             )

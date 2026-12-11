@@ -32,6 +32,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingPlanIntent(incoming: Intent?) {
+        if (com.bearbones.kumalift.widget.KumaWorkoutWidgetIntents.handleIntent(incoming)) {
+            return
+        }
         val uriData = incoming?.data?.toString()
         if (!uriData.isNullOrBlank()) {
             WorkoutPlanDeepLinkBus.submit(uriData)
@@ -48,6 +51,11 @@ class MainActivity : ComponentActivity() {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         configureHighRefreshRate(window)
+    }
+
+    override fun onPause() {
+        com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()
+        super.onPause()
     }
 
     private fun configureHighRefreshRate(win: Window) {

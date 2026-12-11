@@ -24,6 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
+import com.bearbones.kumalift.core.designsystem.KumaDialogHost
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.bearbones.kumalift.core.designsystem.KumaDialogEntrance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,7 +72,7 @@ fun ProfilePhotoCropDialog(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
-    AlertDialog(
+    KumaAlertDialog(
         onDismissRequest = onCancel,
         containerColor = KumaColors.SurfaceContainerLow,
         title = {
@@ -183,6 +188,7 @@ fun ProfilePhotoCropDialog(
 fun ProfilePhotoPreviewDialog(
     avatarUri: String?,
     fallbackInitial: String,
+    originKey: Any? = null,
     onDismiss: () -> Unit,
     onChangePicture: () -> Unit
 ) {
@@ -201,14 +207,18 @@ fun ProfilePhotoPreviewDialog(
         )
     ) {
         PlatformFullScreenDialogEffect()
-        Box(
+        KumaDialogHost(
+            onDismiss = onDismiss,
+            originKey = originKey
+        ) { requestClose ->
+            Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.92f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss
+                    onClick = requestClose
                 )
         ) {
             Column(
@@ -236,12 +246,18 @@ fun ProfilePhotoPreviewDialog(
                             .weight(1f)
                             .padding(end = 12.dp)
                     )
+                    val (closeInteraction, closeScale) = rememberKumaPressScale(targetScale = 0.90f)
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .kumaScale(closeScale)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.10f))
-                            .clickable(onClick = onDismiss),
+                            .clickable(
+                                interactionSource = closeInteraction,
+                                indication = null,
+                                onClick = requestClose
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -309,11 +325,14 @@ fun ProfilePhotoPreviewDialog(
                     }
                 }
 
+                val (btnInteraction, btnScale) = rememberKumaPressScale(targetScale = 0.96f)
                 Button(
                     onClick = onChangePicture,
+                    interactionSource = btnInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
+                        .height(52.dp)
+                        .kumaScale(btnScale),
                     shape = PillShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentFill,
@@ -326,6 +345,7 @@ fun ProfilePhotoPreviewDialog(
                     )
                 }
             }
+        }
         }
     }
 }

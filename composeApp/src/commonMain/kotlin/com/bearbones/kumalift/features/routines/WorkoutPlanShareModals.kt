@@ -48,12 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bearbones.kumalift.core.data.rememberDataImportLauncher
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaDialog
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
@@ -88,10 +89,10 @@ fun ShareWorkoutPlanModal(
     val qrPayload = remember(pkg) { WorkoutPlanShareCodec.encodeQrCompactPlanCode(pkg) }
     var showGeneratedBarcode by remember(pkg) { mutableStateOf(false) }
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { requestClose ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,7 +125,7 @@ fun ShareWorkoutPlanModal(
                             color = colors.textPrimary
                         )
                     )
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = requestClose) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = s.close,
@@ -229,7 +230,7 @@ fun ShareWorkoutPlanModal(
                     )
                 }
 
-                if (showGeneratedBarcode) {
+                KumaAnimatedVisibility(visible = showGeneratedBarcode) {
                     com.bearbones.kumalift.features.share.ProgramQrBarcodeSection(
                         qrPayload = qrPayload,
                         summaryLabel = pkg.title,
@@ -268,10 +269,10 @@ fun ImportWorkoutPlanModal(
         }
     }
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { requestClose ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -305,7 +306,7 @@ fun ImportWorkoutPlanModal(
                             color = colors.textPrimary
                         )
                     )
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = requestClose) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = s.close,
@@ -352,14 +353,16 @@ fun ImportWorkoutPlanModal(
                     )
                 }
 
-                if (rawInput.isNotBlank() && decodedPkg == null) {
+                KumaAnimatedVisibility(visible = rawInput.isNotBlank() && decodedPkg == null) {
                     Text(
                         text = s.importPlanInvalidPayload,
                         style = MaterialTheme.typography.bodySmall.copy(color = colors.error)
                     )
                 }
 
-                if (decodedPkg != null) {
+                KumaAnimatedVisibility(visible = decodedPkg != null) {
+                    decodedPkg?.let { safePkg ->
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     KumaCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -380,7 +383,7 @@ fun ImportWorkoutPlanModal(
                             )
 
                             Text(
-                                text = decodedPkg.title,
+                                text = safePkg.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = colors.textPrimary
@@ -391,25 +394,25 @@ fun ImportWorkoutPlanModal(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                KumaBadge(text = decodedPkg.goal.label(s), isPr = false)
-                                if (decodedPkg.creatorDisplayLabel.isNotBlank()) {
+                                KumaBadge(text = safePkg.goal.label(s), isPr = false)
+                                if (safePkg.creatorDisplayLabel.isNotBlank()) {
                                     KumaBadge(
-                                        text = s.sharedByCreatorBadge(decodedPkg.creatorDisplayLabel),
+                                        text = s.sharedByCreatorBadge(safePkg.creatorDisplayLabel),
                                         isPr = true
                                     )
                                 }
                             }
 
-                            if (decodedPkg.description.isNotBlank()) {
+                            if (safePkg.description.isNotBlank()) {
                                 Text(
-                                    text = decodedPkg.description,
+                                    text = safePkg.description,
                                     style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
                                 )
                             }
 
-                            val totalEx = decodedPkg.routines.sumOf { it.exercises.size }
+                            val totalEx = safePkg.routines.sumOf { it.exercises.size }
                             Text(
-                                text = s.importPreviewMetaSummary(decodedPkg.routines.size, totalEx, decodedPkg.targetDaysPerWeek),
+                                text = s.importPreviewMetaSummary(safePkg.routines.size, totalEx, safePkg.targetDaysPerWeek),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     color = colors.textPrimary,
                                     fontWeight = FontWeight.SemiBold
@@ -417,7 +420,7 @@ fun ImportWorkoutPlanModal(
                             )
 
                             SharedPlanStructureBody(
-                                pkg = decodedPkg,
+                                pkg = safePkg,
                                 weightUnit = weightUnit,
                                 language = language,
                                 maxHeightDp = 280
@@ -444,7 +447,7 @@ fun ImportWorkoutPlanModal(
                     Button(
                         onClick = {
                             val result = WorkoutPlanShareImporter.importAsPersonalCopy(
-                                pkg = decodedPkg,
+                                pkg = safePkg,
                                 exerciseRepository = exerciseRepository,
                                 routineRepository = routineRepository,
                                 trainingProgramRepository = trainingProgramRepository,
@@ -463,6 +466,8 @@ fun ImportWorkoutPlanModal(
                             text = s.importSavePersonalCopyButton,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                         )
+                    }
+                    }
                     }
                 }
             }

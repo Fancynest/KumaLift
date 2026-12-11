@@ -1,6 +1,11 @@
 package com.bearbones.kumalift.features.library
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,15 +61,21 @@ import com.bearbones.kumalift.core.designsystem.DropdownChipShape
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.KumaOriginOverlayHost
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.SearchFieldShape
 import com.bearbones.kumalift.core.designsystem.SectionLabel
 import com.bearbones.kumalift.core.designsystem.ThumbnailSquareShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.kumaOriginSource
+import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
@@ -78,8 +90,7 @@ import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 
-private enum class LibraryViewState {
-    CATALOG,
+private enum class LibraryOverlayTarget {
     DETAIL,
     CREATE
 }
@@ -96,10 +107,13 @@ fun ExerciseLibraryScreen(
     onExerciseSelected: ((Exercise) -> Unit)? = null
 ) {
     var selectedExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cachedDetailExerciseId by remember { mutableStateOf<String?>(null) }
+    if (selectedExerciseId != null) {
+        cachedDetailExerciseId = selectedExerciseId
+    }
     var isCreatingExercise by rememberSaveable { mutableStateOf(false) }
     val allExercises by exerciseRepository.exercises.collectAsState()
     val activeWorkout by (workoutRepository?.activeWorkout ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
-    val selectedExerciseForDetail = allExercises.find { it.id == selectedExerciseId }
 
     androidx.compose.runtime.LaunchedEffect(selectedExerciseId != null || isCreatingExercise) {
         onSubViewActiveChanged?.invoke(selectedExerciseId != null || isCreatingExercise)
@@ -112,64 +126,73 @@ fun ExerciseLibraryScreen(
         isCreatingExercise = false
     }
 
-    Crossfade(
-        targetState = when {
-            selectedExerciseId != null -> LibraryViewState.DETAIL
-            isCreatingExercise -> LibraryViewState.CREATE
-            else -> LibraryViewState.CATALOG
-        }
-    ) { state ->
-        when (state) {
-            LibraryViewState.DETAIL -> {
-                val detailedExercise = selectedExerciseForDetail
-                if (detailedExercise != null) {
-                    val liveExercise = allExercises.find { it.id == detailedExercise.id } ?: detailedExercise
-                    ExerciseDetailScreen(
-                        exercise = liveExercise,
-                        settingsRepository = settingsRepository,
-                        onNavigateBack = { selectedExerciseId = null },
-                        onAddExercise = if (activeWorkout != null) {
-                            {
-                                workoutRepository?.addExerciseToActiveWorkout(liveExercise)
-                                onExerciseSelected?.invoke(liveExercise)
+    val overlayTarget = when {
+        selectedExerciseId != null -> LibraryOverlayTarget.DETAIL
+        isCreatingExercise -> LibraryOverlayTarget.CREATE
+        else -> null
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ExerciseCatalogList(
+            exerciseRepository = exerciseRepository,
+            workoutRepository = workoutRepository,
+            settingsRepository = settingsRepository,
+            filterState = filterState,
+            listState = listState,
+            onOpenDetail = { selectedExerciseId = it.id },
+            onOpenCreate = { isCreatingExercise = true },
+            onAddExercise = { exercise ->
+                workoutRepository?.addExerciseToActiveWorkout(exercise)
+                onExerciseSelected?.invoke(exercise)
+            }
+        )
+
+        KumaOriginOverlayHost(
+            targetState = overlayTarget,
+            originKeyFor = { target ->
+                when (target) {
+                    LibraryOverlayTarget.DETAIL -> "library_detail"
+                    LibraryOverlayTarget.CREATE -> "library_create"
+                }
+            }
+        ) { target ->
+            when (target) {
+                LibraryOverlayTarget.DETAIL -> {
+                    val targetId = selectedExerciseId ?: cachedDetailExerciseId
+                    val detailedExercise = allExercises.find { it.id == targetId }
+                    if (detailedExercise != null) {
+                        ExerciseDetailScreen(
+                            exercise = detailedExercise,
+                            settingsRepository = settingsRepository,
+                            onNavigateBack = { selectedExerciseId = null },
+                            onAddExercise = if (activeWorkout != null) {
+                                {
+                                    workoutRepository?.addExerciseToActiveWorkout(detailedExercise)
+                                    onExerciseSelected?.invoke(detailedExercise)
+                                }
+                            } else null,
+                            onSaveNote = { note ->
+                                exerciseRepository.updatePinnedNote(detailedExercise.id, note)
                             }
-                        } else null,
-                        onSaveNote = { note ->
-                            exerciseRepository.updatePinnedNote(liveExercise.id, note)
+                        )
+                    }
+                }
+                LibraryOverlayTarget.CREATE -> {
+                    CreateExerciseScreen(
+                        onNavigateBack = { isCreatingExercise = false },
+                        onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType ->
+                            val created = exerciseRepository.addCustomExercise(
+                                name = name,
+                                primaryMuscle = primaryMuscle,
+                                equipment = equipment,
+                                secondaryMuscles = secondaryMuscles,
+                                movementType = movementType
+                            )
+                            isCreatingExercise = false
+                            selectedExerciseId = created.id
                         }
                     )
                 }
-            }
-            LibraryViewState.CREATE -> {
-                CreateExerciseScreen(
-                    onNavigateBack = { isCreatingExercise = false },
-                    onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType ->
-                        val created = exerciseRepository.addCustomExercise(
-                            name = name,
-                            primaryMuscle = primaryMuscle,
-                            equipment = equipment,
-                            secondaryMuscles = secondaryMuscles,
-                            movementType = movementType
-                        )
-                        isCreatingExercise = false
-                        selectedExerciseId = created.id
-                    }
-                )
-            }
-            LibraryViewState.CATALOG -> {
-                ExerciseCatalogList(
-                    exerciseRepository = exerciseRepository,
-                    workoutRepository = workoutRepository,
-                    settingsRepository = settingsRepository,
-                    filterState = filterState,
-                    listState = listState,
-                    onOpenDetail = { selectedExerciseId = it.id },
-                    onOpenCreate = { isCreatingExercise = true },
-                    onAddExercise = { exercise ->
-                        workoutRepository?.addExerciseToActiveWorkout(exercise)
-                        onExerciseSelected?.invoke(exercise)
-                    }
-                )
             }
         }
     }
@@ -243,11 +266,18 @@ private fun ExerciseCatalogList(
                     )
                 )
 
+                val (createInteraction, createScale) = rememberKumaPressScale(targetScale = 0.94f)
                 Box(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
+                        .kumaOriginSource(
+                            originKey = "library_create",
+                            cornerRadius = 14.dp,
+                            tintColor = colors.surface
+                        )
+                        .kumaScale(createScale)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = createInteraction,
                             indication = LocalIndication.current,
                             onClick = onOpenCreate
                         )
@@ -312,11 +342,20 @@ private fun ExerciseCatalogList(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    if (filterState.searchQuery.isNotEmpty()) {
+                    AnimatedVisibility(
+                        visible = filterState.searchQuery.isNotEmpty(),
+                        enter = if (LocalKumaReducedMotion.current) fadeIn() else scaleIn(initialScale = 0.8f) + fadeIn(),
+                        exit = if (LocalKumaReducedMotion.current) fadeOut() else scaleOut(targetScale = 0.8f) + fadeOut()
+                    ) {
+                        val (clearInteraction, clearScale) = rememberKumaPressScale(targetScale = 0.90f)
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clickable { filterState.searchQuery = "" },
+                                .kumaScale(clearScale)
+                                .clickable(
+                                    interactionSource = clearInteraction,
+                                    indication = LocalIndication.current
+                                ) { filterState.searchQuery = "" },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -353,6 +392,7 @@ private fun ExerciseCatalogList(
                         CompactFilterDropdownButton(
                             label = filterState.selectedEquipment?.label ?: s.allEquipmentFilter,
                             isActive = filterState.selectedEquipment != null,
+                            isExpanded = showEquipmentMenu,
                             onClick = { showEquipmentMenu = true }
                         )
                         DropdownMenu(
@@ -393,6 +433,7 @@ private fun ExerciseCatalogList(
                         CompactFilterDropdownButton(
                             label = filterState.selectedMovementType?.label ?: s.allTypesFilter,
                             isActive = filterState.selectedMovementType != null,
+                            isExpanded = showTypeMenu,
                             onClick = { showTypeMenu = true }
                         )
                         DropdownMenu(
@@ -450,11 +491,20 @@ private fun ExerciseCatalogList(
                             .padding(end = 8.dp)
                     )
 
-                    if (filterState.isActive) {
+                    AnimatedVisibility(
+                        visible = filterState.isActive,
+                        enter = if (LocalKumaReducedMotion.current) fadeIn() else fadeIn() + scaleIn(initialScale = 0.9f),
+                        exit = if (LocalKumaReducedMotion.current) fadeOut() else fadeOut() + scaleOut(targetScale = 0.9f)
+                    ) {
+                        val (resetInteraction, resetScale) = rememberKumaPressScale(targetScale = 0.95f)
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .clickable { filterState.reset() }
+                                .kumaScale(resetScale)
+                                .clickable(
+                                    interactionSource = resetInteraction,
+                                    indication = LocalIndication.current
+                                ) { filterState.reset() }
                                 .padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -546,15 +596,23 @@ private fun ExerciseCatalogList(
 private fun CompactFilterDropdownButton(
     label: String,
     isActive: Boolean,
+    isExpanded: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
+    val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.96f)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.tween(80) else KumaMotion.snappySpec()
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .kumaScale(pressScale)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = onClick
             ),
@@ -586,7 +644,9 @@ private fun CompactFilterDropdownButton(
                 imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = null,
                 tint = if (isActive) colors.accentText else colors.textSecondary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = chevronRotation }
             )
         }
     }
@@ -605,6 +665,11 @@ private fun ExerciseRowItem(
     HairlineRow(
         minHeight = 72.dp,
         contentPadding = PaddingValues(vertical = 12.dp),
+        modifier = Modifier.kumaOriginSource(
+            originKey = "library_detail",
+            cornerRadius = 12.dp,
+            tintColor = colors.canvas
+        ),
         onClick = onItemClick
     ) {
         // Responsive square-rounded thumbnail (#F4F1EA backing so white dataset artwork stays crisp)

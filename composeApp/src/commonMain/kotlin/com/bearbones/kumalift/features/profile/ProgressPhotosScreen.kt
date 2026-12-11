@@ -1,6 +1,11 @@
 package com.bearbones.kumalift.features.profile
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.ui.graphics.graphicsLayer
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
+import com.bearbones.kumalift.core.designsystem.KumaMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,7 +45,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -71,18 +75,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaDialog
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
+import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.media.ProgressPhotoImage
@@ -379,14 +387,19 @@ fun ProgressPhotosScreen(
                                             style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary)
                                         )
                                     }
+                                    val chevronRotation = animateFloatAsState(
+                                        targetValue = if (isExpanded) 180f else 0f,
+                                        animationSpec = KumaMotion.spatialSpec(dampingRatio = 0.88f, stiffness = 500f)
+                                    ).value
                                     Icon(
-                                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = colors.textSecondary
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                                     )
                                 }
 
-                                AnimatedVisibility(visible = isExpanded) {
+                                KumaAnimatedVisibility(visible = isExpanded) {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         group.photos.chunked(2).forEach { pair ->
                                             Row(
@@ -475,7 +488,7 @@ fun ProgressPhotosScreen(
     }
 
     if (showCameraPermissionDialog) {
-        AlertDialog(
+        KumaAlertDialog(
             onDismissRequest = { showCameraPermissionDialog = false },
             containerColor = KumaColors.SurfaceDim,
             title = {
@@ -523,11 +536,26 @@ private fun ProgressTabPill(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
+    val reducedMotion = LocalKumaReducedMotion.current
+    val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.95f)
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) colors.accentFill else KumaColors.SurfaceContainer,
+        animationSpec = KumaMotion.colorSpec(reducedMotion)
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) colors.onAccentFill else colors.textSecondary,
+        animationSpec = KumaMotion.colorSpec(reducedMotion)
+    )
     Box(
         modifier = modifier
+            .kumaScale(pressScale)
             .clip(PillShape)
-            .background(if (selected) colors.accentFill else KumaColors.SurfaceContainer)
-            .clickable(onClick = onClick)
+            .background(bgColor)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
             .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -538,7 +566,7 @@ private fun ProgressTabPill(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Bold,
-                color = if (selected) colors.onAccentFill else colors.textSecondary
+                color = textColor
             )
         )
     }
@@ -849,10 +877,10 @@ private fun AddProgressPhotoDetailsDialog(
     var armsText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { requestClose ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -885,7 +913,7 @@ private fun AddProgressPhotoDetailsDialog(
                             color = colors.textPrimary
                         )
                     )
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = requestClose) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = s.close,
@@ -1111,10 +1139,10 @@ private fun ProgressPhotoDetailDialog(
     val lengthLabel = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
     val fullDate = FitnessHistoryOrganizer.formatFullDateWithYear(entry.capturedDateEpochMs, "", s, includeDayOfWeek = true)
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { requestClose ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1160,7 +1188,7 @@ private fun ProgressPhotoDetailDialog(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = requestClose) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = s.close,

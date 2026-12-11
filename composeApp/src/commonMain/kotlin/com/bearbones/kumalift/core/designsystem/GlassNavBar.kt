@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import com.bearbones.kumalift.core.designsystem.KumaOriginKeys
+import com.bearbones.kumalift.core.designsystem.kumaOriginSource
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -120,6 +122,7 @@ fun GlassNavBar(
 ) {
     val colors = LocalKumaColors.current
     val metrics = KumaTheme.metrics
+    val reducedMotion = LocalKumaReducedMotion.current
     val glass = remember(colors) { colors.toGlassPalette() }
     val haptic = LocalHapticFeedback.current
     val lightDir by rememberLiquidGlassLightDirection()
@@ -138,20 +141,29 @@ fun GlassNavBar(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (hasActiveWorkout) {
-            val infiniteTransition = rememberInfiniteTransition()
-            val dotAlpha by infiniteTransition.animateFloat(
-                initialValue = 1f,
-                targetValue = 0.2f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                )
-            )
+            val dotAlpha = if (reducedMotion) {
+                1f
+            } else {
+                val infiniteTransition = rememberInfiniteTransition()
+                infiniteTransition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.25f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    )
+                ).value
+            }
             val (activeInteraction, activeScale) = rememberKumaPressScale(targetScale = 0.97f)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
+                    .kumaOriginSource(
+                        originKey = KumaOriginKeys.ACTIVE_LOGGER,
+                        cornerRadius = 28.dp,
+                        tintColor = colors.accentFill
+                    )
                     .kumaScale(activeScale)
                     .clip(PillShape)
                     .background(colors.accentFill)
@@ -234,7 +246,7 @@ fun GlassNavBar(
         val isGestureDriven = dragSlotFloat != null || externalScrollProgress != null
         val animatedSlot by animateFloatAsState(
             targetValue = targetSlot,
-            animationSpec = if (isGestureDriven) {
+            animationSpec = if (isGestureDriven || reducedMotion) {
                 snap()
             } else {
                 spring(
@@ -247,22 +259,30 @@ fun GlassNavBar(
         val currentAnimatedSlot by rememberUpdatedState(animatedSlot)
         val travelDelta = abs(animatedSlot - targetSlot)
         val isExternalMoving = externalScrollProgress != null && abs(externalScrollProgress - selectedIdx.toFloat()) > 0.02f
-        val motionTarget = if (isPointerDown || isDragging || isExternalMoving || travelDelta > 0.04f) 1f else 0f
+        val motionTarget = if (!reducedMotion && (isPointerDown || isDragging || isExternalMoving || travelDelta > 0.04f)) 1f else 0f
         val motionProgress by animateFloatAsState(
             targetValue = motionTarget,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = 320f,
-                visibilityThreshold = 0.002f
-            )
+            animationSpec = if (reducedMotion) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 320f,
+                    visibilityThreshold = 0.002f
+                )
+            }
         )
         val travelStretch by animateFloatAsState(
-            targetValue = (travelDelta * 0.14f).coerceIn(0f, 0.10f),
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = 320f,
-                visibilityThreshold = 0.002f
-            )
+            targetValue = if (reducedMotion) 0f else (travelDelta * 0.14f).coerceIn(0f, 0.10f),
+            animationSpec = if (reducedMotion) {
+                snap()
+            } else {
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 320f,
+                    visibilityThreshold = 0.002f
+                )
+            }
         )
 
         Box(
@@ -592,13 +612,18 @@ private fun GlassNavTabRow(
     ) {
         items.forEach { dest ->
             val interactionSource = remember { MutableInteractionSource() }
+            val reducedMotion = LocalKumaReducedMotion.current
             val iconScale by animateFloatAsState(
-                targetValue = if (dest.isSelected) 1.04f else 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                    visibilityThreshold = 0.001f
-                )
+                targetValue = if (!reducedMotion && dest.isSelected) 1.04f else 1f,
+                animationSpec = if (reducedMotion) {
+                    snap()
+                } else {
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                        visibilityThreshold = 0.001f
+                    )
+                }
             )
             Column(
                 modifier = Modifier

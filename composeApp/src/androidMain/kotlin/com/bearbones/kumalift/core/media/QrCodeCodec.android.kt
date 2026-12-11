@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaDialog
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.logging.KumaLogger
@@ -205,10 +206,10 @@ actual fun QrPlanScannerDialog(
         contract = ActivityResultContracts.GetContent()
     ) { uri -> decodeUriFromGallery(uri) }
 
-    Dialog(
+    KumaDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    ) { requestClose ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
@@ -236,7 +237,7 @@ actual fun QrPlanScannerDialog(
                             color = colors.textPrimary
                         )
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = requestClose, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Close, contentDescription = s.close, tint = colors.textSecondary)
                     }
                 }

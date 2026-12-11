@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.features.logger
 
 import kotlinx.datetime.Clock
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -8,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,6 +17,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,10 +47,17 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedIcon
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.KumaFloatingToolbar
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.KumaOriginOverlayHost
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.designsystem.kumaOriginSource
 import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaOriginTrigger
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -93,7 +103,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
@@ -172,6 +181,10 @@ fun ActiveWorkoutLoggerScreen(
     val inspectedExercise = inspectedExerciseId?.let { id ->
         repoExercises.find { it.id == id }
             ?: activeWorkout?.exercises?.find { it.exercise.id == id }?.exercise
+    }
+    var cachedInspectedExercise by remember { mutableStateOf<Exercise?>(null) }
+    if (inspectedExercise != null) {
+        cachedInspectedExercise = inspectedExercise
     }
     var showConfirmFinishDialog by remember { mutableStateOf(false) }
     var showLeaveLoggerDialog by remember { mutableStateOf(false) }
@@ -342,10 +355,18 @@ fun ActiveWorkoutLoggerScreen(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val (backMod, backTrigger) = rememberKumaOriginTrigger(
+                            originKey = "logger_back_dialog",
+                            cornerRadius = 10.dp,
+                            tintColor = KumaColors.SurfaceContainer,
+                            pressScale = 0.90f,
+                            onTrigger = onNavigateBack
+                        )
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clickable(onClick = onNavigateBack),
+                                .then(backMod)
+                                .clickable(onClick = backTrigger),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -376,17 +397,24 @@ fun ActiveWorkoutLoggerScreen(
                     }
 
                     // Selesai Button in Top Bar
+                    val (finishMod, finishTrigger) = rememberKumaOriginTrigger(
+                        originKey = "logger_finish_dialog",
+                        cornerRadius = 10.dp,
+                        tintColor = KumaColors.ElectricLime,
+                        pressScale = 0.95f
+                    ) {
+                        if (settings.logging.confirmFinish) {
+                            showConfirmFinishDialog = true
+                        } else {
+                            doFinishWorkout()
+                        }
+                    }
                     Box(
                         modifier = Modifier
+                            .then(finishMod)
                             .clip(RoundedCornerShape(10.dp))
                             .background(KumaColors.ElectricLime)
-                            .clickable {
-                                if (settings.logging.confirmFinish) {
-                                    showConfirmFinishDialog = true
-                                } else {
-                                    doFinishWorkout()
-                                }
-                            }
+                            .clickable(onClick = finishTrigger)
                             .padding(horizontal = if (metrics.isUltraCompact) 12.dp else 16.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -427,15 +455,20 @@ fun ActiveWorkoutLoggerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         if (connectedBleDevice != null) {
-                                            val infiniteTransition = rememberInfiniteTransition()
-                                            val heartScale by infiniteTransition.animateFloat(
-                                                initialValue = 0.9f,
-                                                targetValue = 1.15f,
-                                                animationSpec = infiniteRepeatable(
-                                                    animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-                                                    repeatMode = RepeatMode.Reverse
-                                                )
-                                            )
+                                            val reducedMotion = LocalKumaReducedMotion.current
+                                            val heartScale = if (reducedMotion) {
+                                                1f
+                                            } else {
+                                                val infiniteTransition = rememberInfiniteTransition()
+                                                infiniteTransition.animateFloat(
+                                                    initialValue = 0.9f,
+                                                    targetValue = 1.15f,
+                                                    animationSpec = infiniteRepeatable(
+                                                        animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                                                        repeatMode = RepeatMode.Reverse
+                                                    )
+                                                ).value
+                                            }
 
                                             Row(
                                                 modifier = Modifier
@@ -613,8 +646,8 @@ fun ActiveWorkoutLoggerScreen(
                         }
                     }
 
-                    if (workout.isPaused) {
-                        item {
+                    item(key = "paused_workout_banner") {
+                        KumaAnimatedVisibility(visible = workout.isPaused) {
                             KumaCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 backgroundColor = LocalKumaColors.current.warningTint,
@@ -666,11 +699,16 @@ fun ActiveWorkoutLoggerScreen(
                                             )
                                         }
                                     }
+                                    val (resumeInteraction, resumeScale) = rememberKumaPressScale(targetScale = 0.94f)
                                     Box(
                                         modifier = Modifier
+                                            .kumaScale(resumeScale)
                                             .clip(PillShape)
                                             .background(LocalKumaColors.current.warning)
-                                            .clickable { workoutRepository.resumeWorkout() }
+                                            .clickable(
+                                                interactionSource = resumeInteraction,
+                                                indication = null
+                                            ) { workoutRepository.resumeWorkout() }
                                             .padding(horizontal = 14.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -927,14 +965,23 @@ fun ActiveWorkoutLoggerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val reducedMotion = LocalKumaReducedMotion.current
                 AnimatedVisibility(
                     visible = timerState.isVisible,
-                    enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
-                        slideInVertically(tween(durationMillis = 240, easing = FastOutSlowInEasing)) { it / 2 } +
-                        expandVertically(tween(durationMillis = 240, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom),
-                    exit = fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
-                        slideOutVertically(tween(durationMillis = 220, easing = FastOutSlowInEasing)) { it / 2 } +
-                        shrinkVertically(tween(durationMillis = 220, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Bottom)
+                    enter = if (reducedMotion) {
+                        fadeIn(tween(110))
+                    } else {
+                        fadeIn(tween(220, easing = KumaMotion.EaseOutQuint)) +
+                            slideInVertically(tween(240, easing = KumaMotion.EaseOutQuint)) { it / 2 } +
+                            expandVertically(tween(240, easing = KumaMotion.EaseOutQuint), expandFrom = Alignment.Bottom)
+                    },
+                    exit = if (reducedMotion) {
+                        fadeOut(tween(80))
+                    } else {
+                        fadeOut(tween(170)) +
+                            slideOutVertically(tween(200, easing = KumaMotion.EaseOutQuint)) { it / 2 } +
+                            shrinkVertically(tween(200, easing = KumaMotion.EaseOutQuint), shrinkTowards = Alignment.Bottom)
+                    }
                 ) {
                     FloatingRestTimerCard(
                         timerState = timerState,
@@ -1012,18 +1059,22 @@ fun ActiveWorkoutLoggerScreen(
 
         // T4: Wire confirmFinish setting to confirmation dialog
         if (showConfirmFinishDialog) {
-            AlertDialog(
+            KumaAlertDialog(
                 onDismissRequest = { showConfirmFinishDialog = false },
+                originKey = "logger_finish_dialog",
                 title = {
                     Text(
                         text = s.finishWorkoutModalTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = KumaColors.TextWhite
+                        )
                     )
                 },
                 text = {
                     Text(
                         text = s.finishWorkoutModalMessage,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium.copy(color = KumaColors.TextSecondary)
                     )
                 },
                 confirmButton = {
@@ -1048,25 +1099,27 @@ fun ActiveWorkoutLoggerScreen(
                         )
                     }
                 },
-                containerColor = KumaColors.SurfaceContainerHigh,
-                titleContentColor = KumaColors.TextWhite,
-                textContentColor = KumaColors.TextSecondary
+                containerColor = KumaColors.SurfaceContainerHigh
             )
         }
 
         if (showLeaveLoggerDialog) {
-            AlertDialog(
+            KumaAlertDialog(
                 onDismissRequest = { showLeaveLoggerDialog = false },
+                originKey = "logger_back_dialog",
                 title = {
                     Text(
                         text = s.minimizeWorkoutModalTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = KumaColors.TextWhite
+                        )
                     )
                 },
                 text = {
                     Text(
                         text = s.minimizeWorkoutModalMessage,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium.copy(color = KumaColors.TextSecondary)
                     )
                 },
                 confirmButton = {
@@ -1091,25 +1144,26 @@ fun ActiveWorkoutLoggerScreen(
                         )
                     }
                 },
-                containerColor = KumaColors.SurfaceContainerHigh,
-                titleContentColor = KumaColors.TextWhite,
-                textContentColor = KumaColors.TextSecondary
+                containerColor = KumaColors.SurfaceContainerHigh
             )
         }
 
         if (showCancelWorkoutDialog) {
-            AlertDialog(
+            KumaAlertDialog(
                 onDismissRequest = { showCancelWorkoutDialog = false },
                 title = {
                     Text(
                         text = s.cancelWorkoutDialogTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = KumaColors.TextWhite
+                        )
                     )
                 },
                 text = {
                     Text(
                         text = s.cancelWorkoutDialogMessage,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium.copy(color = KumaColors.TextSecondary)
                     )
                 },
                 confirmButton = {
@@ -1136,26 +1190,30 @@ fun ActiveWorkoutLoggerScreen(
                         )
                     }
                 },
-                containerColor = KumaColors.SurfaceContainerHigh,
-                titleContentColor = KumaColors.TextWhite,
-                textContentColor = KumaColors.TextSecondary
+                containerColor = KumaColors.SurfaceContainerHigh
             )
         }
 
-        if (inspectedExercise != null) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = KumaColors.CanvasLowest
-            ) {
-                ExerciseDetailScreen(
-                    exercise = inspectedExercise,
-                    settingsRepository = settingsRepository,
-                    initialTab = ExerciseDetailTab.HOW_TO,
-                    onNavigateBack = { inspectedExerciseId = null },
-                    onSaveNote = if (exerciseRepository != null) {
-                        { note -> exerciseRepository.updatePinnedNote(inspectedExercise.id, note) }
-                    } else null
-                )
+        KumaOriginOverlayHost(
+            targetState = if (inspectedExercise != null) inspectedExerciseId else null,
+            originKeyFor = { "logger_exercise_detail" }
+        ) {
+            val detailExercise = inspectedExercise ?: cachedInspectedExercise
+            if (detailExercise != null) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = KumaColors.CanvasLowest
+                ) {
+                    ExerciseDetailScreen(
+                        exercise = detailExercise,
+                        settingsRepository = settingsRepository,
+                        initialTab = ExerciseDetailTab.HOW_TO,
+                        onNavigateBack = { inspectedExerciseId = null },
+                        onSaveNote = if (exerciseRepository != null) {
+                            { note -> exerciseRepository.updatePinnedNote(detailExercise.id, note) }
+                        } else null
+                    )
+                }
             }
         }
     }
@@ -1187,6 +1245,7 @@ fun ExerciseLoggingCard(
 ) {
     val exercise = workoutExercise.exercise
     val s = LocalStrings.current
+    val reducedMotion = LocalKumaReducedMotion.current
     var showPlateCalcModal by remember { mutableStateOf(false) }
     var showRestTimerModal by remember { mutableStateOf(false) }
     var showAlternativesModal by remember { mutableStateOf(false) }
@@ -1341,6 +1400,11 @@ fun ExerciseLoggingCard(
                             fontWeight = FontWeight.Bold
                         ),
                         modifier = Modifier
+                            .kumaOriginSource(
+                                originKey = "logger_exercise_detail",
+                                cornerRadius = 8.dp,
+                                tintColor = KumaColors.CanvasLowest
+                            )
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(onClick = onViewExercise)
                             .padding(vertical = 2.dp)
@@ -1678,48 +1742,56 @@ fun ExerciseLoggingCard(
             var notesText by remember(workoutExercise.notes) { mutableStateOf(workoutExercise.notes) }
             val focusManager = LocalFocusManager.current
 
-            if (isEditingNotes) {
-                OutlinedTextField(
-                    value = notesText,
-                    onValueChange = {
-                        notesText = it
-                        onUpdateNotes(it)
-                    },
-                    placeholder = {
-                        Text(
-                            text = s.exerciseNotesPlaceholder,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = KumaColors.TextMuted
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        color = LocalKumaColors.current.textPrimary
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        focusManager.clearFocus()
-                    }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LocalKumaColors.current.accentText,
-                        unfocusedBorderColor = KumaColors.BorderDefault,
-                        cursorColor = LocalKumaColors.current.accentText,
-                        focusedContainerColor = KumaColors.SurfaceContainer,
-                        unfocusedContainerColor = KumaColors.SurfaceContainer
-                    ),
-                    maxLines = 3
-                )
-            } else {
-                Text(
-                    text = "+ ${s.exerciseNotesLabel}",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = LocalKumaColors.current.accentText,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    modifier = Modifier
-                        .clickable { isEditingNotes = true }
-                        .padding(vertical = 4.dp)
-                )
+            AnimatedContent(
+                targetState = isEditingNotes,
+                transitionSpec = {
+                    KumaMotion.expandFadeEnter(reducedMotion) togetherWith
+                        KumaMotion.shrinkFadeExit(reducedMotion)
+                }
+            ) { editing ->
+                if (editing) {
+                    OutlinedTextField(
+                        value = notesText,
+                        onValueChange = {
+                            notesText = it
+                            onUpdateNotes(it)
+                        },
+                        placeholder = {
+                            Text(
+                                text = s.exerciseNotesPlaceholder,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KumaColors.TextMuted
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            color = LocalKumaColors.current.textPrimary
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            focusManager.clearFocus()
+                        }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = LocalKumaColors.current.accentText,
+                            unfocusedBorderColor = KumaColors.BorderDefault,
+                            cursorColor = LocalKumaColors.current.accentText,
+                            focusedContainerColor = KumaColors.SurfaceContainer,
+                            unfocusedContainerColor = KumaColors.SurfaceContainer
+                        ),
+                        maxLines = 3
+                    )
+                } else {
+                    Text(
+                        text = "+ ${s.exerciseNotesLabel}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = LocalKumaColors.current.accentText,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        modifier = Modifier
+                            .clickable { isEditingNotes = true }
+                            .padding(vertical = 4.dp)
+                    )
+                }
             }
         }
     }
@@ -2169,11 +2241,18 @@ fun FloatingRestTimerCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!isCompleted) {
+                val (minusInteraction, minusScale) = rememberKumaPressScale(enabled = timerState.isVisible, targetScale = 0.92f)
                 Box(
                     modifier = Modifier
+                        .kumaScale(minusScale)
                         .clip(PillShape)
                         .background(colors.surfaceVariant)
-                        .clickable(enabled = timerState.isVisible, onClick = onMinus)
+                        .clickable(
+                            enabled = timerState.isVisible,
+                            interactionSource = minusInteraction,
+                            indication = null,
+                            onClick = onMinus
+                        )
                         .padding(horizontal = 9.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -2187,11 +2266,18 @@ fun FloatingRestTimerCard(
                     )
                 }
             }
+            val (addInteraction, addScale) = rememberKumaPressScale(enabled = timerState.isVisible, targetScale = 0.92f)
             Box(
                 modifier = Modifier
+                    .kumaScale(addScale)
                     .clip(PillShape)
                     .background(colors.surfaceVariant)
-                    .clickable(enabled = timerState.isVisible, onClick = onAdd)
+                    .clickable(
+                        enabled = timerState.isVisible,
+                        interactionSource = addInteraction,
+                        indication = null,
+                        onClick = onAdd
+                    )
                     .padding(horizontal = 9.dp, vertical = 6.dp)
             ) {
                 Text(

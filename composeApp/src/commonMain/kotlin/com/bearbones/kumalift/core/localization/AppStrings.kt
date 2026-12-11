@@ -1465,4 +1465,47 @@ interface AppStrings {
     val unscheduledLabel: String
     val manageMesocycleAction: String
     fun repRecordSummary(reps: Int, tier: String, date: String): String
+
+    // Floating Contextual Timer
+    val floatingTimerTriggerLabel: String
+    val floatingTimerStartAction: String
+    val floatingTimerActivityRest: String
+    val floatingTimerActivityPlank: String
+    val floatingTimerActivityStretching: String
+    val floatingTimerActivityHiit: String
+    val floatingTimerActivityCardio: String
+    val floatingTimerActivityCustom: String
+    val floatingTimerCustomPlaceholder: String
+
+    // Android Home Screen Widget
+    val widgetQuickStartAction: String
+    val widgetResumeWorkoutAction: String
+    val widgetOpenAppAction: String
+    val widgetWeeklyProgressTitle: String
+    val widgetTodayScheduleLabel: String
+    val widgetRestDayLabel: String
+    val widgetFreestyleLabel: String
+    val widgetLatestPrLabel: String
+    val widgetNoPrYetLabel: String
+    val widgetActiveWorkoutBadge: String
+    val widgetPausedWorkoutBadge: String
+    val widgetRestTimerActive: String
+    val widgetCurrentExerciseLabel: String
+    val widgetNoExerciseYet: String
+    val widgetElapsedLabel: String
+    val widgetSessionsShortLabel: String
+    val widgetSetsShortLabel: String
+    val widgetResumeHintLabel: String
+    val widgetAppearanceMenuTitle: String
+    val widgetAppearanceMenuSubtitle: String
+    val widgetGlassEffectHeader: String
+    val widgetGlassFrostedTitle: String
+    val widgetGlassFrostedSubtitle: String
+    val widgetGlassClearTitle: String
+    val widgetGlassClearSubtitle: String
+    val widgetBehaviorInfoTitle: String
+    val widgetBehaviorInfoBody: String
+    fun widgetWeeklySessionsSummary(completed: Int, target: Int): String
+    fun widgetCompletedSetsSummary(completed: Int, total: Int): String
+    fun widgetRestRemainingCompact(formattedTime: String): String
 }

@@ -4,6 +4,7 @@ import com.bearbones.kumalift.core.ai.deleteAiChatImageFile
 import com.bearbones.kumalift.core.media.deleteProgressPhotoFile
 import com.bearbones.kumalift.core.util.IdGenerator
 import com.bearbones.kumalift.core.util.currentEpochMillis
+import com.bearbones.kumalift.core.widget.KumaWidgetNotifier
 import com.bearbones.kumalift.database.KumaDatabase
 import com.bearbones.kumalift.domain.ai.AiActionProposal
 import com.bearbones.kumalift.domain.ai.AiActionRiskLevel
@@ -56,6 +57,10 @@ class KumaDatabaseRepository(
     }
 
     private val queries = database.kumaDatabaseQueries
+
+    private fun notifyWidgets() {
+        KumaWidgetNotifier.notifyWidgetDataChanged()
+    }
 
     fun runInTransaction(block: () -> Unit) {
         database.transaction {
@@ -190,6 +195,7 @@ class KumaDatabaseRepository(
                 }
             }
         }
+        notifyWidgets()
     }
 
     fun deleteWorkout(workoutId: String) {
@@ -200,6 +206,7 @@ class KumaDatabaseRepository(
             queries.deleteWorkoutExercisesByWorkoutId(workoutId)
             queries.deleteWorkout(workoutId)
         }
+        notifyWidgets()
     }
 
     // ==========================================
@@ -213,6 +220,7 @@ class KumaDatabaseRepository(
             val jsonStr = json.encodeToString(workout)
             queries.insertActiveWorkout(jsonStr, currentEpochMillis())
         }
+        notifyWidgets()
     }
 
     fun loadActiveWorkout(staleWorkoutHours: Int): Workout? {
@@ -233,6 +241,7 @@ class KumaDatabaseRepository(
 
     fun clearActiveWorkout() {
         queries.clearActiveWorkout()
+        notifyWidgets()
     }
 
     // ==========================================
@@ -271,14 +280,17 @@ class KumaDatabaseRepository(
             prTier = pr.prTier,
             sourceSetId = pr.sourceSetId
         )
+        notifyWidgets()
     }
 
     fun deletePersonalRecordBySourceSet(sourceSetId: String) {
         queries.deletePrBySourceSet(sourceSetId)
+        notifyWidgets()
     }
 
     fun deletePersonalRecordsForExercise(exerciseId: String) {
         queries.deletePrsByExerciseId(exerciseId)
+        notifyWidgets()
     }
 
     private fun formatDateEpoch(epochMs: Long): String {
@@ -491,6 +503,7 @@ class KumaDatabaseRepository(
                 )
             }
         }
+        notifyWidgets()
     }
 
     private fun formatNoteWithSuperset(note: String, supersetGroupId: String?): String {
@@ -520,6 +533,7 @@ class KumaDatabaseRepository(
             queries.deleteRoutineExercises(id)
             queries.deleteRoutine(id)
         }
+        notifyWidgets()
     }
 
     fun deleteCustomRoutinesForProgram(programId: String) {
@@ -532,6 +546,7 @@ class KumaDatabaseRepository(
             }
             queries.deleteRoutinesByProgram(programId)
         }
+        notifyWidgets()
     }
 
     // ==========================================
@@ -583,6 +598,7 @@ class KumaDatabaseRepository(
             presetKey = program.presetKey,
             isUserRenamed = if (program.isUserRenamed) 1L else 0L
         )
+        notifyWidgets()
     }
 
     fun deleteTrainingProgram(id: String) {
@@ -590,10 +606,12 @@ class KumaDatabaseRepository(
             deleteCustomRoutinesForProgram(id)
             queries.deleteTrainingProgram(id)
         }
+        notifyWidgets()
     }
 
     fun clearAllTrainingPrograms() {
         queries.clearAllTrainingPrograms()
+        notifyWidgets()
     }
 
     // ==========================================
@@ -613,6 +631,7 @@ class KumaDatabaseRepository(
     fun saveUserSettings(settings: UserSettings) {
         val jsonStr = json.encodeToString(settings)
         queries.insertUserSettings(jsonStr, settings.settingsVersion.toLong(), currentEpochMillis())
+        notifyWidgets()
     }
 
     // ==========================================
@@ -652,6 +671,7 @@ class KumaDatabaseRepository(
                 saveTrainingProgram(TrainingProgram.DEFAULT_HYPERTROPHY)
             }
         }
+        notifyWidgets()
     }
 
     fun wipeAllUserData() {
@@ -689,6 +709,7 @@ class KumaDatabaseRepository(
         }
         aiImagePaths.forEach { deleteAiChatImageFile(it) }
         progressPhotoPaths.forEach { deleteProgressPhotoFile(it) }
+        notifyWidgets()
     }
 
     fun clearWorkoutHistoryOnly() {
@@ -701,6 +722,7 @@ class KumaDatabaseRepository(
             queries.clearAllPersonalRecords()
             queries.clearActiveWorkout()
         }
+        notifyWidgets()
     }
 
     // ==========================================
@@ -728,6 +750,7 @@ class KumaDatabaseRepository(
             createdAtEpochMs = event.createdAtEpochMs,
             updatedAtEpochMs = event.updatedAtEpochMs
         )
+        notifyWidgets()
     }
 
     fun updateScheduleEventDate(id: String, newDate: String, updatedAtEpochMs: Long = currentEpochMillis()) {
@@ -736,6 +759,7 @@ class KumaDatabaseRepository(
             updatedAtEpochMs = updatedAtEpochMs,
             id = id
         )
+        notifyWidgets()
     }
 
     fun updateScheduleEventNotes(id: String, notes: String?, updatedAtEpochMs: Long = currentEpochMillis()) {
@@ -758,14 +782,17 @@ class KumaDatabaseRepository(
             updatedAtEpochMs = updatedAtEpochMs,
             id = id
         )
+        notifyWidgets()
     }
 
     fun deleteScheduleEvent(id: String) {
         queries.deleteScheduleEvent(id)
+        notifyWidgets()
     }
 
     fun clearAllWorkoutScheduleEvents() {
         queries.clearAllWorkoutScheduleEvents()
+        notifyWidgets()
     }
 
     private fun com.bearbones.kumalift.database.Workout_schedule_events.toDomain(): WorkoutScheduleEvent {

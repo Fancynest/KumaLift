@@ -1,8 +1,18 @@
 package com.bearbones.kumalift.features.calendar
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
+import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
+import com.bearbones.kumalift.core.designsystem.kumaScale
+import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -219,12 +229,17 @@ fun WorkoutCalendarSection(
                     )
                 }
 
-                if (!isViewingCurrentMonth || !isSelectedToday) {
+                KumaAnimatedVisibility(visible = !isViewingCurrentMonth || !isSelectedToday) {
+                    val (todayInteraction, todayScale) = rememberKumaPressScale(targetScale = 0.94f)
                     Box(
                         modifier = Modifier
+                            .kumaScale(todayScale)
                             .clip(PillShape)
                             .background(colors.accentFill.copy(alpha = 0.15f))
-                            .clickable {
+                            .clickable(
+                                interactionSource = todayInteraction,
+                                indication = null
+                            ) {
                                 displayedYear = today.year
                                 displayedMonth = today.monthNumber
                                 selectedDate = today
@@ -431,28 +446,37 @@ fun WorkoutCalendarSection(
             val selectedDayOfWeekIso = selectedDate.dayOfWeek.ordinal + 1
             val selectedRecurringRoutines = routinesByDayOfWeek[selectedDayOfWeekIso] ?: emptyList()
 
-            SelectedDayDetailCard(
-                date = selectedDate,
-                workouts = selectedWorkouts,
-                scheduledEvents = selectedEvents,
-                recurringRoutines = selectedRecurringRoutines,
-                today = today,
-                isToday = (selectedDate == today),
-                isLb = isLb,
-                unitSuffix = unitSuffix,
-                timeZone = timeZone,
-                strings = s,
-                onScheduleClick = {
-                    editingScheduleEvent = null
-                    showScheduleDialog = true
-                },
-                onEditEvent = { event ->
-                    editingScheduleEvent = event
-                    showScheduleDialog = true
-                },
-                onStartScheduledWorkout = onStartScheduledWorkout,
-                onStartRoutine = onStartRoutine
-            )
+            val reducedMotion = LocalKumaReducedMotion.current
+            AnimatedContent(
+                targetState = selectedDate,
+                transitionSpec = {
+                    val spec = if (reducedMotion) tween<Float>(90) else tween(180, easing = KumaMotion.EaseOutQuint)
+                    fadeIn(spec) togetherWith fadeOut(tween(110))
+                }
+            ) { animDate ->
+                SelectedDayDetailCard(
+                    date = animDate,
+                    workouts = selectedWorkouts,
+                    scheduledEvents = selectedEvents,
+                    recurringRoutines = selectedRecurringRoutines,
+                    today = today,
+                    isToday = (animDate == today),
+                    isLb = isLb,
+                    unitSuffix = unitSuffix,
+                    timeZone = timeZone,
+                    strings = s,
+                    onScheduleClick = {
+                        editingScheduleEvent = null
+                        showScheduleDialog = true
+                    },
+                    onEditEvent = { event ->
+                        editingScheduleEvent = event
+                        showScheduleDialog = true
+                    },
+                    onStartScheduledWorkout = onStartScheduledWorkout,
+                    onStartRoutine = onStartRoutine
+                )
+            }
         }
         HairlineDivider()
     }
@@ -495,33 +519,41 @@ private fun CalendarDayCell(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
+    val (cellInteraction, cellScale) = rememberKumaPressScale(targetScale = 0.90f)
 
-    val backgroundColor = when {
-        cell.isSelected -> colors.accentFill
-        else -> Color.Transparent
-    }
+    val backgroundColor = animateColorAsState(
+        targetValue = if (cell.isSelected) colors.accentFill else Color.Transparent,
+        animationSpec = KumaMotion.effectsSpec(170)
+    ).value
 
-    val contentColor = when {
-        cell.isSelected -> colors.onAccentFill
-        !cell.isCurrentMonth -> colors.textSecondary.copy(alpha = 0.35f)
-        cell.isToday -> colors.accentText
-        else -> colors.textPrimary
-    }
+    val contentColor = animateColorAsState(
+        targetValue = when {
+            cell.isSelected -> colors.onAccentFill
+            !cell.isCurrentMonth -> colors.textSecondary.copy(alpha = 0.35f)
+            cell.isToday -> colors.accentText
+            else -> colors.textPrimary
+        },
+        animationSpec = KumaMotion.effectsSpec(170)
+    ).value
 
-    val borderModifier = when {
-        cell.isSelected -> Modifier
-        cell.isToday -> Modifier.border(1.5.dp, colors.accentText, RoundedCornerShape(10.dp))
-        else -> Modifier
-    }
+    val borderColor = animateColorAsState(
+        targetValue = if (!cell.isSelected && cell.isToday) colors.accentText else Color.Transparent,
+        animationSpec = KumaMotion.effectsSpec(170)
+    ).value
 
     Box(
         modifier = modifier
             .padding(2.dp)
+            .kumaScale(cellScale)
             .aspectRatio(1f)
             .clip(RoundedCornerShape(10.dp))
-            .then(borderModifier)
+            .border(1.5.dp, borderColor, RoundedCornerShape(10.dp))
             .background(backgroundColor)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = cellInteraction,
+                indication = LocalIndication.current,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Column(

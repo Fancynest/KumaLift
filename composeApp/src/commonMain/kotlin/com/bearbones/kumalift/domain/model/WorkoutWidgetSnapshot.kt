@@ -88,7 +88,8 @@ object WorkoutWidgetSnapshotCalculator {
             )
         }
 
-        val matchingProgram = programs.firstOrNull { it.activeDays.contains(todayDayOfWeek) }
+        val matchingProgram = fallbackActiveDaysPrograms(programs, routines)
+            .firstOrNull { it.activeDays.contains(todayDayOfWeek) }
         if (matchingProgram != null) {
             val programRoutines = routines.filter { it.programId == matchingProgram.id }
             val fallbackRoutine = programRoutines.firstOrNull { it.scheduledDays.isEmpty() }

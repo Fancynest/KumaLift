@@ -396,4 +396,28 @@ class BugRegressionCommonTests {
             com.bearbones.kumalift.features.routines.sortRoutinesByScheduleDay(sample, com.bearbones.kumalift.domain.model.FirstDayOfWeek.SATURDAY).map { it.id }
         )
     }
+
+    @Test
+    fun emptyProgramActiveDaysDoNotLeakWhenAnotherProgramHasScheduledRoutines() {
+        val emptyDefaultProg = com.bearbones.kumalift.domain.model.TrainingProgram.DEFAULT_HYPERTROPHY // activeDays = [1, 3, 5] (Mon/Wed/Fri)
+        val pplProg = com.bearbones.kumalift.domain.model.TrainingProgram(
+            id = "prog_ppl",
+            name = "PPL",
+            activeDays = listOf(1, 4, 5)
+        )
+        val scheduledRoutines = listOf(
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_mon", programId = "prog_ppl", title = "Upper", splitCategory = "Upper", muscleFocus = "Upper", scheduledDays = listOf(1)),
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_thu", programId = "prog_ppl", title = "Push", splitCategory = "Push", muscleFocus = "Push", scheduledDays = listOf(4)),
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_fri", programId = "prog_ppl", title = "Pull", splitCategory = "Pull", muscleFocus = "Pull", scheduledDays = listOf(5)),
+            com.bearbones.kumalift.domain.model.RoutineBlueprint(id = "r_sat", programId = "prog_ppl", title = "Legs", splitCategory = "Legs", muscleFocus = "Legs", scheduledDays = listOf(6))
+        )
+        val programs = listOf(emptyDefaultProg, pplProg)
+        // Must count 4 days (Mon/Thu/Fri/Sat), NOT add phantom Wed (3) from emptyDefaultProg
+        assertEquals(
+            4,
+            com.bearbones.kumalift.domain.model.resolveWeeklyTargetDays(programs = programs, routines = scheduledRoutines, fallbackDaysPerWeek = 3)
+        )
+        assertTrue(com.bearbones.kumalift.domain.model.fallbackActiveDaysPrograms(programs, scheduledRoutines).isEmpty())
+        assertEquals(programs, com.bearbones.kumalift.domain.model.fallbackActiveDaysPrograms(programs, emptyList()))
+    }
 }

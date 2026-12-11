@@ -184,7 +184,8 @@ fun HomeScreen(
         }
 
         val includedProgramIds = routineScheduledItems.map { it.program.id }.toSet()
-        val otherActivePrograms = programs.filter { program ->
+        val fallbackPrograms = com.bearbones.kumalift.domain.model.fallbackActiveDaysPrograms(programs, routines)
+        val otherActivePrograms = fallbackPrograms.filter { program ->
             !includedProgramIds.contains(program.id) &&
                 program.activeDays.contains(todayDayOfWeek)
         }.mapNotNull { program ->
@@ -203,6 +204,7 @@ fun HomeScreen(
     val nextScheduledItem = remember(programs, routines, todayDayOfWeek, todayScheduledPrograms) {
         if (todayScheduledPrograms.isNotEmpty()) null
         else {
+            val fallbackPrograms = com.bearbones.kumalift.domain.model.fallbackActiveDaysPrograms(programs, routines)
             var found: Pair<ScheduledProgramItem, Int>? = null
             for (offset in 1..6) {
                 val targetDay = ((todayDayOfWeek - 1 + offset) % 7) + 1
@@ -214,7 +216,7 @@ fun HomeScreen(
                     found = ScheduledProgramItem(program = prog, scheduledRoutine = routineForDay) to offset
                     break
                 }
-                val progForDay = programs.firstOrNull { it.activeDays.contains(targetDay) }
+                val progForDay = fallbackPrograms.firstOrNull { it.activeDays.contains(targetDay) }
                 if (progForDay != null) {
                     val programRoutines = routines.filter { it.programId == progForDay.id }
                     val routine = programRoutines.firstOrNull { it.scheduledDays.isEmpty() }
@@ -617,10 +619,9 @@ fun HomeScreen(
                                 val isToday = dayNum == todayDayOfWeek && !isDone
                                 val slotDateStr = weekStartDate.plus(DatePeriod(days = idx)).toString()
                                 val hasRoutineForDay = routines.any { it.scheduledDays.contains(dayNum) }
-                                val hasProgramDay = programs.any { prog ->
-                                    prog.activeDays.contains(dayNum) &&
-                                        routines.none { it.programId == prog.id && it.scheduledDays.isNotEmpty() }
-                                }
+                                val hasProgramDay = com.bearbones.kumalift.domain.model
+                                    .fallbackActiveDaysPrograms(programs, routines)
+                                    .any { it.activeDays.contains(dayNum) }
                                 val hasExplicitEvent = scheduledEvents.any { ev ->
                                     !ev.isCancelled && !ev.isCompleted && ev.scheduledDate == slotDateStr
                                 }

@@ -75,13 +75,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bearbones.kumalift.core.designsystem.KumaAnimatedMetricContent
 import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaSessionBarChart
+import com.bearbones.kumalift.core.designsystem.KumaSessionBarItem
 import com.bearbones.kumalift.core.designsystem.KumaTheme
+import com.bearbones.kumalift.core.designsystem.buildDistinctChartDateLabels
+import com.bearbones.kumalift.core.designsystem.formatCompactChartValue
+import com.bearbones.kumalift.core.designsystem.formatIntegerChartValue
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -90,6 +97,10 @@ import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.formatPrImplementSuffix
 import com.bearbones.kumalift.core.localization.label
+import com.bearbones.kumalift.data.repository.WorkoutRepository
+import com.bearbones.kumalift.domain.model.DateFormatPreference
+import com.bearbones.kumalift.domain.model.SetType
+import com.bearbones.kumalift.domain.model.Workout
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.OutlinedButton
@@ -125,7 +136,163 @@ enum class ExerciseDetailTab {
 enum class MetricSwitcherType {
     HEAVIEST_WEIGHT,
     ONE_REP_MAX,
-    BEST_SET_VOLUME
+    BEST_SET_VOLUME,
+    HOLD_DURATION
+}
+
+data class ExerciseDetailChartSeries(
+    val bars: List<KumaSessionBarItem>,
+    val averageDisplay: Double
+)
+
+fun buildExerciseDetailChartSeries(
+    exercise: Exercise,
+    completedWorkouts: List<Workout>,
+    metric: MetricSwitcherType,
+    calcSettings: CalculationSettings = CalculationSettings(),
+    userBodyweightKg: Double? = null,
+    weightUnit: WeightUnit = WeightUnit.KG,
+    language: AppLanguage = AppLanguage.SYSTEM,
+    dateFormat: DateFormatPreference = DateFormatPreference.SYSTEM,
+    strings: AppStrings
+): ExerciseDetailChartSeries {
+    val sessions = completedWorkouts
+        .asSequence()
+        .mapNotNull { workout ->
+            val sets = workout.exercises
+                .filter { it.exercise.id == exercise.id }
+                .flatMap { it.sets }
+                .filter { it.isCompleted }
+            if (sets.isEmpty()) return@mapNotNull null
+
+            val epoch = workout.endTimeEpochMs ?: workout.startTimeEpochMs
+            when (metric) {
+                MetricSwitcherType.HOLD_DURATION -> {
+                    val timedSets = sets.filter { (it.durationSeconds ?: 0) > 0 }
+                    val bestSec = timedSets.maxOfOrNull { it.durationSeconds ?: 0 } ?: return@mapNotNull null
+                    Triple(epoch, bestSec.toDouble(), bestSec to null as com.bearbones.kumalift.domain.model.SetLog?)
+                }
+                MetricSwitcherType.HEAVIEST_WEIGHT -> {
+                    val repOrWeightedSets = if (exercise.isIsometricTimed()) {
+                        sets.filter { it.weightKg.isFinite() && it.weightKg > 0.0 }
+                    } else {
+                        sets.filter { !it.isTimedSet && (it.reps ?: 0) > 0 }
+                    }
+                    if (repOrWeightedSets.isEmpty()) return@mapNotNull null
+                    val nonWarmups = repOrWeightedSets.filter { it.setType != SetType.WARMUP }.ifEmpty { repOrWeightedSets }
+                    val bestSet = nonWarmups.maxWithOrNull(
+                        compareBy({ it.weightKg }, { it.effectiveImplementCount }, { it.reps ?: 0 }, { it.durationSeconds ?: 0 })
+                    ) ?: return@mapNotNull null
+                    val disp = UnitConverters.toDisplayWeight(bestSet.weightKg, weightUnit)
+                    Triple(epoch, disp, 0 to bestSet)
+                }
+                MetricSwitcherType.ONE_REP_MAX -> {
+                    val eligible = sets.filter {
+                        !it.isTimedSet &&
+                            it.setType != SetType.WARMUP &&
+                            it.weightKg.isFinite() &&
+                            it.weightKg > 0.0 &&
+                            (it.reps ?: 0) in 1..calcSettings.maxRepsForEstimate
+                    }
+                    val best1RmKg = eligible.maxOfOrNull { set ->
+                        OneRepMaxCalculator.calculate(
+                            weightKg = set.weightKg,
+                            reps = set.reps ?: 0,
+                            formula = calcSettings.oneRepMaxFormula,
+                            maxReps = calcSettings.maxRepsForEstimate
+                        )
+                    }?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
+                    val disp = UnitConverters.toDisplayWeight(best1RmKg, weightUnit)
+                    Triple(epoch, disp, 0 to null)
+                }
+                MetricSwitcherType.BEST_SET_VOLUME -> {
+                    val eligible = sets.filter {
+                        !it.isTimedSet &&
+                            VolumeCalculator.isSetIncluded(it.setType, calcSettings) &&
+                            (it.reps ?: 0) > 0
+                    }
+                    val bestVolKg = eligible.maxOfOrNull { set ->
+                        VolumeCalculator.effectiveSetVolumeKg(
+                            set = set,
+                            equipment = exercise.equipment,
+                            calcSettings = calcSettings,
+                            userBodyweightKg = userBodyweightKg
+                        )
+                    }?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
+                    val disp = UnitConverters.toDisplayWeight(bestVolKg, weightUnit)
+                    Triple(epoch, disp, 0 to null)
+                }
+            }
+        }
+        .sortedBy { it.first }
+        .toList()
+        .takeLast(8)
+
+    if (sessions.isEmpty()) {
+        return ExerciseDetailChartSeries(bars = emptyList(), averageDisplay = 0.0)
+    }
+
+    val xLabels = buildDistinctChartDateLabels(
+        epochs = sessions.map { it.first },
+        fallbacks = List(sessions.size) { strings.todayShortLabel },
+        pref = dateFormat,
+        language = language,
+        todayFallback = strings.todayShortLabel
+    )
+    val unitStr = if (weightUnit == WeightUnit.LB) strings.unitLb else strings.unitKg
+
+    val bars = sessions.mapIndexed { idx, (_, valueDisplay, extra) ->
+        val dateLabel = xLabels[idx]
+        when (metric) {
+            MetricSwitcherType.HOLD_DURATION -> {
+                val sec = extra.first
+                KumaSessionBarItem(
+                    valueDisplay = valueDisplay,
+                    compactValueLabel = strings.secondsShort(sec),
+                    xLabel = dateLabel,
+                    detailSummary = "$dateLabel · ${strings.bestDurationPrLabel}: ${strings.secondsShort(sec)}"
+                )
+            }
+            MetricSwitcherType.HEAVIEST_WEIGHT -> {
+                val bestSet = extra.second
+                val formattedVal = NumberFormatUtils.formatDecimal(valueDisplay, language, 1, trimTrailingZeros = true)
+                val implSuffix = if (bestSet != null && exercise.allowsMultipleImplements) {
+                    formatPrImplementSuffix(exercise.equipment, bestSet.effectiveImplementCount, strings, exercise.name)
+                } else ""
+                val repSuffix = bestSet?.reps?.takeIf { it > 0 }?.let { " × $it ${strings.repsAbbrev}" }
+                    ?: bestSet?.durationSeconds?.takeIf { it > 0 }?.let { " · ${strings.secondsShort(it)}" }
+                    ?: ""
+                KumaSessionBarItem(
+                    valueDisplay = valueDisplay,
+                    compactValueLabel = formattedVal,
+                    xLabel = dateLabel,
+                    detailSummary = "$dateLabel · $formattedVal $unitStr$implSuffix$repSuffix"
+                )
+            }
+            MetricSwitcherType.ONE_REP_MAX -> {
+                val formattedVal = NumberFormatUtils.formatDecimal(valueDisplay, language, 1, trimTrailingZeros = true)
+                KumaSessionBarItem(
+                    valueDisplay = valueDisplay,
+                    compactValueLabel = formattedVal,
+                    xLabel = dateLabel,
+                    detailSummary = "$dateLabel · ${strings.oneRepMaxTab}: $formattedVal $unitStr"
+                )
+            }
+            MetricSwitcherType.BEST_SET_VOLUME -> {
+                val compact = formatCompactChartValue(valueDisplay, language)
+                val full = formatIntegerChartValue(valueDisplay, language)
+                KumaSessionBarItem(
+                    valueDisplay = valueDisplay,
+                    compactValueLabel = compact,
+                    xLabel = dateLabel,
+                    detailSummary = "$dateLabel · ${strings.bestSetVolumeTab}: $full $unitStr"
+                )
+            }
+        }
+    }
+
+    val averageDisplay = bars.map { it.valueDisplay }.average().takeIf { it.isFinite() } ?: 0.0
+    return ExerciseDetailChartSeries(bars = bars, averageDisplay = averageDisplay)
 }
 
 data class ExerciseDetailPrMetrics(
@@ -245,6 +412,7 @@ fun ExerciseDetailScreen(
     exercise: Exercise,
     settingsRepository: SettingsRepository? = null,
     personalRecordRepository: com.bearbones.kumalift.data.repository.PersonalRecordRepository? = null,
+    workoutRepository: WorkoutRepository? = null,
     initialTab: ExerciseDetailTab = ExerciseDetailTab.SUMMARY,
     onNavigateBack: () -> Unit,
     onAddExercise: (() -> Unit)? = null,
@@ -254,8 +422,13 @@ fun ExerciseDetailScreen(
     val s = LocalStrings.current
     val userSettings = settingsRepository?.settings?.collectAsState()?.value
     val allPrs by (personalRecordRepository?.personalRecords ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsState()
+    val completedWorkouts by (workoutRepository?.completedWorkouts ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsState()
     var selectedTab by rememberSaveable(exercise.id, initialTab) { mutableStateOf(initialTab) }
-    var selectedMetric by rememberSaveable { mutableStateOf(MetricSwitcherType.HEAVIEST_WEIGHT) }
+    var selectedMetric by rememberSaveable(exercise.id, exercise.loggingType) {
+        mutableStateOf(
+            if (exercise.isIsometricTimed()) MetricSwitcherType.HOLD_DURATION else MetricSwitcherType.HEAVIEST_WEIGHT
+        )
+    }
     var showNoteDialog by rememberSaveable { mutableStateOf(false) }
     var currentNote by remember(exercise.pinnedNote) { mutableStateOf(exercise.pinnedNote) }
     var showHelpDialog by remember { mutableStateOf<String?>(null) }
@@ -279,12 +452,12 @@ fun ExerciseDetailScreen(
                     .fillMaxWidth()
                     .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(KumaColors.SurfaceContainer)
                         .clickable(onClick = onNavigateBack),
@@ -318,7 +491,7 @@ fun ExerciseDetailScreen(
                     Box(
                         modifier = Modifier
                             .padding(end = if (onAddExercise != null) 8.dp else 0.dp)
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(KumaColors.SurfaceContainer)
                             .clickable(onClick = onEditExercise),
@@ -708,51 +881,137 @@ fun ExerciseDetailScreen(
 
                         // Analytics Chart Widget with Metric Toggle Pills
                         item {
+                            val chartWeightUnit = userSettings?.units?.weightUnit ?: WeightUnit.KG
+                            val chartLanguage = userSettings?.appearance?.language ?: AppLanguage.SYSTEM
+                            val chartDateFormat = userSettings?.units?.dateFormat ?: DateFormatPreference.SYSTEM
+                            val chartCalcSettings = userSettings?.calculations ?: CalculationSettings()
+                            val chartBodyweightKg = userSettings?.profile?.bodyweightKg
+                            val metricOptions = remember(exercise.id, exercise.loggingType, completedWorkouts, s) {
+                                if (exercise.isIsometricTimed()) {
+                                    val hasWeightedSets = completedWorkouts.any { w ->
+                                        w.exercises.any { we ->
+                                            we.exercise.id == exercise.id && we.sets.any { it.isCompleted && it.weightKg > 0.0 }
+                                        }
+                                    }
+                                    buildList {
+                                        add(MetricSwitcherType.HOLD_DURATION to s.bestDurationPrLabel)
+                                        if (hasWeightedSets) {
+                                            add(MetricSwitcherType.HEAVIEST_WEIGHT to s.heaviestWeightTab)
+                                        }
+                                    }
+                                } else {
+                                    listOf(
+                                        MetricSwitcherType.HEAVIEST_WEIGHT to s.heaviestWeightTab,
+                                        MetricSwitcherType.ONE_REP_MAX to s.oneRepMaxTab,
+                                        MetricSwitcherType.BEST_SET_VOLUME to s.bestSetVolumeTab
+                                    )
+                                }
+                            }
+                            val effectiveMetric = if (metricOptions.any { it.first == selectedMetric }) {
+                                selectedMetric
+                            } else {
+                                metricOptions.first().first
+                            }
+                            val chartSeries = remember(
+                                exercise,
+                                completedWorkouts,
+                                effectiveMetric,
+                                chartCalcSettings,
+                                chartBodyweightKg,
+                                chartWeightUnit,
+                                chartLanguage,
+                                chartDateFormat,
+                                s
+                            ) {
+                                buildExerciseDetailChartSeries(
+                                    exercise = exercise,
+                                    completedWorkouts = completedWorkouts,
+                                    metric = effectiveMetric,
+                                    calcSettings = chartCalcSettings,
+                                    userBodyweightKg = chartBodyweightKg,
+                                    weightUnit = chartWeightUnit,
+                                    language = chartLanguage,
+                                    dateFormat = chartDateFormat,
+                                    strings = s
+                                )
+                            }
+                            var selectedChartBarIdx by remember(exercise.id, effectiveMetric, chartSeries.bars.size) {
+                                mutableStateOf((chartSeries.bars.size - 1).coerceAtLeast(0))
+                            }
+                            val clampedBarIdx = if (chartSeries.bars.isNotEmpty()) {
+                                selectedChartBarIdx.coerceIn(0, chartSeries.bars.lastIndex)
+                            } else 0
+
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 16.dp)
                             ) {
                                 KumaCard(modifier = Modifier.fillMaxWidth()) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(20.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        // Visual chart icon / placeholder
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ShowChart,
-                                            contentDescription = null,
-                                            tint = colors.textSecondary.copy(alpha = 0.4f),
-                                            modifier = Modifier.size(44.dp)
-                                        )
-
-                                        Spacer(modifier = Modifier.height(10.dp))
-
-                                        Text(
-                                            text = s.noWorkoutLogsYet,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                color = colors.textSecondary
+                                    if (chartSeries.bars.isEmpty()) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(20.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                                                contentDescription = null,
+                                                tint = colors.textSecondary.copy(alpha = 0.4f),
+                                                modifier = Modifier.size(44.dp)
                                             )
-                                        )
+
+                                            Spacer(modifier = Modifier.height(10.dp))
+
+                                            Text(
+                                                text = s.noWorkoutLogsYet,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    color = colors.textSecondary
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(16.dp)
+                                        ) {
+                                            KumaSessionBarChart(
+                                                bars = chartSeries.bars,
+                                                avgDisplay = chartSeries.averageDisplay,
+                                                selectedIndex = clampedBarIdx,
+                                                onSelectBar = { selectedChartBarIdx = it },
+                                                language = chartLanguage
+                                            )
+
+                                            chartSeries.bars.getOrNull(clampedBarIdx)?.let { activeBar ->
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                KumaAnimatedMetricContent(targetState = activeBar.detailSummary) { barSummary ->
+                                                    Text(
+                                                        text = barSummary,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            color = colors.textSecondary,
+                                                            fontFeatureSettings = "tnum"
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                // Toggle Pills: Heaviest Weight | One Rep Max | Best Set Volume
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    listOf(
-                                        MetricSwitcherType.HEAVIEST_WEIGHT to s.heaviestWeightTab,
-                                        MetricSwitcherType.ONE_REP_MAX to s.oneRepMaxTab,
-                                        MetricSwitcherType.BEST_SET_VOLUME to s.bestSetVolumeTab
-                                    ).forEach { (metric, label) ->
-                                        val isSelected = selectedMetric == metric
+                                    metricOptions.forEach { (metric, label) ->
+                                        val isSelected = effectiveMetric == metric
                                         Box(
                                             modifier = Modifier
                                                 .clip(PillShape)

@@ -1421,4 +1421,33 @@ class BugRegressionAndroidTests {
         workoutRepo.cancelHoldCountdown()
         workoutRepo.cancelWorkout()
     }
+
+    @Test
+    fun remainingAudit_liveStaleWorkoutHoursProvider_updatesThresholdWithoutRestart() {
+        var configuredHours = 12
+        val prRepo = PersonalRecordRepository(databaseRepo = repository)
+        val workoutRepo = com.bearbones.kumalift.data.repository.WorkoutRepository(
+            prRepository = prRepo,
+            databaseRepo = repository,
+            staleWorkoutHoursProvider = { configuredHours }
+        )
+
+        val sixHoursAgoMs = com.bearbones.kumalift.core.util.currentEpochMillis() - (6L * 3_600_000L)
+        val staleCandidate = Workout(
+            id = "w_stale_live_test",
+            title = "Upper",
+            startTimeEpochMs = sixHoursAgoMs
+        )
+        val encoded = kotlinx.serialization.json.Json.encodeToString(Workout.serializer(), staleCandidate)
+
+        // Within 12h threshold -> kept alive on reloadFromDatabase
+        database.kumaDatabaseQueries.insertActiveWorkout(encoded, sixHoursAgoMs)
+        workoutRepo.reloadFromDatabase()
+        assertEquals("w_stale_live_test", workoutRepo.activeWorkout.value?.id)
+
+        // Lower threshold to 4h without recreating WorkoutRepository -> expired and cleared
+        configuredHours = 4
+        workoutRepo.reloadFromDatabase()
+        assertNull(workoutRepo.activeWorkout.value)
+    }
 }

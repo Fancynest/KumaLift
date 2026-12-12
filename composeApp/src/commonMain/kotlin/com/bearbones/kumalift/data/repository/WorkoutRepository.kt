@@ -846,6 +846,7 @@ class WorkoutRepository(
     private val calculationSettingsProvider: () -> CalculationSettings = { CalculationSettings() },
     private val loggingSettingsProvider: () -> LoggingSettings = { LoggingSettings() },
     private val staleWorkoutHours: Int = 24,
+    private val staleWorkoutHoursProvider: (() -> Int)? = null,
     private val healthSettingsProvider: () -> com.bearbones.kumalift.domain.model.HealthSettings = {
         com.bearbones.kumalift.domain.model.HealthSettings()
     },
@@ -856,6 +857,9 @@ class WorkoutRepository(
     private val onUpdateExerciseImplementCount: ((String, Int) -> Unit)? = null
 ) {
     private val inMemoryImplementOverrides = mutableMapOf<String, Int>()
+
+    private fun resolvedStaleWorkoutHours(): Int =
+        (staleWorkoutHoursProvider?.invoke() ?: staleWorkoutHours).coerceAtLeast(1)
 
     private fun resolveDefaultImplementCountForExercise(exercise: Exercise): Int {
         if (!exercise.allowsMultipleImplements) return 1
@@ -940,7 +944,7 @@ class WorkoutRepository(
         _completedWorkouts.value = savedCompleted
 
         // T1: Restore active unfinished workout if valid and not stale
-        val restoredActive = databaseRepo?.loadActiveWorkout(staleWorkoutHours)
+        val restoredActive = databaseRepo?.loadActiveWorkout(resolvedStaleWorkoutHours())
         _activeWorkout.value = restoredActive
 
         // Clean any orphaned PRs left behind by an expired active workout
@@ -972,7 +976,7 @@ class WorkoutRepository(
         holdTimer.cancel()
         com.bearbones.kumalift.core.timer.RestTimerCoordinator.dismiss()
         _completedWorkouts.value = db.getCompletedWorkouts()
-        _activeWorkout.value = db.loadActiveWorkout(staleWorkoutHours)
+        _activeWorkout.value = db.loadActiveWorkout(resolvedStaleWorkoutHours())
     }
 
     private fun handleSmartwatchEvent(event: com.bearbones.kumalift.domain.model.SmartwatchSyncEvent) {

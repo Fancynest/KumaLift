@@ -443,6 +443,10 @@ object IdStrings : AppStrings {
     override val sizeUnitTitle = "Satuan Ukuran Tubuh"
     override val firstDayOfWeekTitle = "Hari Pertama Mingguan"
     override val dateFormatTitle = "Format Tanggal"
+    override val dateFormatAutoLabel = "Otomatis"
+    override val dateFormatDmyLabel = "Tgl/Bln"
+    override val dateFormatMdyLabel = "Bln/Tgl"
+    override val dateFormatYmdLabel = "Thn-Bln"
 
     // Settings - Language & Theme
     override val selectLanguageTitle = "Bahasa Aplikasi"
@@ -458,6 +462,8 @@ object IdStrings : AppStrings {
     override val dynamicColorUnavailableSubtitle = "Tersedia di Android 12 ke atas"
     override val highContrastTitle = "Kontras Tinggi"
     override val highContrastSubtitle = "Pertegas garis tepi dan keterbacaan teks"
+    override val reduceMotionTitle = "Kurangi Animasi"
+    override val reduceMotionSubtitle = "Sederhanakan efek transisi dan animasi pegas"
 
     // Settings - Export & Import
     override val jsonBackupHeader = "CADANGAN & PEMULIHAN FORMAT JSON"
@@ -1360,6 +1366,7 @@ object IdStrings : AppStrings {
     override val healthSyncBodyMetricsDesc = "Baca berat & tinggi badan terbaru dari Health Connect dengan kontrol konflik, serta tulis pembaruan profil opsional."
     override val healthSyncBodyMetricsNowButton = "Sinkronkan Berat & Tinggi Sekarang"
     override val healthSyncFromHealthConnectAction = "Sinkronkan Health Connect"
+    override val healthSyncDisabledHint = "Aktifkan Health Connect dan Sinkronisasi Ukuran Tubuh di Pengaturan → Kesehatan terlebih dahulu."
     override val healthBodyPermissionsPartialTitle = "Status Izin"
     override val healthPermWorkoutsLabel = "Latihan"
     override val healthPermWeightLabel = "Berat Badan"

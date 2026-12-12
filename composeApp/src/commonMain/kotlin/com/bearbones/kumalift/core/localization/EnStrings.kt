@@ -437,6 +437,10 @@ object EnStrings : AppStrings {
     override val sizeUnitTitle = "Size Unit"
     override val firstDayOfWeekTitle = "First Day of Week"
     override val dateFormatTitle = "Date Format"
+    override val dateFormatAutoLabel = "Auto"
+    override val dateFormatDmyLabel = "DD/MM"
+    override val dateFormatMdyLabel = "MM/DD"
+    override val dateFormatYmdLabel = "YYYY-MM"
 
     // Settings - Language & Theme
     override val selectLanguageTitle = "Language"
@@ -452,6 +456,8 @@ object EnStrings : AppStrings {
     override val dynamicColorUnavailableSubtitle = "Requires Android 12 or newer"
     override val highContrastTitle = "High Contrast"
     override val highContrastSubtitle = "Enhance readability and borders"
+    override val reduceMotionTitle = "Reduce Motion"
+    override val reduceMotionSubtitle = "Simplify transitions and spring animations"
 
     // Settings - Export & Import
     override val jsonBackupHeader = "JSON BACKUP & RESTORE"
@@ -1354,6 +1360,7 @@ object EnStrings : AppStrings {
     override val healthSyncBodyMetricsDesc = "Read latest bodyweight & height with explicit conflict control, and optionally write profile updates."
     override val healthSyncBodyMetricsNowButton = "Sync Weight & Height Now"
     override val healthSyncFromHealthConnectAction = "Sync Health Connect"
+    override val healthSyncDisabledHint = "Enable Health Connect and Body Metrics Sync in Settings → Health first."
     override val healthBodyPermissionsPartialTitle = "Permission Coverage"
     override val healthPermWorkoutsLabel = "Workouts"
     override val healthPermWeightLabel = "Bodyweight"

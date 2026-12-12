@@ -9,3 +9,14 @@ actual fun rememberProfileImagePicker(
 ): () -> Unit {
     return remember { {} }
 }
+
+@Composable
+internal actual fun rememberProfileAvatarCropper(): suspend (
+    imageUri: String,
+    viewportPx: Float,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float
+) -> String {
+    return remember { { imageUri, _, _, _, _ -> imageUri } }
+}

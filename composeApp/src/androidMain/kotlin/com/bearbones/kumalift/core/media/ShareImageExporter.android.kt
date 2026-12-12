@@ -294,7 +294,7 @@ private fun toSoftwareArgb8888(bitmap: Bitmap): Bitmap {
     }
 }
 
-private fun applyExifOrientationIfNeeded(path: String, bitmap: Bitmap): Bitmap {
+internal fun applyExifOrientationIfNeeded(path: String, bitmap: Bitmap): Bitmap {
     val orientation = try {
         ExifInterface(path).getAttributeInt(
             ExifInterface.TAG_ORIENTATION,

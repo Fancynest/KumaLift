@@ -340,11 +340,14 @@ fun ProgressAnalyticsScreen(
                                                 fontFeatureSettings = "tnum"
                                             )
                                         )
-                                        Text(
+                                        KumaFitText(
                                             text = "${s.bestSetLabel} · $actualLiftSummary",
                                             maxLines = 2,
+                                            minFontSize = 8.5.sp,
+                                            preventMidWordBreak = true,
+                                            allowTighterTracking = true,
                                             textAlign = TextAlign.End,
-                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth(),
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 color = colors.textSecondary,
                                                 fontFeatureSettings = "tnum"

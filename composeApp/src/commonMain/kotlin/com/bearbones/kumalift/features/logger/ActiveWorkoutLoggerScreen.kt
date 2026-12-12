@@ -1256,6 +1256,7 @@ fun ActiveWorkoutLoggerScreen(
                         exercise = detailExercise,
                         settingsRepository = settingsRepository,
                         personalRecordRepository = personalRecordRepository,
+                        workoutRepository = workoutRepository,
                         initialTab = ExerciseDetailTab.HOW_TO,
                         onNavigateBack = { inspectedExerciseId = null },
                         onSaveNote = if (exerciseRepository != null) {

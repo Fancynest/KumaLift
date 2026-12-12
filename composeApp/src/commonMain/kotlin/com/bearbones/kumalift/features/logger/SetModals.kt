@@ -1508,7 +1508,7 @@ fun ExerciseRestTimerDialog(
                                         // -15s
                                         Box(
                                             modifier = Modifier
-                                                .size(40.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
                                                 .clickable {
                                                     val newSec = (currentSec - 15).coerceAtLeast(15)
@@ -1568,7 +1568,7 @@ fun ExerciseRestTimerDialog(
                                         // +15s
                                         Box(
                                             modifier = Modifier
-                                                .size(40.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
                                                 .clickable {
                                                     val newSec = (currentSec + 15).coerceAtMost(600)

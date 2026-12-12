@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,7 +116,7 @@ fun RoutineDetailScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(KumaColors.SurfaceContainer)
                             .clickable(onClick = onNavigateBack),
@@ -135,7 +136,7 @@ fun RoutineDetailScreen(
                         text = s.routineDetailTitle,
                         modifier = Modifier.weight(1f),
                         maxLines = 2,
-                        minFontSize = 12.sp,
+                        minFontSize = 10.sp,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -150,7 +151,7 @@ fun RoutineDetailScreen(
                     if (onShareRoutine != null) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable { onShareRoutine(routine) },
@@ -168,6 +169,8 @@ fun RoutineDetailScreen(
                     // Edit Routine Button
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.accentFill)
                             .clickable { onEditRoutine(routine) }
@@ -202,7 +205,7 @@ fun RoutineDetailScreen(
                     // Delete Button
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(KumaColors.SurfaceContainer)
                             .clickable { showDeleteDialog = true },

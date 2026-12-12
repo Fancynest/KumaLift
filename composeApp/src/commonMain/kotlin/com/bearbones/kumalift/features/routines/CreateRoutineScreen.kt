@@ -235,7 +235,7 @@ fun CreateRoutineScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(KumaColors.SurfaceContainer)
                             .clickable(onClick = onNavigateBack),
@@ -1442,21 +1442,28 @@ private fun SelectedExerciseRow(
                             removeLabel = s.remove
                         )
 
-                        // Remove button
+                        // Remove button (48dp touch target, 28dp visual badge)
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(KumaColors.SurfaceContainer)
                                 .clickable { showRemoveExerciseConfirm = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = s.remove,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(KumaColors.SurfaceContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = s.remove,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
                 }

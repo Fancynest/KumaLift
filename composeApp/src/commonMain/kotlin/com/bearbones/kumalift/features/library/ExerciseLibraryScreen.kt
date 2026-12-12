@@ -176,6 +176,7 @@ fun ExerciseLibraryScreen(
                             exercise = detailedExercise,
                             settingsRepository = settingsRepository,
                             personalRecordRepository = personalRecordRepository,
+                            workoutRepository = workoutRepository,
                             onNavigateBack = { selectedExerciseId = null },
                             onAddExercise = if (activeWorkout != null) {
                                 {

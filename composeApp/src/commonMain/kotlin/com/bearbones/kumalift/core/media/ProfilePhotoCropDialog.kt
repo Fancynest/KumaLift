@@ -41,10 +41,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import com.bearbones.kumalift.core.designsystem.KumaDialogEntrance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,11 +72,15 @@ fun ProfilePhotoCropDialog(
     var scale by remember { mutableStateOf(1f) }
     var offsetX by remember { mutableStateOf(0f) }
     var offsetY by remember { mutableStateOf(0f) }
+    var isSaving by remember { mutableStateOf(false) }
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val viewportPx = with(LocalDensity.current) { 200.dp.toPx() }
+    val cropAvatar = rememberProfileAvatarCropper()
 
     KumaAlertDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = { if (!isSaving) onCancel() },
         containerColor = KumaColors.SurfaceContainerLow,
         title = {
             Text(
@@ -166,7 +173,21 @@ fun ProfilePhotoCropDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(imageUri) },
+                onClick = {
+                    if (!isSaving) {
+                        isSaving = true
+                        scope.launch {
+                            val croppedUri = try {
+                                cropAvatar(imageUri, viewportPx, scale, offsetX, offsetY)
+                            } catch (_: Exception) {
+                                imageUri
+                            }
+                            isSaving = false
+                            onConfirm(croppedUri)
+                        }
+                    }
+                },
+                enabled = !isSaving,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accentFill,
                     contentColor = colors.onAccentFill
@@ -177,7 +198,10 @@ fun ProfilePhotoCropDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) {
+            TextButton(
+                onClick = { if (!isSaving) onCancel() },
+                enabled = !isSaving
+            ) {
                 Text(text = s.cancel, style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary))
             }
         }

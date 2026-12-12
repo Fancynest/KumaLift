@@ -85,6 +85,11 @@ internal fun shouldAutoSyncBodyMetrics(settings: com.bearbones.kumalift.domain.m
 internal fun canExecuteManualBodySync(settings: com.bearbones.kumalift.domain.model.UserSettings): Boolean =
     shouldAutoSyncBodyMetrics(settings)
 
+internal fun resolveManualBodySyncBlockedMessage(
+    settings: com.bearbones.kumalift.domain.model.UserSettings,
+    disabledHint: String
+): String? = if (!canExecuteManualBodySync(settings)) disabledHint else null
+
 /**
  * Automatically pulls missing or updated Weight & Height records from Health Connect when
  * permissions are granted, without prompting conflicts during background startup/resume.
@@ -146,7 +151,11 @@ fun rememberHealthBodyMetricsSyncController(
     fun executeSync() {
         if (isSyncing) return
         val initialSettings = settingsRepository.settings.value
-        if (!canExecuteManualBodySync(initialSettings)) return
+        val blockedMessage = resolveManualBodySyncBlockedMessage(initialSettings, s.healthSyncDisabledHint)
+        if (blockedMessage != null) {
+            statusMessage = blockedMessage
+            return
+        }
         scope.launch {
             isSyncing = true
             statusMessage = null

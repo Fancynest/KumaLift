@@ -1733,4 +1733,164 @@ class BugRegressionCommonTests {
         assertNull(detailTimedMetrics.estimated1RmKg)
         assertEquals(90, detailTimedMetrics.bestDurationSeconds)
     }
+
+    @Test
+    fun remainingAudit_exerciseDetailChart_healthSyncFeedback_andAvatarCropMath() {
+        // 1. ExerciseDetailScreen chart builder handles empty, weighted DB, and TIME hold exclusion
+        val dbCurl = Exercise(
+            id = "ex_db_curl_chart",
+            name = "Dumbbell Curl",
+            primaryMuscle = MuscleGroup.ARMS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.ISOLATION
+        )
+        val plank = Exercise(
+            id = "ex_plank_chart",
+            name = "Front Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION,
+            loggingType = ExerciseLoggingType.TIME
+        )
+
+        val emptySeries = com.bearbones.kumalift.features.library.buildExerciseDetailChartSeries(
+            exercise = dbCurl,
+            completedWorkouts = emptyList(),
+            metric = com.bearbones.kumalift.features.library.MetricSwitcherType.HEAVIEST_WEIGHT,
+            strings = EnStrings
+        )
+        assertTrue(emptySeries.bars.isEmpty())
+        assertEquals(0.0, emptySeries.averageDisplay)
+
+        val workout = Workout(
+            id = "w_chart_1",
+            title = "Arms",
+            startTimeEpochMs = 1_796_900_000_000L,
+            endTimeEpochMs = 1_796_903_600_000L,
+            durationSeconds = 3600L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_db_1",
+                    exercise = dbCurl,
+                    sets = listOf(
+                        SetLog(
+                            id = "s_db_1",
+                            setNumber = 1,
+                            weightKg = 10.0,
+                            reps = 10,
+                            isCompleted = true,
+                            implementCount = 2
+                        )
+                    )
+                ),
+                WorkoutExercise(
+                    id = "we_plank_1",
+                    exercise = plank,
+                    sets = listOf(
+                        SetLog(
+                            id = "s_plank_1",
+                            setNumber = 1,
+                            weightKg = 0.0,
+                            reps = null,
+                            durationSeconds = 65,
+                            isCompleted = true
+                        )
+                    )
+                )
+            )
+        )
+
+        val dbHeavySeries = com.bearbones.kumalift.features.library.buildExerciseDetailChartSeries(
+            exercise = dbCurl,
+            completedWorkouts = listOf(workout),
+            metric = com.bearbones.kumalift.features.library.MetricSwitcherType.HEAVIEST_WEIGHT,
+            weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+            language = AppLanguage.EN,
+            dateFormat = com.bearbones.kumalift.domain.model.DateFormatPreference.DMY,
+            strings = EnStrings
+        )
+        assertEquals(1, dbHeavySeries.bars.size)
+        assertEquals(10.0, dbHeavySeries.bars.single().valueDisplay)
+        assertTrue(dbHeavySeries.bars.single().detailSummary.contains("2 DB"))
+        assertTrue(dbHeavySeries.bars.single().detailSummary.contains("10 reps"))
+
+        val dbVolSeries = com.bearbones.kumalift.features.library.buildExerciseDetailChartSeries(
+            exercise = dbCurl,
+            completedWorkouts = listOf(workout),
+            metric = com.bearbones.kumalift.features.library.MetricSwitcherType.BEST_SET_VOLUME,
+            strings = EnStrings
+        )
+        // 10.0 kg x 2 DB x 10 reps = 200.0 kg
+        assertEquals(200.0, dbVolSeries.bars.single().valueDisplay)
+
+        val plankHoldSeries = com.bearbones.kumalift.features.library.buildExerciseDetailChartSeries(
+            exercise = plank,
+            completedWorkouts = listOf(workout),
+            metric = com.bearbones.kumalift.features.library.MetricSwitcherType.HOLD_DURATION,
+            strings = EnStrings
+        )
+        assertEquals(1, plankHoldSeries.bars.size)
+        assertEquals(65.0, plankHoldSeries.bars.single().valueDisplay)
+        assertEquals(EnStrings.secondsShort(65), plankHoldSeries.bars.single().compactValueLabel)
+
+        val plankVolExcluded = com.bearbones.kumalift.features.library.buildExerciseDetailChartSeries(
+            exercise = plank,
+            completedWorkouts = listOf(workout),
+            metric = com.bearbones.kumalift.features.library.MetricSwitcherType.BEST_SET_VOLUME,
+            strings = EnStrings
+        )
+        assertTrue(plankVolExcluded.bars.isEmpty(), "TIME sets must not be coerced into reps volume")
+
+        // 2. Manual Health Connect sync returns explicit blocked hint when disabled
+        val disabledMsg = com.bearbones.kumalift.features.settings.resolveManualBodySyncBlockedMessage(
+            settings = UserSettings(health = HealthSettings(healthEnabled = false, syncBodyMetrics = false)),
+            disabledHint = EnStrings.healthSyncDisabledHint
+        )
+        assertEquals(EnStrings.healthSyncDisabledHint, disabledMsg)
+        val allowedMsg = com.bearbones.kumalift.features.settings.resolveManualBodySyncBlockedMessage(
+            settings = UserSettings(health = HealthSettings(healthEnabled = true, syncBodyMetrics = true)),
+            disabledHint = EnStrings.healthSyncDisabledHint
+        )
+        assertNull(allowedMsg)
+
+        // 3. computeAvatarCropRect accurately maps pan/zoom & clamps to image bounds
+        val centeredRect = com.bearbones.kumalift.core.media.computeAvatarCropRect(
+            imageWidth = 2000,
+            imageHeight = 1000,
+            viewportPx = 200f,
+            scale = 1f,
+            offsetX = 0f,
+            offsetY = 0f
+        )
+        assertEquals(com.bearbones.kumalift.core.media.AvatarCropRect(left = 500, top = 0, size = 1000), centeredRect)
+
+        val pannedZoomRect = com.bearbones.kumalift.core.media.computeAvatarCropRect(
+            imageWidth = 2000,
+            imageHeight = 1000,
+            viewportPx = 200f,
+            scale = 2f,
+            offsetX = 100f,
+            offsetY = 0f
+        )
+        assertEquals(com.bearbones.kumalift.core.media.AvatarCropRect(left = 500, top = 250, size = 500), pannedZoomRect)
+
+        val clampedRect = com.bearbones.kumalift.core.media.computeAvatarCropRect(
+            imageWidth = 1200,
+            imageHeight = 900,
+            viewportPx = 200f,
+            scale = 3f,
+            offsetX = -9999f,
+            offsetY = 9999f
+        )
+        assertTrue(clampedRect.left in 0..(1200 - clampedRect.size))
+        assertTrue(clampedRect.top in 0..(900 - clampedRect.size))
+        assertEquals(300, clampedRect.size)
+
+        // 4. AppStrings dateFormat labels provide distinct localized options
+        assertEquals("Auto", EnStrings.dateFormatAutoLabel)
+        assertEquals("Otomatis", IdStrings.dateFormatAutoLabel)
+        assertEquals("DD/MM", EnStrings.dateFormatDmyLabel)
+        assertEquals("Tgl/Bln", IdStrings.dateFormatDmyLabel)
+    }
 }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -235,8 +236,8 @@ fun WorkoutCalendarSection(
                     Box(
                         modifier = Modifier
                             .kumaScale(todayScale)
-                            .clip(PillShape)
-                            .background(colors.accentFill.copy(alpha = 0.15f))
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 48.dp)
                             .clickable(
                                 interactionSource = todayInteraction,
                                 indication = null
@@ -244,20 +245,27 @@ fun WorkoutCalendarSection(
                                 displayedYear = today.year
                                 displayedMonth = today.monthNumber
                                 selectedDate = today
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = s.todayLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentText,
-                                fontSize = 11.sp
-                            ),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(colors.accentFill.copy(alpha = 0.15f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = s.todayLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accentText,
+                                    fontSize = 11.sp
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -800,32 +808,39 @@ private fun SelectedDayDetailCard(
                 }
             }
 
-            Row(
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 148.dp)
-                    .clip(PillShape)
-                    .background(colors.accentTint)
-                    .clickable(onClick = onScheduleClick)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    .clickable(onClick = onScheduleClick),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    tint = colors.accentTextOnTint,
-                    modifier = Modifier.size(12.dp)
-                )
-                KumaFitText(
-                    text = strings.addScheduleWorkout,
-                    maxLines = 1,
-                    minFontSize = 8.sp,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accentTextOnTint,
-                        fontSize = 10.sp
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 148.dp)
+                        .clip(PillShape)
+                        .background(colors.accentTint)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = colors.accentTextOnTint,
+                        modifier = Modifier.size(12.dp)
                     )
-                )
+                    KumaFitText(
+                        text = strings.addScheduleWorkout,
+                        maxLines = 1,
+                        minFontSize = 8.sp,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accentTextOnTint,
+                            fontSize = 10.sp
+                        )
+                    )
+                }
             }
         }
 

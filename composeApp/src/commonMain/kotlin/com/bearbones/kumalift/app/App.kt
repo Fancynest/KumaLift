@@ -160,7 +160,7 @@ private object AppGraphCache {
             mesocycleRepository = mesocycleRepo,
             calculationSettingsProvider = { deps.settingsRepository.settings.value.calculations },
             loggingSettingsProvider = { deps.settingsRepository.settings.value.logging },
-            staleWorkoutHours = deps.settingsRepository.settings.value.logging.staleWorkoutHours,
+            staleWorkoutHoursProvider = { deps.settingsRepository.settings.value.logging.staleWorkoutHours },
             healthSettingsProvider = { deps.settingsRepository.settings.value.health },
             smartwatchSettingsProvider = { deps.settingsRepository.settings.value.smartwatch },
             bodyweightKgProvider = { deps.settingsRepository.settings.value.profile.bodyweightKg },

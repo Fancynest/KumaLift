@@ -429,6 +429,10 @@ interface AppStrings {
     val sizeUnitTitle: String
     val firstDayOfWeekTitle: String
     val dateFormatTitle: String
+    val dateFormatAutoLabel: String
+    val dateFormatDmyLabel: String
+    val dateFormatMdyLabel: String
+    val dateFormatYmdLabel: String
 
     // Settings - Language & Theme
     val selectLanguageTitle: String
@@ -444,6 +448,8 @@ interface AppStrings {
     val dynamicColorUnavailableSubtitle: String
     val highContrastTitle: String
     val highContrastSubtitle: String
+    val reduceMotionTitle: String
+    val reduceMotionSubtitle: String
 
     // Settings - Export & Import
     val jsonBackupHeader: String
@@ -1218,6 +1224,7 @@ interface AppStrings {
     val healthSyncBodyMetricsDesc: String
     val healthSyncBodyMetricsNowButton: String
     val healthSyncFromHealthConnectAction: String
+    val healthSyncDisabledHint: String
     val healthBodyPermissionsPartialTitle: String
     val healthPermWorkoutsLabel: String
     val healthPermWeightLabel: String

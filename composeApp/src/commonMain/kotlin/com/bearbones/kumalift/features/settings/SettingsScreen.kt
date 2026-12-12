@@ -170,6 +170,7 @@ import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.AppTheme
 import com.bearbones.kumalift.domain.model.AthleteSex
 import com.bearbones.kumalift.domain.model.BodyMeasurementUnit
+import com.bearbones.kumalift.domain.model.DateFormatPreference
 import com.bearbones.kumalift.domain.model.ExperienceLevel
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.OneRepMaxFormula
@@ -695,13 +696,13 @@ private fun ProfileSettingsPage(
                     .fillMaxWidth()
                     .background(KumaColors.SurfaceDim)
                     .statusBarsPadding()
-                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding, vertical = 14.dp),
+                    .padding(horizontal = KumaTheme.metrics.screenHorizontalPadding, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(KumaColors.SurfaceContainer)
                         .clickable(onClick = {
@@ -2655,6 +2656,80 @@ private fun WorkoutSettingsPage(
                                     }
                                 }
                             )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            SettingsDivider()
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = s.staleWorkoutHoursLabel,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                )
+                                Text(
+                                    text = "${settings.logging.staleWorkoutHours} ${s.hourAbbrev}",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = colors.accentText,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = s.staleWorkoutHoursSubtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = colors.textSecondary
+                                )
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(4, 6, 12, 24).forEach { hours ->
+                                    val isSelected = settings.logging.staleWorkoutHours == hours
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (isSelected) colors.accentFill else KumaColors.SurfaceContainer
+                                            )
+                                            .clickable {
+                                                settingsRepository.update {
+                                                    it.copy(logging = it.logging.copy(staleWorkoutHours = hours))
+                                                }
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        KumaFitText(
+                                            text = "$hours ${s.hourAbbrev}",
+                                            maxLines = 1,
+                                            minFontSize = 9.sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) colors.onAccentFill else colors.textSecondary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2896,6 +2971,23 @@ private fun UnitsSettingsPage(
                     }
                 )
 
+                // Date Format
+                UnitOptionGroup(
+                    title = s.dateFormatTitle,
+                    options = listOf(
+                        DateFormatPreference.SYSTEM to s.dateFormatAutoLabel,
+                        DateFormatPreference.DMY to s.dateFormatDmyLabel,
+                        DateFormatPreference.MDY to s.dateFormatMdyLabel,
+                        DateFormatPreference.YMD to s.dateFormatYmdLabel
+                    ),
+                    selected = settings.units.dateFormat,
+                    onSelect = { pref ->
+                        settingsRepository.update {
+                            it.copy(units = it.units.copy(dateFormat = pref))
+                        }
+                    }
+                )
+
                 Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(12.dp)))
             }
         }
@@ -3130,43 +3222,39 @@ private fun ThemeSettingsPage(
                     com.bearbones.kumalift.core.designsystem.isPlatformDynamicColorSupported()
                 }
                 KumaCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = s.dynamicColorTitle,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (dynamicSupported) colors.textPrimary else colors.textSecondary
-                                )
-                            )
-                            Text(
-                                text = if (dynamicSupported) s.dynamicColorSubtitle else s.dynamicColorUnavailableSubtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = colors.textSecondary
-                                )
-                            )
-                        }
-                        Switch(
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        AppearanceSwitchRow(
+                            title = s.dynamicColorTitle,
+                            subtitle = if (dynamicSupported) s.dynamicColorSubtitle else s.dynamicColorUnavailableSubtitle,
                             checked = settings.appearance.dynamicColor && dynamicSupported,
                             enabled = dynamicSupported,
                             onCheckedChange = { enabled ->
                                 settingsRepository.update {
                                     it.copy(appearance = it.appearance.copy(dynamicColor = enabled))
                                 }
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.onAccentFill,
-                                checkedTrackColor = colors.accentFill
-                            )
+                            }
+                        )
+                        SettingsDivider()
+                        AppearanceSwitchRow(
+                            title = s.highContrastTitle,
+                            subtitle = s.highContrastSubtitle,
+                            checked = settings.appearance.highContrast,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update {
+                                    it.copy(appearance = it.appearance.copy(highContrast = enabled))
+                                }
+                            }
+                        )
+                        SettingsDivider()
+                        AppearanceSwitchRow(
+                            title = s.reduceMotionTitle,
+                            subtitle = s.reduceMotionSubtitle,
+                            checked = settings.appearance.reduceMotion,
+                            onCheckedChange = { enabled ->
+                                settingsRepository.update {
+                                    it.copy(appearance = it.appearance.copy(reduceMotion = enabled))
+                                }
+                            }
                         )
                     }
                 }
@@ -3189,6 +3277,52 @@ private fun ThemeSettingsPage(
                 Spacer(modifier = Modifier.height(rememberKumaBottomScrollClearance(12.dp)))
             }
         }
+    }
+}
+
+@Composable
+private fun AppearanceSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = LocalKumaColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = if (enabled) colors.textPrimary else colors.textSecondary
+                )
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = colors.textSecondary
+                )
+            )
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccentFill,
+                checkedTrackColor = colors.accentFill
+            )
+        )
     }
 }
 

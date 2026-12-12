@@ -32,15 +32,17 @@ object MuscleVolumeCalculator {
                 val count = includedSets.size
                 if (count == 0) continue
 
-                val exerciseVol = includedSets.sumOf {
-                    VolumeCalculator.effectiveSetVolumeKg(
-                        equipment = we.exercise.equipment,
-                        setWeightKg = it.weightKg,
-                        reps = it.reps,
-                        calcSettings = calcSettings,
-                        userBodyweightKg = userBodyweightKg
-                    )
-                }
+                val exerciseVol = includedSets
+                    .filterNot { it.isTimedSet }
+                    .sumOf {
+                        VolumeCalculator.effectiveSetVolumeKg(
+                            equipment = we.exercise.equipment,
+                            setWeightKg = it.weightKg,
+                            reps = it.reps,
+                            calcSettings = calcSettings,
+                            userBodyweightKg = userBodyweightKg
+                        )
+                    }
                 val primary = we.exercise.primaryMuscle
 
                 // Primary muscle gets direct working set credit

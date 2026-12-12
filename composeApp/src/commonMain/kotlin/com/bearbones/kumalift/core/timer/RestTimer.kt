@@ -501,22 +501,24 @@ data class HoldCountdownState(
     val setId: String = "",
     val exerciseName: String = "",
     val setNumber: Int = 1,
-    val totalSeconds: Int = 45,
-    val remainingSeconds: Int = 45,
+    val targetSeconds: Int = 45,
+    val elapsedSeconds: Int = 0,
     val isRunning: Boolean = false,
     val isPaused: Boolean = false
 ) {
+    val totalSeconds: Int get() = targetSeconds
+    val remainingSeconds: Int get() = (targetSeconds - elapsedSeconds).coerceAtLeast(0)
     val isActive: Boolean get() = setId.isNotBlank() && (isRunning || isPaused)
-    val elapsedSeconds: Int get() = (totalSeconds - remainingSeconds).coerceIn(1, maxOf(1, totalSeconds))
+    val hasReachedTarget: Boolean get() = targetSeconds > 0 && elapsedSeconds >= targetSeconds
 }
 
 /**
- * Monotonic countdown timer for isometric hold sets (e.g. Plank, Wall Sit, Dead Hang).
+ * Monotonic count-up stopwatch for timed hold exercises (counts up past target without auto-stopping).
  */
 class IsometricHoldTimer(
     private val scope: CoroutineScope,
-    private val onTickLast3: (remainingSeconds: Int) -> Unit = {},
-    private val onCompleted: (workoutExerciseId: String, setId: String, completedSeconds: Int) -> Unit = { _, _, _ -> }
+    private val onTargetReached: (targetSeconds: Int) -> Unit = {},
+    private val elapsedTimeProviderMs: () -> Long = { monotonicElapsedRealtimeMs() }
 ) {
     private val _state = MutableStateFlow(HoldCountdownState())
     val state: StateFlow<HoldCountdownState> = _state.asStateFlow()
@@ -526,8 +528,10 @@ class IsometricHoldTimer(
     @Volatile
     private var generation: Long = 0L
     @Volatile
-    private var targetEndElapsedMs: Long = 0L
-    private var lastTickedSecond: Int = -1
+    private var accumulatedMs: Long = 0L
+    @Volatile
+    private var runStartElapsedMs: Long = 0L
+    private var hasChimedTarget: Boolean = false
 
     fun start(
         workoutExerciseId: String,
@@ -536,8 +540,10 @@ class IsometricHoldTimer(
         setNumber: Int,
         durationSeconds: Int
     ) {
-        val safeTotal = durationSeconds.coerceIn(1, 3600)
-        startInternal(workoutExerciseId, setId, exerciseName, setNumber, safeTotal, safeTotal)
+        val safeTarget = durationSeconds.coerceIn(1, 3600)
+        accumulatedMs = 0L
+        hasChimedTarget = false
+        startInternal(workoutExerciseId, setId, exerciseName, setNumber, safeTarget, elapsedSeconds = 0)
     }
 
     private fun startInternal(
@@ -545,51 +551,44 @@ class IsometricHoldTimer(
         setId: String,
         exerciseName: String,
         setNumber: Int,
-        totalSeconds: Int,
-        remainingSeconds: Int
+        targetSeconds: Int,
+        elapsedSeconds: Int
     ) {
         job?.cancel()
         val gen = ++generation
-        lastTickedSecond = -1
-        targetEndElapsedMs = monotonicElapsedRealtimeMs() + remainingSeconds * 1000L
+        runStartElapsedMs = elapsedTimeProviderMs()
         _state.value = HoldCountdownState(
             workoutExerciseId = workoutExerciseId,
             setId = setId,
             exerciseName = exerciseName,
             setNumber = setNumber,
-            totalSeconds = totalSeconds,
-            remainingSeconds = remainingSeconds,
+            targetSeconds = targetSeconds,
+            elapsedSeconds = elapsedSeconds,
             isRunning = true,
             isPaused = false
         )
         job = scope.launch(Dispatchers.Default) {
             while (isActive && gen == generation) {
-                delay(250)
+                delay(200)
                 if (!isActive || gen != generation) break
-                val cur = _state.value
-                if (!cur.isRunning) break
-                val diffMs = targetEndElapsedMs - monotonicElapsedRealtimeMs()
-                val rem = if (diffMs >= 0L) ((diffMs + 999L) / 1000L).toInt() else 0
-                if (rem <= 0) {
-                    if (gen == generation) {
-                        val completedState = cur
-                        _state.value = HoldCountdownState()
-                        onCompleted(
-                            completedState.workoutExerciseId,
-                            completedState.setId,
-                            completedState.totalSeconds
-                        )
-                    }
-                    break
-                } else if (rem != cur.remainingSeconds && gen == generation) {
-                    _state.compareAndSet(cur, cur.copy(remainingSeconds = rem))
-                    if (rem in 1..3 && rem != lastTickedSecond) {
-                        lastTickedSecond = rem
-                        onTickLast3(rem)
-                    }
-                }
+                sampleElapsedSeconds()
             }
         }
+    }
+
+    internal fun sampleElapsedSeconds(): Int {
+        val cur = _state.value
+        if (!cur.isRunning) return cur.elapsedSeconds
+        val totalMs = accumulatedMs + (elapsedTimeProviderMs() - runStartElapsedMs).coerceAtLeast(0L)
+        val nextElapsed = (totalMs / 1000L).toInt().coerceIn(0, 86400)
+        if (nextElapsed != cur.elapsedSeconds) {
+            _state.compareAndSet(cur, cur.copy(elapsedSeconds = nextElapsed))
+            if (cur.targetSeconds > 0 && nextElapsed >= cur.targetSeconds && !hasChimedTarget) {
+                hasChimedTarget = true
+                onTargetReached(cur.targetSeconds)
+            }
+        }
+        return nextElapsed
     }
 
     fun pause() {
@@ -598,9 +597,9 @@ class IsometricHoldTimer(
         generation++
         job?.cancel()
         job = null
-        val diffMs = targetEndElapsedMs - monotonicElapsedRealtimeMs()
-        val rem = ((diffMs + 999L) / 1000L).toInt().coerceIn(1, cur.totalSeconds)
-        _state.compareAndSet(cur, cur.copy(remainingSeconds = rem, isRunning = false, isPaused = true))
+        accumulatedMs += (elapsedTimeProviderMs() - runStartElapsedMs).coerceAtLeast(0L)
+        val elapsed = (accumulatedMs / 1000L).toInt().coerceIn(0, 86400)
+        _state.compareAndSet(cur, cur.copy(elapsedSeconds = elapsed, isRunning = false, isPaused = true))
     }
 
     fun resume() {
@@ -611,19 +610,21 @@ class IsometricHoldTimer(
             cur.setId,
             cur.exerciseName,
             cur.setNumber,
-            cur.totalSeconds,
-            cur.remainingSeconds.coerceAtLeast(1)
+            cur.targetSeconds,
+            cur.elapsedSeconds
         )
     }
 
     fun stopAndReturnElapsed(): HoldCountdownState? {
         val cur = _state.value
         if (!cur.isActive) return null
-        val snapshot = if (cur.isRunning) {
-            val diffMs = targetEndElapsedMs - monotonicElapsedRealtimeMs()
-            val rem = ((diffMs + 999L) / 1000L).toInt().coerceIn(0, cur.totalSeconds)
-            cur.copy(remainingSeconds = rem)
-        } else cur
+        val totalMs = if (cur.isRunning) {
+            accumulatedMs + (elapsedTimeProviderMs() - runStartElapsedMs).coerceAtLeast(0L)
+        } else {
+            accumulatedMs
+        }
+        val recordedSeconds = (totalMs / 1000L).toInt().coerceIn(1, 3600)
+        val snapshot = cur.copy(elapsedSeconds = recordedSeconds, isRunning = false, isPaused = false)
         cancel()
         return snapshot
     }
@@ -632,8 +633,9 @@ class IsometricHoldTimer(
         generation++
         job?.cancel()
         job = null
-        lastTickedSecond = -1
-        targetEndElapsedMs = 0L
+        accumulatedMs = 0L
+        runStartElapsedMs = 0L
+        hasChimedTarget = false
         _state.value = HoldCountdownState()
     }
 }

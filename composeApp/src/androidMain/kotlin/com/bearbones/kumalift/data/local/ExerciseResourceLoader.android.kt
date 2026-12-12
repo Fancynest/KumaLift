@@ -1,17 +1,19 @@
 package com.bearbones.kumalift.data.local
 
-actual fun readExercisesJson(): String {
-    val stream = Thread.currentThread().contextClassLoader?.getResourceAsStream("exercises.json")
-        ?: ExerciseDataset::class.java.classLoader?.getResourceAsStream("exercises.json")
-        ?: ExerciseDataset::class.java.getResourceAsStream("/exercises.json")
-        ?: throw IllegalStateException("exercises.json resource not found in classpath")
+private fun readClasspathResource(name: String): String? {
+    val stream = Thread.currentThread().contextClassLoader?.getResourceAsStream(name)
+        ?: ExerciseDataset::class.java.classLoader?.getResourceAsStream(name)
+        ?: ExerciseDataset::class.java.getResourceAsStream("/$name")
+        ?: return null
     return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
 }
 
-actual fun readExercisesIdJson(): String {
-    val stream = Thread.currentThread().contextClassLoader?.getResourceAsStream("exercises_id.json")
-        ?: ExerciseDataset::class.java.classLoader?.getResourceAsStream("exercises_id.json")
-        ?: ExerciseDataset::class.java.getResourceAsStream("/exercises_id.json")
-        ?: return "{}"
-    return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-}
+actual fun readExercisesJson(): String =
+    readClasspathResource("exercises.json")
+        ?: throw IllegalStateException("exercises.json resource not found in classpath")
+
+actual fun readExercisesIdJson(): String =
+    readClasspathResource("exercises_id.json") ?: "{}"
+
+actual fun readExerciseLoggingTypeOverridesJson(): String =
+    readClasspathResource("exercise_logging_type_overrides.json") ?: "{}"

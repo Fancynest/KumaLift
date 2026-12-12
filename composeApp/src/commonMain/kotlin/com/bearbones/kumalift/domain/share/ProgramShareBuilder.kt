@@ -67,8 +67,8 @@ object ProgramShareBuilder {
     fun formatSetsRepsLine(config: RoutineExerciseConfig, s: AppStrings): String {
         val sets = config.effectiveSets
         val setCount = sets.size.coerceAtLeast(1)
-        val repsList = sets.map { it.targetReps.coerceAtLeast(1) }
-        val minReps = repsList.minOrNull() ?: config.targetReps.coerceAtLeast(1)
+        val repsList = sets.map { (it.targetReps ?: 8).coerceAtLeast(1) }
+        val minReps = repsList.minOrNull() ?: (config.targetReps ?: 8).coerceAtLeast(1)
         val maxReps = repsList.maxOrNull() ?: minReps
         return if (minReps == maxReps) {
             s.shareRoutineSetsRepsLine(setCount, minReps)
@@ -244,7 +244,8 @@ object ProgramShareBuilder {
                                 setNumber = sc.setNumber,
                                 targetReps = sc.targetReps,
                                 targetWeightKg = sc.targetWeightKg,
-                                restTimerSeconds = sc.restTimerSeconds
+                                restTimerSeconds = sc.restTimerSeconds,
+                                targetDurationSeconds = sc.targetDurationSeconds
                             )
                         }
                         SharedExerciseSpec(
@@ -258,7 +259,8 @@ object ProgramShareBuilder {
                             targetWeightKg = cfg.targetWeightKg,
                             restTimerSeconds = cfg.restTimerSeconds,
                             pinnedNote = cfg.exercise.pinnedNote,
-                            setConfigs = setSpecs
+                            setConfigs = setSpecs,
+                            targetDurationSeconds = cfg.targetDurationSeconds
                         )
                     }
                 )

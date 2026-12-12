@@ -24,9 +24,10 @@ enum class SharedPlanType {
 @Serializable
 data class SharedSetSpec(
     val setNumber: Int = 1,
-    val targetReps: Int = 8,
+    val targetReps: Int? = 8,
     val targetWeightKg: Double? = null,
-    val restTimerSeconds: Int? = null
+    val restTimerSeconds: Int? = null,
+    val targetDurationSeconds: Int? = null
 )
 
 @Serializable
@@ -37,11 +38,12 @@ data class SharedExerciseSpec(
     val equipment: Equipment = Equipment.BARBELL,
     val movementType: MovementType = MovementType.COMPOUND,
     val targetSets: Int = 3,
-    val targetReps: Int = 8,
+    val targetReps: Int? = 8,
     val targetWeightKg: Double? = null,
     val restTimerSeconds: Int = 90,
     val pinnedNote: String = "",
-    val setConfigs: List<SharedSetSpec> = emptyList()
+    val setConfigs: List<SharedSetSpec> = emptyList(),
+    val targetDurationSeconds: Int? = null
 )
 
 @Serializable
@@ -180,6 +182,7 @@ object WorkoutPlanShareCodec {
             val trimmedExercises = routine.exercises.map { ex ->
                 val isUniformSets = ex.setConfigs.isNotEmpty() && ex.setConfigs.all { sc ->
                     sc.targetReps == ex.targetReps &&
+                        sc.targetDurationSeconds == ex.targetDurationSeconds &&
                         sc.targetWeightKg == ex.targetWeightKg &&
                         (sc.restTimerSeconds == null || sc.restTimerSeconds == ex.restTimerSeconds)
                 }
@@ -221,7 +224,8 @@ object WorkoutPlanShareCodec {
                     val disp = com.bearbones.kumalift.core.util.UnitConverters.toDisplayWeight(kg, weightUnit)
                     " @ $disp $unitLabel"
                 }.orEmpty()
-                "• ${ex.name} (${ex.targetSets}×${ex.targetReps}$load)"
+                val targetText = ex.targetDurationSeconds?.let { "${it}s" } ?: "${ex.targetReps ?: 8}"
+                "• ${ex.name} (${ex.targetSets}×$targetText$load)"
             }
             if (pkg.routines.size > 1) "${r.title}\n$lines" else lines
         }
@@ -317,14 +321,17 @@ object WorkoutPlanShareCodec {
                         ex.copy(
                             name = ex.name.trim().take(80),
                             targetSets = ex.targetSets.coerceIn(1, 15),
-                            targetReps = ex.targetReps.coerceIn(1, 100),
+                            targetReps = if (ex.targetDurationSeconds != null) null else ex.targetReps?.coerceIn(1, 100) ?: 8,
+                            targetDurationSeconds = ex.targetDurationSeconds?.coerceIn(1, 3600),
                             targetWeightKg = ex.targetWeightKg?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 },
                             restTimerSeconds = ex.restTimerSeconds.coerceIn(15, 600),
                             pinnedNote = ex.pinnedNote.trim().take(300),
                             setConfigs = ex.setConfigs.take(15).mapIndexed { i, sc ->
+                                val dur = sc.targetDurationSeconds?.coerceIn(1, 3600)
                                 sc.copy(
                                     setNumber = i + 1,
-                                    targetReps = sc.targetReps.coerceIn(1, 100),
+                                    targetReps = if (dur != null) null else sc.targetReps?.coerceIn(1, 100) ?: 8,
+                                    targetDurationSeconds = dur,
                                     targetWeightKg = sc.targetWeightKg?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 },
                                     restTimerSeconds = sc.restTimerSeconds?.coerceIn(15, 600)
                                 )
@@ -366,6 +373,7 @@ object WorkoutPlanShareCodec {
                     movementType = cfg.exercise.movementType,
                     targetSets = cfg.targetSets,
                     targetReps = cfg.targetReps,
+                    targetDurationSeconds = cfg.targetDurationSeconds,
                     targetWeightKg = cfg.targetWeightKg,
                     restTimerSeconds = cfg.restTimerSeconds,
                     pinnedNote = cfg.exercise.pinnedNote,
@@ -374,7 +382,8 @@ object WorkoutPlanShareCodec {
                             setNumber = s.setNumber,
                             targetReps = s.targetReps,
                             targetWeightKg = s.targetWeightKg,
-                            restTimerSeconds = s.restTimerSeconds
+                            restTimerSeconds = s.restTimerSeconds,
+                            targetDurationSeconds = s.targetDurationSeconds
                         )
                     }
                 )
@@ -435,7 +444,8 @@ object WorkoutPlanShareImporter {
                         setNumber = sc.setNumber,
                         targetReps = sc.targetReps,
                         targetWeightKg = sc.targetWeightKg,
-                        restTimerSeconds = sc.restTimerSeconds ?: exSpec.restTimerSeconds
+                        restTimerSeconds = sc.restTimerSeconds ?: exSpec.restTimerSeconds,
+                        targetDurationSeconds = sc.targetDurationSeconds
                     )
                 }
                 RoutineExerciseConfig(
@@ -444,7 +454,8 @@ object WorkoutPlanShareImporter {
                     targetReps = exSpec.targetReps,
                     targetWeightKg = exSpec.targetWeightKg,
                     restTimerSeconds = exSpec.restTimerSeconds,
-                    setConfigs = setConfigs
+                    setConfigs = setConfigs,
+                    targetDurationSeconds = exSpec.targetDurationSeconds
                 )
             }
             val newId = IdGenerator.routineId(routineSpec.title)

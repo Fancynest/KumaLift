@@ -404,11 +404,16 @@ fun DurationInputDialog(
     val colors = LocalKumaColors.current
     val focusManager = LocalFocusManager.current
     val initialSafe = initialSeconds.coerceIn(1, 3600)
-    var textValue by remember { mutableStateOf(initialSafe.toString()) }
+    var textValue by remember {
+        mutableStateOf(
+            if (initialSafe >= 60) com.bearbones.kumalift.core.util.formatHoldDurationCompact(initialSafe)
+            else initialSafe.toString()
+        )
+    }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val parseValid: () -> Int? = {
-        textValue.trim().toIntOrNull()?.takeIf { it in 1..3600 }
+        com.bearbones.kumalift.core.util.parseDurationInputSeconds(textValue)
     }
     val handleConfirm = {
         val sec = parseValid()
@@ -442,14 +447,14 @@ fun DurationInputDialog(
                 OutlinedTextField(
                     value = textValue,
                     onValueChange = { input ->
-                        if (input.isEmpty() || input.matches(Regex("""^\d+$"""))) {
+                        if (input.isEmpty() || input.matches(Regex("""^(\d{1,4}|\d{1,2}:\d{0,2})$"""))) {
                             textValue = input
                             errorMessage = null
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("45", style = MaterialTheme.typography.bodyLarge.copy(color = KumaColors.TextMuted)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    placeholder = { Text("45 / 1:30", style = MaterialTheme.typography.bodyLarge.copy(color = KumaColors.TextMuted)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         focusManager.clearFocus()
                         handleConfirm()
@@ -457,10 +462,11 @@ fun DurationInputDialog(
                     singleLine = true,
                     isError = errorMessage != null,
                     supportingText = {
-                        if (errorMessage != null) {
-                            Text(errorMessage!!, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.ErrorRed))
-                        } else {
-                            Text(s.enterValidDurationHint, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted))
+                        val parsedSec = parseValid()
+                        when {
+                            errorMessage != null -> Text(errorMessage!!, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.ErrorRed))
+                            parsedSec != null -> Text(s.secondsShort(parsedSec), style = MaterialTheme.typography.bodySmall.copy(color = colors.accentText))
+                            else -> Text(s.enterValidDurationHint, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted))
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
@@ -479,20 +485,24 @@ fun DurationInputDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(20, 30, 45, 60, 90, 120).forEach { preset ->
-                        val isSelected = textValue.toIntOrNull() == preset
+                        val isSelected = parseValid() == preset
                         Box(
                             modifier = Modifier
                                 .clip(PillShape)
                                 .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
                                 .clickable {
-                                    textValue = preset.toString()
+                                    textValue = if (preset >= 60) {
+                                        com.bearbones.kumalift.core.util.formatHoldDurationCompact(preset)
+                                    } else {
+                                        preset.toString()
+                                    }
                                     errorMessage = null
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = s.secondsShort(preset),
+                                text = com.bearbones.kumalift.core.util.formatHoldDurationCompact(preset),
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -518,9 +528,13 @@ fun DurationInputDialog(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
-                                    val current = textValue.toIntOrNull() ?: 0
+                                    val current = parseValid() ?: 0
                                     val updated = (current + delta).coerceIn(1, 3600)
-                                    textValue = updated.toString()
+                                    textValue = if (updated >= 60) {
+                                        com.bearbones.kumalift.core.util.formatHoldDurationCompact(updated)
+                                    } else {
+                                        updated.toString()
+                                    }
                                     errorMessage = null
                                 }
                                 .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -568,7 +582,7 @@ fun DurationInputDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = s.startHoldCountdownAction,
+                                text = s.holdStartAction,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.accentText

@@ -7,15 +7,14 @@ import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.stringWithContentsOfFile
 
 @OptIn(ExperimentalForeignApi::class)
-actual fun readExercisesJson(): String {
-    val path = NSBundle.mainBundle.pathForResource("exercises", "json")
-        ?: return "[]"
-    return NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) as? String ?: "[]"
+private fun readBundleJson(name: String, fallback: String): String {
+    val path = NSBundle.mainBundle.pathForResource(name, "json") ?: return fallback
+    return NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) as? String ?: fallback
 }
 
-@OptIn(ExperimentalForeignApi::class)
-actual fun readExercisesIdJson(): String {
-    val path = NSBundle.mainBundle.pathForResource("exercises_id", "json")
-        ?: return "{}"
-    return NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) as? String ?: "{}"
-}
+actual fun readExercisesJson(): String = readBundleJson("exercises", "[]")
+
+actual fun readExercisesIdJson(): String = readBundleJson("exercises_id", "{}")
+
+actual fun readExerciseLoggingTypeOverridesJson(): String =
+    readBundleJson("exercise_logging_type_overrides", "{}")

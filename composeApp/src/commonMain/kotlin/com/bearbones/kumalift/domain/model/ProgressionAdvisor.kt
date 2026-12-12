@@ -97,13 +97,13 @@ object ProgressionAdvisor {
         maxRepsForEstimate: Int? = null,
         weightUnit: WeightUnit = WeightUnit.KG
     ): ProgressionAdvice {
-        val completedWorkingSets = previousSets.filter { it.isCompleted && it.setType != SetType.WARMUP }
-        if (exercise.isIsometricTimed()) {
-            return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(0.0))
+        val completedRepsSets = previousSets.filter {
+            it.isCompleted && it.setType != SetType.WARMUP && !it.isTimedSet && (it.reps ?: 0) > 0
         }
-        if (completedWorkingSets.isEmpty()) {
-            val minBaseline = if (exercise.equipment == Equipment.BODYWEIGHT) 0.0 else 20.0
-            return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(minBaseline))
+        if (exercise.isIsometricTimed() || completedRepsSets.isEmpty()) {
+            val minBaseline = if (exercise.equipment == Equipment.BODYWEIGHT || exercise.isIsometricTimed()) 0.0 else 20.0
+            val baselineFloor = if (exercise.isIsometricTimed()) 0.0 else minBaseline
+            return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(baselineFloor))
         }
 
         val repRange = when (trainingGoal) {
@@ -115,29 +115,32 @@ object ProgressionAdvisor {
         val lowerRep = repRange.first
         val upperRep = repRange.last
 
-        val minReps = completedWorkingSets.minOf { it.reps }
-        val avgReps = completedWorkingSets.map { it.reps }.average()
-        val lastWeight = completedWorkingSets.maxOfOrNull { it.weightKg }?.takeIf { it > 0.0 } ?: currentWeightKg
+        val minReps = completedRepsSets.minOf { it.reps ?: 0 }
+        val avgReps = completedRepsSets.mapNotNull { it.reps }.average()
+        val lastWeight = completedRepsSets.maxOfOrNull { it.weightKg }?.takeIf { it > 0.0 } ?: currentWeightKg
 
         // RPE tracking & auto-regulation
-        val rpeLoggedSets = completedWorkingSets.mapNotNull { it.rpe }
+        val rpeLoggedSets = completedRepsSets.mapNotNull { it.rpe }
         val avgRpe = if (rpeLoggedSets.isNotEmpty()) rpeLoggedSets.average() else null
 
         val maxRepsForE1Rm = maxRepsForEstimate ?: maxOf(10, upperRep)
 
         // 1RM calculations
-        val bestPreviousSet = completedWorkingSets.maxByOrNull {
-            OneRepMaxCalculator.calculate(it.weightKg, it.reps, oneRmFormula, maxReps = maxRepsForE1Rm)
+        val bestPreviousSet = completedRepsSets.maxByOrNull {
+            OneRepMaxCalculator.calculate(it.weightKg, it.reps ?: 0, oneRmFormula, maxReps = maxRepsForE1Rm)
         }
-        val previousE1Rm = if (bestPreviousSet != null && bestPreviousSet.weightKg > 0.0 && bestPreviousSet.reps > 0) {
-            val raw = OneRepMaxCalculator.calculate(
-                bestPreviousSet.weightKg,
-                bestPreviousSet.reps,
-                oneRmFormula,
-                maxReps = maxRepsForE1Rm
-            )
-            if (raw.isFinite() && raw > 0.0) (raw * 10.0).roundToInt() / 10.0 else null
-        } else null
+        val previousE1Rm = bestPreviousSet?.let { best ->
+            val bestReps = best.reps ?: 0
+            if (best.weightKg > 0.0 && bestReps > 0) {
+                val raw = OneRepMaxCalculator.calculate(
+                    best.weightKg,
+                    bestReps,
+                    oneRmFormula,
+                    maxReps = maxRepsForE1Rm
+                )
+                if (raw.isFinite() && raw > 0.0) (raw * 10.0).roundToInt() / 10.0 else null
+            } else null
+        }
 
         // Standard increments based on movement & muscle
         val baseIncrement = when {

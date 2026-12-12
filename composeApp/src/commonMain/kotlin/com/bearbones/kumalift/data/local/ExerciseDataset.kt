@@ -3,6 +3,7 @@
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.IdStrings
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.ExerciseLoggingType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -57,6 +58,33 @@ object ExerciseDataset {
         }
         return null
     }
+
+    /**
+     * Explicit per-exercise logging type overrides keyed by dataset exercise ID.
+     * Absence defaults to [ExerciseLoggingType.REPS].
+     */
+    val loggingTypeOverrides: Map<String, ExerciseLoggingType> by lazy {
+        parseLoggingTypeOverrides(readExerciseLoggingTypeOverridesJson())
+    }
+
+    fun parseLoggingTypeOverrides(rawJson: String): Map<String, ExerciseLoggingType> {
+        val cleaned = rawJson.trim().removePrefix("\uFEFF")
+        if (cleaned.isBlank() || cleaned == "{}") return emptyMap()
+        return try {
+            jsonParser.decodeFromString<Map<String, String>>(cleaned)
+                .mapNotNull { (id, value) ->
+                    val type = runCatching { ExerciseLoggingType.valueOf(value.trim().uppercase()) }.getOrNull()
+                    if (id.isNotBlank() && type != null) id to type else null
+                }
+                .toMap()
+        } catch (e: Throwable) {
+            println("ERROR loading exercise_logging_type_overrides.json: ${e.message}")
+            emptyMap()
+        }
+    }
+
+    fun getLoggingTypeOverride(id: String): ExerciseLoggingType =
+        loggingTypeOverrides[id] ?: ExerciseLoggingType.REPS
 
     val indonesianInstructionsPayload: ExercisesIdPayload? by lazy {
         try {

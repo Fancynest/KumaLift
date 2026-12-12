@@ -21,4 +21,12 @@ data class PersonalRecord(
 
     val isBodyweightRepsPr: Boolean
         get() = !isTimedPr && weightKg <= 0.0 && reps > 0
+
+    companion object {
+        const val TIER_MAX_HOLD = "Max Hold"
+        const val TIER_LEGACY_DURATION = "Duration PR"
+
+        fun isTimedPrTier(prTier: String): Boolean =
+            prTier == TIER_MAX_HOLD || prTier == TIER_LEGACY_DURATION
+    }
 }

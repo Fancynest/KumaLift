@@ -211,7 +211,7 @@ class DataBackupManager(
         payload.workouts.forEach { w ->
             w.exercises.forEach { we ->
                 we.sets.forEach { s ->
-                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.reps},${s.isCompleted},${s.rpe ?: ""},${s.durationSeconds ?: ""}\n")
+                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.reps ?: ""},${s.isCompleted},${s.rpe ?: ""},${s.durationSeconds ?: ""}\n")
                 }
             }
         }
@@ -452,24 +452,25 @@ class DataBackupManager(
 
                     val existingPrs = databaseRepo.getAllPersonalRecords()
                         .associateBy {
-                            if (it.prTier == "Duration PR" || it.prTier == "Max Reps PR") {
-                                "${it.exerciseId}_${it.prTier}"
-                            } else {
-                                "${it.exerciseId}_${it.reps}"
+                            when {
+                                it.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(it.prTier) -> "${it.exerciseId}_max_hold"
+                                it.prTier == "Max Reps PR" -> "${it.exerciseId}_${it.prTier}"
+                                else -> "${it.exerciseId}_${it.reps}"
                             }
                         }
                         .toMutableMap()
                     backup.personalRecords.forEach { pr ->
-                        val key = if (pr.prTier == "Duration PR" || pr.prTier == "Max Reps PR") {
-                            "${pr.exerciseId}_${pr.prTier}"
-                        } else {
-                            "${pr.exerciseId}_${pr.reps}"
+                        val isTimed = pr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)
+                        val key = when {
+                            isTimed -> "${pr.exerciseId}_max_hold"
+                            pr.prTier == "Max Reps PR" -> "${pr.exerciseId}_${pr.prTier}"
+                            else -> "${pr.exerciseId}_${pr.reps}"
                         }
                         val existing = existingPrs[key]
-                        val isBetter = existing == null || when (pr.prTier) {
-                            "Duration PR" -> (pr.durationSeconds ?: 0) > (existing.durationSeconds ?: 0) ||
+                        val isBetter = existing == null || when {
+                            isTimed -> (pr.durationSeconds ?: 0) > (existing.durationSeconds ?: 0) ||
                                 ((pr.durationSeconds ?: 0) == (existing.durationSeconds ?: 0) && pr.weightKg > existing.weightKg)
-                            "Max Reps PR" -> pr.reps > existing.reps
+                            pr.prTier == "Max Reps PR" -> pr.reps > existing.reps
                             else -> pr.weightKg > existing.weightKg
                         }
                         if (isBetter) {

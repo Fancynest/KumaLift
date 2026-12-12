@@ -42,6 +42,12 @@ enum class ExperienceLevel {
 }
 
 @Serializable
+enum class ExerciseLoggingType {
+    REPS,
+    TIME;
+}
+
+@Serializable
 data class Exercise(
     val id: String,
     val name: String,
@@ -63,59 +69,34 @@ data class Exercise(
     val thumbnailUrl: String? = null,
     val attribution: String = "© Gym visual",
     val pinnedNote: String = "",
+    val loggingType: ExerciseLoggingType = ExerciseLoggingType.REPS,
     val isIsometric: Boolean = false
 ) {
     /**
-     * Returns true for static isometric hold exercises tracked by seconds (`SEC`) instead of reps.
+     * Resolves the effective logging mode from explicit model/persisted configuration
+     * or the curated dataset override file (never by runtime name guessing).
      */
-    fun isIsometricTimed(): Boolean = resolveIsometricFlag(id, name, isIsometric)
+    fun effectiveLoggingType(): ExerciseLoggingType = resolveLoggingType(
+        exerciseId = id,
+        declaredType = loggingType,
+        legacyIsIsometric = isIsometric
+    )
+
+    /**
+     * Returns true for exercises tracked by hold duration ([ExerciseLoggingType.TIME]) instead of reps.
+     */
+    fun isIsometricTimed(): Boolean = effectiveLoggingType() == ExerciseLoggingType.TIME
 
     companion object {
-        val ISOMETRIC_BUILTIN_IDS: Set<String> = setOf(
-            "0020", // Balance Board
-            "0705", // Side Bridge V. 2
-            "1297", // Isometric Chest Squeeze
-            "1362", // Sphinx
-            "2135", // Weighted Front Plank
-            "3296", // Front Lever
-            "3297", // Back Lever
-            "3298", // Straddle Planche
-            "3299", // Full Planche
-            "3300", // Lean Planche
-            "3301", // Frog Planche
-            "3303", // Flag
-            "3314", // Straddle Maltese
-            "3315", // Full Maltese
-            "3419", // L-sit On Floor
-            "3544", // Bodyweight Incline Side Plank
-            "3665"  // Power Point Plank
-        )
-
-        private val ISOMETRIC_NAME_REGEX = Regex(
-            """(?i)\b(plank|wall\s*sit|dead\s*hang|l-?sit|hollow(\s+body)?\s+hold|isometric|hold)\b"""
-        )
-        private val DYNAMIC_HOLD_EXCLUSION_REGEX = Regex(
-            """(?i)\b(twist|tap|lift|raise|push-?up|adduction|abduction|fly|wipers|reps|clean|press|curl|row|stretch|pulldown)\b"""
-        )
-
-        fun looksLikeIsometricHoldName(name: String): Boolean {
-            val trimmed = name.trim()
-            if (trimmed.isEmpty()) return false
-            if (trimmed.startsWith("Lever ", ignoreCase = true)) return false
-            return ISOMETRIC_NAME_REGEX.containsMatchIn(trimmed) &&
-                !DYNAMIC_HOLD_EXCLUSION_REGEX.containsMatchIn(trimmed)
-        }
-
-        fun resolveIsometricFlag(
+        fun resolveLoggingType(
             exerciseId: String,
-            exerciseName: String,
-            persistedFlag: Boolean = false
-        ): Boolean {
-            if (persistedFlag) return true
-            if (exerciseId in ISOMETRIC_BUILTIN_IDS) return true
-            // Auto-detect isometric hold names for custom or uncataloged exercises without overriding curated built-in reps exercises
-            return (exerciseId.startsWith("custom_") || exerciseId.isBlank()) &&
-                looksLikeIsometricHoldName(exerciseName)
+            declaredType: ExerciseLoggingType = ExerciseLoggingType.REPS,
+            legacyIsIsometric: Boolean = false
+        ): ExerciseLoggingType {
+            if (declaredType == ExerciseLoggingType.TIME || legacyIsIsometric) {
+                return ExerciseLoggingType.TIME
+            }
+            return com.bearbones.kumalift.data.local.ExerciseDataset.getLoggingTypeOverride(exerciseId)
         }
     }
     fun getEffectiveSteps(

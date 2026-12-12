@@ -1,0 +1,84 @@
+-- Migration v1 -> v2:
+-- 1) Explicit loggingType ('REPS' | 'TIME') on workout_exercises and custom_exercises
+-- 2) Nullable sets.reps (mutually exclusive with sets.durationSeconds; preserve existing REPS rows untouched)
+-- 3) Nullable routine_exercises.targetReps (mutually exclusive with targetDurationSeconds)
+
+ALTER TABLE workout_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';
+UPDATE workout_exercises SET loggingType = 'TIME' WHERE isIsometric = 1;
+
+ALTER TABLE custom_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';
+UPDATE custom_exercises SET loggingType = 'TIME' WHERE isIsometric = 1;
+
+CREATE TABLE sets_new (
+    id TEXT NOT NULL PRIMARY KEY,
+    workoutExerciseId TEXT NOT NULL,
+    workoutId TEXT NOT NULL,
+    setNumber INTEGER NOT NULL,
+    setType TEXT NOT NULL,
+    weightKg REAL NOT NULL,
+    reps INTEGER,
+    isCompleted INTEGER NOT NULL DEFAULT 0,
+    rpe REAL,
+    rir INTEGER,
+    targetWeightKg REAL,
+    targetReps INTEGER,
+    previousWeightKg REAL,
+    previousReps INTEGER,
+    heartRateBpm INTEGER,
+    completedAtEpochMs INTEGER,
+    isPr INTEGER NOT NULL DEFAULT 0,
+    durationSeconds INTEGER DEFAULT NULL,
+    FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
+);
+
+INSERT INTO sets_new (
+    id, workoutExerciseId, workoutId, setNumber, setType,
+    weightKg, reps, isCompleted, rpe, rir, targetWeightKg, targetReps,
+    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr, durationSeconds
+)
+SELECT
+    id, workoutExerciseId, workoutId, setNumber, setType,
+    weightKg,
+    CASE WHEN durationSeconds IS NOT NULL AND durationSeconds > 0 THEN NULL ELSE reps END,
+    isCompleted, rpe, rir, targetWeightKg,
+    CASE WHEN durationSeconds IS NOT NULL AND durationSeconds > 0 THEN NULL ELSE targetReps END,
+    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr,
+    CASE WHEN durationSeconds IS NOT NULL AND durationSeconds > 0 THEN durationSeconds ELSE NULL END
+FROM sets;
+
+DROP INDEX IF EXISTS idx_sets_we;
+DROP INDEX IF EXISTS idx_sets_workout;
+DROP TABLE sets;
+ALTER TABLE sets_new RENAME TO sets;
+CREATE INDEX idx_sets_we ON sets(workoutExerciseId);
+CREATE INDEX idx_sets_workout ON sets(workoutId);
+
+CREATE TABLE routine_exercises_new (
+    id TEXT NOT NULL PRIMARY KEY,
+    routineId TEXT NOT NULL,
+    exerciseId TEXT NOT NULL,
+    orderIndex INTEGER NOT NULL,
+    targetSets INTEGER NOT NULL DEFAULT 3,
+    targetReps INTEGER DEFAULT 8,
+    targetWeightKg REAL,
+    restTimerSeconds INTEGER NOT NULL DEFAULT 90,
+    setConfigsJson TEXT NOT NULL DEFAULT '',
+    targetDurationSeconds INTEGER DEFAULT NULL,
+    FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE
+);
+
+INSERT INTO routine_exercises_new (
+    id, routineId, exerciseId, orderIndex, targetSets, targetReps,
+    targetWeightKg, restTimerSeconds, setConfigsJson, targetDurationSeconds
+)
+SELECT
+    id, routineId, exerciseId, orderIndex, targetSets,
+    CASE WHEN targetDurationSeconds IS NOT NULL AND targetDurationSeconds > 0 THEN NULL ELSE targetReps END,
+    targetWeightKg, restTimerSeconds, setConfigsJson,
+    CASE WHEN targetDurationSeconds IS NOT NULL AND targetDurationSeconds > 0 THEN targetDurationSeconds ELSE NULL END
+FROM routine_exercises;
+
+DROP INDEX IF EXISTS idx_routine_exercises_routine;
+DROP TABLE routine_exercises;
+ALTER TABLE routine_exercises_new RENAME TO routine_exercises;
+CREATE INDEX idx_routine_exercises_routine ON routine_exercises(routineId);

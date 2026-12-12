@@ -12,9 +12,13 @@ import com.bearbones.kumalift.database.KumaDatabase
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.ExerciseLoggingType
 import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.PrMetricType
+import com.bearbones.kumalift.domain.model.RoutineBlueprint
+import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
+import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.SecuritySettings
 import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.TrainingGoal
@@ -605,34 +609,37 @@ class BugRegressionAndroidTests {
 
     @Test
     fun bug021_audioStreamRoutingAndBatchWorkoutRoutineReads() {
-        // 1. Foreground timer & previews honor Media stream (Bluetooth/In-App Volume) unless Media is 0 & Alarm > 0
-        assertFalse(
-            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
-                preferAlarmStream = false,
-                alarmVolume = 5,
-                mediaVolume = 8
-            )
-        )
+        // 1. In-app audio & previews route through independent USAGE_ALARM whenever alarm > 0,
+        // so raising/lowering device Media/System volume never alters or silences in-app volume %.
         assertTrue(
             com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
-                preferAlarmStream = false,
                 alarmVolume = 5,
                 mediaVolume = 0
             )
         )
-        // Background / locked timer prefers Alarm stream, but falls back to Media if Alarm is 0 & Media > 0
         assertTrue(
             com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
-                preferAlarmStream = true,
+                alarmVolume = 5,
+                mediaVolume = 1
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
                 alarmVolume = 5,
                 mediaVolume = 8
             )
         )
+        // Falls back to Media stream only when phone Alarm stream is muted (0) while Media > 0
         assertFalse(
             com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
-                preferAlarmStream = true,
                 alarmVolume = 0,
                 mediaVolume = 8
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
+                alarmVolume = 0,
+                mediaVolume = 0
             )
         )
 
@@ -807,7 +814,7 @@ class BugRegressionAndroidTests {
         kotlin.test.assertNotNull(durPr)
         val reloadedPr = migratedRepo.getAllPersonalRecords().single { it.exerciseId == customTimed.id }
         assertEquals(90, reloadedPr.durationSeconds)
-        assertEquals("Duration PR", reloadedPr.prTier)
+        assertEquals(com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD, reloadedPr.prTier)
 
         val pushup = Exercise(
             id = "ex_bw_pushup",
@@ -833,7 +840,7 @@ class BugRegressionAndroidTests {
                             id = "s_ws_1",
                             setNumber = 1,
                             weightKg = 0.0,
-                            reps = 0,
+                            reps = null,
                             durationSeconds = 90,
                             isCompleted = true,
                             isPr = true
@@ -844,14 +851,17 @@ class BugRegressionAndroidTests {
         )
         migratedRepo.saveCompletedWorkout(workout)
         val reloadedSet = migratedRepo.getCompletedWorkouts().single().exercises.single().sets.single()
+        assertNull(reloadedSet.reps)
         assertEquals(90, reloadedSet.durationSeconds)
+        assertTrue(reloadedSet.hasValidMetricInvariant)
         assertTrue(reloadedSet.isPr)
 
-        // Merge backup with longer Duration PR (120s > 90s) and higher Max Reps PR (35 > 25)
+        // Merge backup with legacy "Duration PR" label (120s > 90s) and higher Max Reps PR (35 > 25)
         val backupMgr = DataBackupManager(migratedRepo)
         val exportedJson = backupMgr.exportJson(UserSettings())
         val upgradedJson = exportedJson
             .replace("\"durationSeconds\": 90", "\"durationSeconds\": 120")
+            .replace("\"prTier\": \"Max Hold\"", "\"prTier\": \"Duration PR\"")
             .replace("\"reps\": 25", "\"reps\": 35")
         val mergeRes = backupMgr.importBackup(
             jsonString = upgradedJson,
@@ -862,8 +872,29 @@ class BugRegressionAndroidTests {
         )
         assertTrue(mergeRes.success)
         val mergedPrs = migratedRepo.getAllPersonalRecords()
-        assertEquals(120, mergedPrs.single { it.exerciseId == customTimed.id }.durationSeconds)
+        val mergedTimedPr = mergedPrs.single { it.exerciseId == customTimed.id }
+        assertEquals(120, mergedTimedPr.durationSeconds)
+        assertEquals(com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD, mergedTimedPr.prTier)
         assertEquals(35, mergedPrs.single { it.exerciseId == pushup.id }.reps)
+
+        // Updating custom exercise loggingType TIME -> REPS persists while preserving prior TIME history
+        val exRepo = com.bearbones.kumalift.data.repository.ExerciseRepository(
+            initialExercises = migratedRepo.getAllCustomExercises(),
+            databaseRepo = migratedRepo
+        )
+        exRepo.updateCustomExercise(
+            exerciseId = customTimed.id,
+            name = customTimed.name,
+            primaryMuscle = customTimed.primaryMuscle,
+            equipment = customTimed.equipment,
+            loggingType = ExerciseLoggingType.REPS
+        )
+        val reloadedUpdatedCustom = migratedRepo.getAllCustomExercises().single { it.id == customTimed.id }
+        assertEquals(ExerciseLoggingType.REPS, reloadedUpdatedCustom.effectiveLoggingType())
+        assertFalse(reloadedUpdatedCustom.isIsometric)
+        val preservedWorkoutSet = migratedRepo.getCompletedWorkouts().single().exercises.single().sets.single()
+        assertEquals(90, preservedWorkoutSet.durationSeconds)
+        assertNull(preservedWorkoutSet.reps)
         legacyDriver.close()
     }
 
@@ -877,5 +908,151 @@ class BugRegressionAndroidTests {
         assertTrue(gain20 in 0.40f..0.50f)
         assertTrue(gain50 > 0.65f && gain50 < gain80)
         assertTrue(gain80 < 1.0f)
+    }
+
+    @Test
+    fun sqlDelightV1ToV2MigrationPreservesExistingRepsSetsAndSupportsNullableTimeTargets() {
+        val v1Driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        listOf(
+            """
+            CREATE TABLE workouts (
+                id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, splitType TEXT NOT NULL,
+                startTimeEpochMs INTEGER NOT NULL, endTimeEpochMs INTEGER,
+                durationSeconds INTEGER NOT NULL, sessionRpe REAL, notes TEXT,
+                isFinished INTEGER NOT NULL DEFAULT 0, avgHeartRateBpm INTEGER,
+                peakHeartRateBpm INTEGER, activeCaloriesKcal REAL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE workout_exercises (
+                id TEXT NOT NULL PRIMARY KEY, workoutId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                exerciseName TEXT NOT NULL, primaryMuscle TEXT NOT NULL, equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, orderIndex INTEGER NOT NULL, pinnedNote TEXT,
+                isIsometric INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (workoutId) REFERENCES workouts(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE sets (
+                id TEXT NOT NULL PRIMARY KEY, workoutExerciseId TEXT NOT NULL, workoutId TEXT NOT NULL,
+                setNumber INTEGER NOT NULL, setType TEXT NOT NULL, weightKg REAL NOT NULL,
+                reps INTEGER NOT NULL, isCompleted INTEGER NOT NULL DEFAULT 0, rpe REAL, rir INTEGER,
+                targetWeightKg REAL, targetReps INTEGER, previousWeightKg REAL, previousReps INTEGER,
+                heartRateBpm INTEGER, completedAtEpochMs INTEGER, isPr INTEGER NOT NULL DEFAULT 0,
+                durationSeconds INTEGER DEFAULT NULL,
+                FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            "CREATE INDEX idx_sets_we ON sets(workoutExerciseId);",
+            "CREATE INDEX idx_sets_workout ON sets(workoutId);",
+            """
+            CREATE TABLE personal_records (
+                id TEXT NOT NULL PRIMARY KEY, exerciseId TEXT NOT NULL, exerciseName TEXT NOT NULL,
+                weightKg REAL NOT NULL, reps INTEGER NOT NULL, estimated1RmKg REAL NOT NULL,
+                dateAchievedEpochMs INTEGER NOT NULL, deltaWeightKg REAL NOT NULL,
+                prTier TEXT NOT NULL, sourceSetId TEXT, durationSeconds INTEGER DEFAULT NULL
+            );
+            """.trimIndent(),
+            "CREATE INDEX idx_prs_exercise ON personal_records(exerciseId);",
+            """
+            CREATE TABLE custom_exercises (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, primaryMuscle TEXT NOT NULL,
+                secondaryMuscles TEXT NOT NULL DEFAULT '', equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, defaultIncrementKg REAL NOT NULL DEFAULT 2.5,
+                pinnedNote TEXT, createdAtEpochMs INTEGER NOT NULL,
+                isIsometric INTEGER NOT NULL DEFAULT 0
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routines (
+                id TEXT NOT NULL PRIMARY KEY, programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default',
+                title TEXT NOT NULL, splitCategory TEXT NOT NULL, muscleFocus TEXT NOT NULL,
+                estimatedDurationMinutes INTEGER NOT NULL, targetRpeTier TEXT NOT NULL,
+                plannedSetsPerExercise INTEGER NOT NULL, isCustom INTEGER NOT NULL DEFAULT 1,
+                createdAtEpochMs INTEGER NOT NULL, scheduledDays TEXT NOT NULL DEFAULT '',
+                presetKey TEXT DEFAULT NULL, isUserRenamed INTEGER NOT NULL DEFAULT 0,
+                sharedByCreator TEXT DEFAULT NULL, sharedSourceTitle TEXT DEFAULT NULL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routine_exercises (
+                id TEXT NOT NULL PRIMARY KEY, routineId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                orderIndex INTEGER NOT NULL, targetSets INTEGER NOT NULL DEFAULT 3,
+                targetReps INTEGER NOT NULL DEFAULT 8, targetWeightKg REAL,
+                restTimerSeconds INTEGER NOT NULL DEFAULT 90, setConfigsJson TEXT NOT NULL DEFAULT '',
+                targetDurationSeconds INTEGER DEFAULT NULL,
+                FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            "CREATE INDEX idx_routine_exercises_routine ON routine_exercises(routineId);"
+        ).forEach { ddl -> v1Driver.execute(null, ddl, 0) }
+
+        v1Driver.execute(null, "INSERT INTO workouts VALUES ('w1', 'Push', 'PPL', 1700000000000, 1700003600000, 3600, NULL, NULL, 1, NULL, NULL, NULL);", 0)
+        v1Driver.execute(null, "INSERT INTO workout_exercises VALUES ('we_reps', 'w1', '0025', 'Bench Press', 'CHEST', 'BARBELL', 'COMPOUND', 0, NULL, 0);", 0)
+        v1Driver.execute(null, "INSERT INTO workout_exercises VALUES ('we_time', 'w1', 'custom_plank', 'Plank Hold', 'CORE', 'BODYWEIGHT', 'ISOLATION', 1, NULL, 1);", 0)
+        v1Driver.execute(null, "INSERT INTO sets VALUES ('s_reps_old', 'we_reps', 'w1', 1, 'NORMAL', 80.0, 10, 1, NULL, NULL, 80.0, 10, NULL, NULL, NULL, 1700001000000, 0, NULL);", 0)
+        v1Driver.execute(null, "INSERT INTO sets VALUES ('s_time_old', 'we_time', 'w1', 1, 'NORMAL', 0.0, 0, 1, NULL, NULL, 0.0, NULL, NULL, NULL, NULL, 1700002000000, 0, 60);", 0)
+        v1Driver.execute(null, "INSERT INTO custom_exercises VALUES ('custom_plank', 'Plank Hold', 'CORE', '', 'BODYWEIGHT', 'ISOLATION', 2.5, NULL, 1700000000000, 1);", 0)
+        v1Driver.execute(null, "INSERT INTO custom_exercises VALUES ('custom_curl', 'Strict Curl', 'ARMS', '', 'DUMBBELL', 'ISOLATION', 2.5, NULL, 1700000000000, 0);", 0)
+        v1Driver.execute(null, "INSERT INTO routines VALUES ('r1', 'program_hypertrophy_default', 'Full Body', 'Custom', 'FULL_BODY', 45, 'moderate', 3, 1, 1700000000000, '', NULL, 0, NULL, NULL);", 0)
+        v1Driver.execute(null, "INSERT INTO routine_exercises VALUES ('re_reps', 'r1', '0025', 0, 3, 12, 80.0, 90, '', NULL);", 0)
+        v1Driver.execute(null, "INSERT INTO routine_exercises VALUES ('re_time', 'r1', 'custom_plank', 1, 3, 0, NULL, 60, '', 45);", 0)
+
+        KumaDatabase.Schema.migrate(v1Driver, 1, 2)
+        KumaDatabaseMigration.configureAndMigrate(v1Driver)
+
+        val migratedRepo = KumaDatabaseRepository(KumaDatabase(v1Driver))
+        val workouts = migratedRepo.getCompletedWorkouts()
+        val oldRepsSet = workouts.single().exercises.first { it.id == "we_reps" }.sets.single()
+        assertEquals(10, oldRepsSet.reps)
+        assertNull(oldRepsSet.durationSeconds)
+        assertTrue(oldRepsSet.hasValidMetricInvariant)
+
+        val oldTimeWe = workouts.single().exercises.first { it.id == "we_time" }
+        assertEquals(ExerciseLoggingType.TIME, oldTimeWe.exercise.effectiveLoggingType())
+        val oldTimeSet = oldTimeWe.sets.single()
+        assertNull(oldTimeSet.reps)
+        assertEquals(60, oldTimeSet.durationSeconds)
+        assertTrue(oldTimeSet.hasValidMetricInvariant)
+
+        val customExs = migratedRepo.getAllCustomExercises().associateBy { it.id }
+        assertEquals(ExerciseLoggingType.TIME, customExs["custom_plank"]?.effectiveLoggingType())
+        assertEquals(ExerciseLoggingType.REPS, customExs["custom_curl"]?.effectiveLoggingType())
+
+        val bench = Exercise("0025", "Bench Press", MuscleGroup.CHEST, equipment = Equipment.BARBELL)
+        val routine = migratedRepo.getAllCustomRoutines { id ->
+            if (id == "0025") bench else customExs[id]
+        }.single()
+        val reReps = routine.exerciseConfigs.first { it.exercise.id == "0025" }
+        val reTime = routine.exerciseConfigs.first { it.exercise.id == "custom_plank" }
+        assertEquals(12, reReps.targetReps)
+        assertNull(reReps.targetDurationSeconds)
+        assertNull(reTime.targetReps)
+        assertEquals(45, reTime.targetDurationSeconds)
+
+        // Writing new nullable-metric TIME set + routine round-trips cleanly against v2 schema
+        migratedRepo.saveCustomRoutine(
+            RoutineBlueprint(
+                id = "r_v2",
+                title = "Timed Routine",
+                splitCategory = "Core",
+                muscleFocus = "CORE",
+                exerciseTemplates = listOf(customExs.getValue("custom_plank")),
+                exerciseConfigs = listOf(
+                    RoutineExerciseConfig(
+                        exercise = customExs.getValue("custom_plank"),
+                        targetSets = 2,
+                        targetReps = null,
+                        targetDurationSeconds = 50,
+                        setConfigs = listOf(RoutineSetConfig(setNumber = 1, targetReps = null, targetDurationSeconds = 50))
+                    )
+                )
+            )
+        )
+        val reloadedV2 = migratedRepo.getAllCustomRoutines { customExs[it] }.first { it.id == "r_v2" }
+        assertNull(reloadedV2.exerciseConfigs.single().targetReps)
+        assertEquals(50, reloadedV2.exerciseConfigs.single().targetDurationSeconds)
+
+        v1Driver.close()
     }
 }

@@ -143,6 +143,7 @@ import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
 import com.bearbones.kumalift.core.timer.RestTimer
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.formatHoldDurationCompact
 import com.bearbones.kumalift.data.repository.ExerciseRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
@@ -770,6 +771,48 @@ fun ActiveWorkoutLoggerScreen(
 
                     // Exercise Cards List
                     items(workout.exercises, key = { it.id }) { we ->
+                        val handleSetCompleted: (String) -> Unit = { setId ->
+                            val updatedExercise = workoutRepository.activeWorkout.value?.exercises
+                                ?.find { it.id == we.id || it.exercise.id == we.exercise.id }
+                            val updatedSet = updatedExercise?.sets?.find { it.id == setId }
+                            val isPr = updatedSet?.isPr == true
+                            SoundManager.trigger(
+                                if (isPr) SoundEvent.PR else SoundEvent.SET_DONE,
+                                settings
+                            )
+
+                            if (settings.logging.restTimerAutoStart) {
+                                val liveExercise = updatedExercise ?: we
+                                val completedSet = updatedSet ?: liveExercise.sets.firstOrNull { it.id == setId }
+                                val durationSec = completedSet?.restTimerSeconds?.takeIf { it > 0 }
+                                    ?: liveExercise.restTimerSeconds.takeIf { it > 0 }
+                                    ?: if (settings.logging.restTimerSeparateByType) {
+                                        if (liveExercise.exercise.movementType == MovementType.COMPOUND) {
+                                            settings.logging.restTimerCompoundSec
+                                        } else {
+                                            settings.logging.restTimerIsolationSec
+                                        }
+                                    } else {
+                                        settings.logging.restTimerDefaultSec
+                                    }
+                                restTimer.start(durationSec.coerceAtLeast(1), liveExercise.exercise.name)
+                            }
+
+                            if (settings.logging.smartSupersetScrolling) {
+                                val liveWorkout = workoutRepository.activeWorkout.value ?: workout
+                                val targetExIdx = findNextSupersetScrollTargetIndex(
+                                    exercises = liveWorkout.exercises,
+                                    currentExerciseId = we.id
+                                )
+                                if (targetExIdx != null) {
+                                    val headerCount = 2 + if (liveWorkout.title.contains("[Deload]", ignoreCase = true)) 1 else 0
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(headerCount + targetExIdx)
+                                    }
+                                }
+                            }
+                        }
+
                         Box(modifier = Modifier.animateItem()) {
                             ExerciseLoggingCard(
                                 workoutExercise = we,
@@ -781,75 +824,42 @@ fun ActiveWorkoutLoggerScreen(
                                         exerciseId = we.id,
                                         setId = setId,
                                         currentHeartRateBpm = currentBleBpm
-                                ) { completed ->
-                                    if (completed) {
-                                        val updatedExercise = workoutRepository.activeWorkout.value?.exercises
-                                            ?.find { it.id == we.id || it.exercise.id == we.exercise.id }
-                                        val updatedSet = updatedExercise?.sets?.find { it.id == setId }
-                                        val isPr = updatedSet?.isPr == true
-                                        SoundManager.trigger(
-                                            if (isPr) SoundEvent.PR else SoundEvent.SET_DONE,
-                                            settings
-                                        )
-
-                                        if (settings.logging.restTimerAutoStart) {
-                                            val liveExercise = updatedExercise ?: we
-                                            val completedSet = updatedSet ?: liveExercise.sets.firstOrNull { it.id == setId }
-                                            val durationSec = completedSet?.restTimerSeconds?.takeIf { it > 0 }
-                                                ?: liveExercise.restTimerSeconds.takeIf { it > 0 }
-                                                ?: if (settings.logging.restTimerSeparateByType) {
-                                                    if (liveExercise.exercise.movementType == MovementType.COMPOUND) {
-                                                        settings.logging.restTimerCompoundSec
-                                                    } else {
-                                                        settings.logging.restTimerIsolationSec
-                                                    }
-                                                } else {
-                                                    settings.logging.restTimerDefaultSec
-                                                }
-                                            restTimer.start(durationSec.coerceAtLeast(1), liveExercise.exercise.name)
-                                        }
-
-                                        if (settings.logging.smartSupersetScrolling) {
-                                            val liveWorkout = workoutRepository.activeWorkout.value ?: workout
-                                            val targetExIdx = findNextSupersetScrollTargetIndex(
-                                                exercises = liveWorkout.exercises,
-                                                currentExerciseId = we.id
-                                            )
-                                            if (targetExIdx != null) {
-                                                val headerCount = 2 + if (liveWorkout.title.contains("[Deload]", ignoreCase = true)) 1 else 0
-                                                coroutineScope.launch {
-                                                    listState.animateScrollToItem(headerCount + targetExIdx)
-                                                }
-                                            }
+                                    ) { completed ->
+                                        if (completed) handleSetCompleted(setId)
+                                    }
+                                },
+                                onUpdateSet = { setId, weight, reps ->
+                                    workoutRepository.updateSet(we.id, setId, weight, reps)
+                                },
+                                onUpdateSetDuration = { setId, sec ->
+                                    workoutRepository.updateSetDuration(we.id, setId, sec)
+                                },
+                                onUpdateSetType = { setId, setType ->
+                                    workoutRepository.updateSetType(we.id, setId, setType)
+                                },
+                                onUpdateSetRpe = { setId, rpe ->
+                                    workoutRepository.updateSetRpe(we.id, setId, rpe)
+                                },
+                                onUpdateSetPrevious = { setId, prevW, prevR ->
+                                    workoutRepository.updateSetPrevious(we.id, setId, prevW, prevR)
+                                },
+                                onUpdateSetPreviousDuration = { setId, prevW, prevDur ->
+                                    workoutRepository.updateSetPrevious(we.id, setId, prevW, null, prevDur)
+                                },
+                                onStartHoldCountdown = { setId, sec ->
+                                    workoutRepository.startHoldCountdown(we.id, setId, sec)
+                                },
+                                onPauseHoldCountdown = { workoutRepository.pauseHoldCountdown() },
+                                onResumeHoldCountdown = { workoutRepository.resumeHoldCountdown() },
+                                onFinishHoldEarly = {
+                                    val targetSetId = holdTimerState.setId
+                                    workoutRepository.finishHoldCountdownEarly(currentHeartRateBpm = currentBleBpm) { completed ->
+                                        if (completed && targetSetId.isNotBlank()) {
+                                            handleSetCompleted(targetSetId)
                                         }
                                     }
-                                }
-                            },
-                            onUpdateSet = { setId, weight, reps ->
-                                workoutRepository.updateSet(we.id, setId, weight, reps)
-                            },
-                            onUpdateSetDuration = { setId, sec ->
-                                workoutRepository.updateSetDuration(we.id, setId, sec)
-                            },
-                            onUpdateSetType = { setId, setType ->
-                                workoutRepository.updateSetType(we.id, setId, setType)
-                            },
-                            onUpdateSetRpe = { setId, rpe ->
-                                workoutRepository.updateSetRpe(we.id, setId, rpe)
-                            },
-                            onUpdateSetPrevious = { setId, prevW, prevR ->
-                                workoutRepository.updateSetPrevious(we.id, setId, prevW, prevR)
-                            },
-                            onUpdateSetPreviousDuration = { setId, prevW, prevDur ->
-                                workoutRepository.updateSetPrevious(we.id, setId, prevW, null, prevDur)
-                            },
-                            onStartHoldCountdown = { setId, sec ->
-                                workoutRepository.startHoldCountdown(we.id, setId, sec)
-                            },
-                            onPauseHoldCountdown = { workoutRepository.pauseHoldCountdown() },
-                            onResumeHoldCountdown = { workoutRepository.resumeHoldCountdown() },
-                            onFinishHoldEarly = { workoutRepository.finishHoldCountdownEarly() },
-                            onCancelHoldCountdown = { workoutRepository.cancelHoldCountdown() },
+                                },
+                                onCancelHoldCountdown = { workoutRepository.cancelHoldCountdown() },
                             onUpdateRestTimer = { newRest ->
                                 workoutRepository.updateExerciseRestTimer(we.id, newRest)
                             },
@@ -1264,7 +1274,7 @@ fun ExerciseLoggingCard(
     previousSessionSets: List<SetLog> = emptyList(),
     holdTimerState: com.bearbones.kumalift.core.timer.HoldCountdownState = com.bearbones.kumalift.core.timer.HoldCountdownState(),
     onToggleSet: (String) -> Unit,
-    onUpdateSet: (String, Double, Int) -> Unit,
+    onUpdateSet: (String, Double, Int?) -> Unit,
     onUpdateSetDuration: (String, Int) -> Unit = { _, _ -> },
     onUpdateSetType: (String, SetType) -> Unit,
     onUpdateSetRpe: (String, Double?) -> Unit,
@@ -1342,7 +1352,7 @@ fun ExerciseLoggingCard(
         ExerciseRestTimerDialog(
             exerciseName = workoutExercise.exercise.name,
             initialExerciseSeconds = workoutExercise.restTimerSeconds,
-            sets = workoutExercise.sets.map { Triple(it.id, it.setNumber, it.reps) },
+            sets = workoutExercise.sets.map { Triple(it.id, it.setNumber, it.reps ?: 0) },
             initialSetTimers = workoutExercise.sets.associate { it.id to (it.restTimerSeconds ?: workoutExercise.restTimerSeconds) },
             onDismiss = { showRestTimerModal = false },
             onConfirm = { exerciseSec, perSetTimers ->
@@ -1704,13 +1714,13 @@ fun ExerciseLoggingCard(
                     modifier = Modifier.weight(1.2f).padding(horizontal = colPadH)
                 )
                 KumaFitText(
-                    text = if (isTimed) s.durationSecColumnHeader else s.repsColumnHeader,
+                    text = if (isTimed) s.timeColumnHeader else s.repsColumnHeader,
                     maxLines = 1,
                     minFontSize = 8.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1.0f).padding(horizontal = colPadH)
+                    modifier = Modifier.weight(if (isTimed) 1.6f else 1.0f).padding(horizontal = colPadH)
                 )
                 if (settings.logging.trackIntensity) {
                     KumaFitText(
@@ -1745,12 +1755,16 @@ fun ExerciseLoggingCard(
                     settings = settings,
                     isTimed = isTimed,
                     isHoldingThisSet = isHoldingThisSet,
-                    holdTimerRemainingSec = if (isHoldingThisSet) holdTimerState.remainingSeconds else null,
-                    onToggle = { onToggleSet(set.id) },
+                    holdElapsedSec = if (isHoldingThisSet) holdTimerState.elapsedSeconds else null,
+                    holdTargetSec = if (isHoldingThisSet) holdTimerState.targetSeconds else null,
+                    onToggle = {
+                        if (isHoldingThisSet) onFinishHoldEarly() else onToggleSet(set.id)
+                    },
                     onWeightChange = { newWeight -> onUpdateSet(set.id, newWeight, set.reps) },
                     onRepsChange = { newReps -> onUpdateSet(set.id, set.weightKg, newReps) },
                     onDurationChange = { newSec -> onUpdateSetDuration(set.id, newSec) },
                     onStartHoldCountdown = { sec -> onStartHoldCountdown(set.id, sec) },
+                    onFinishActiveHold = onFinishHoldEarly,
                     onSetTypeChange = { newType -> onUpdateSetType(set.id, newType) },
                     onRpeChange = { newRpe -> onUpdateSetRpe(set.id, newRpe) },
                     onPreviousChange = { prevW, prevVal ->
@@ -1767,88 +1781,127 @@ fun ExerciseLoggingCard(
                 val isHoldActiveHere = holdTimerState.isActive && holdTimerState.workoutExerciseId == workoutExercise.id
                 val nextUncompleted = workoutExercise.sets.firstOrNull { !it.isCompleted }
                 if (isHoldActiveHere) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
+                    val targetCompact = formatHoldDurationCompact(holdTimerState.targetSeconds)
+                    val elapsedClock = com.bearbones.kumalift.features.timer.formatFloatingTimerClock(holdTimerState.elapsedSeconds)
+                    val reachedTarget = holdTimerState.hasReachedTarget
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(cardColors.accentFill.copy(alpha = 0.12f))
-                            .border(1.dp, cardColors.accentFill.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = cardColors.accentText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = s.holdTimerSetLabel(holdTimerState.setNumber),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = cardColors.accentText
-                                ),
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            .border(
+                                width = 1.dp,
+                                color = if (reachedTarget) KumaColors.RecoveryFresh else cardColors.accentFill.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(12.dp)
                             )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Timer,
+                                contentDescription = null,
+                                tint = if (reachedTarget) KumaColors.RecoveryFresh else cardColors.accentText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = s.holdTimerSetLabel(holdTimerState.setNumber),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = cardColors.accentText
+                                    ),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (reachedTarget) s.holdTargetReachedBadge else s.targetHoldLabel(targetCompact),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (reachedTarget) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (reachedTarget) KumaColors.RecoveryFresh else cardColors.textSecondary,
+                                        fontSize = 11.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
                             Text(
-                                text = com.bearbones.kumalift.features.timer.formatFloatingTimerClock(holdTimerState.remainingSeconds),
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                text = elapsedClock,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = cardColors.textPrimary,
+                                    color = if (reachedTarget) KumaColors.RecoveryFresh else cardColors.textPrimary,
                                     fontFeatureSettings = "tnum"
                                 )
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                if (holdTimerState.isRunning) onPauseHoldCountdown() else onResumeHoldCountdown()
-                            },
-                            modifier = Modifier.size(36.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = if (holdTimerState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (holdTimerState.isRunning) s.pause else s.play,
-                                tint = cardColors.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(PillShape)
-                                .background(cardColors.accentFill)
-                                .clickable(onClick = onFinishHoldEarly)
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = s.completeHoldNowAction(holdTimerState.elapsedSeconds),
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = cardColors.onAccentFill
+                            IconButton(
+                                onClick = {
+                                    if (holdTimerState.isRunning) onPauseHoldCountdown() else onResumeHoldCountdown()
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KumaColors.SurfaceContainerHigh)
+                            ) {
+                                Icon(
+                                    imageVector = if (holdTimerState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (holdTimerState.isRunning) s.pause else s.play,
+                                    tint = cardColors.textPrimary,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            )
-                        }
-                        IconButton(
-                            onClick = onCancelHoldCountdown,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = s.cancel,
-                                tint = cardColors.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(PillShape)
+                                    .background(cardColors.accentFill)
+                                    .clickable(onClick = onFinishHoldEarly)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                KumaFitText(
+                                    text = s.holdStopDoneAction(elapsedClock),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    minFontSize = 10.sp,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cardColors.onAccentFill,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            }
+                            IconButton(
+                                onClick = onCancelHoldCountdown,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = s.cancel,
+                                    tint = cardColors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                 } else if (nextUncompleted != null) {
-                    val targetSec = (nextUncompleted.durationSeconds ?: nextUncompleted.targetDurationSeconds ?: 45).coerceIn(1, 3600)
+                    val targetSec = (nextUncompleted.targetDurationSeconds ?: nextUncompleted.previousDurationSeconds ?: nextUncompleted.durationSeconds ?: 45).coerceIn(1, 3600)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1868,7 +1921,7 @@ fun ExerciseLoggingCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${s.startHoldCountdownAction} · #${nextUncompleted.setNumber} (${s.secondsShort(targetSec)})",
+                            text = "${s.holdStartAction} · #${nextUncompleted.setNumber} (${s.targetHoldLabel(formatHoldDurationCompact(targetSec))})",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = cardColors.accentText
@@ -1991,12 +2044,14 @@ fun SetRowItem(
     settings: UserSettings,
     isTimed: Boolean = exercise.isIsometricTimed(),
     isHoldingThisSet: Boolean = false,
-    holdTimerRemainingSec: Int? = null,
+    holdElapsedSec: Int? = null,
+    holdTargetSec: Int? = null,
     onToggle: () -> Unit,
     onWeightChange: (Double) -> Unit,
     onRepsChange: (Int) -> Unit,
     onDurationChange: (Int) -> Unit = {},
     onStartHoldCountdown: (Int) -> Unit = {},
+    onFinishActiveHold: () -> Unit = {},
     onSetTypeChange: (SetType) -> Unit,
     onRpeChange: (Double?) -> Unit,
     onPreviousChange: (Double?, Int?) -> Unit = { _, _ -> },
@@ -2006,7 +2061,8 @@ fun SetRowItem(
     val bg = if (set.isCompleted) KumaColors.SurfaceContainer.copy(alpha = 0.5f) else KumaColors.SurfaceContainer
     val unit = settings.units.weightUnit
     val displayWeight = UnitConverters.toDisplayWeight(set.weightKg, unit)
-    val effectiveDurationSec = (set.durationSeconds ?: set.targetDurationSeconds ?: 45).coerceIn(1, 3600)
+    val plannedTargetSec = (set.targetDurationSeconds ?: set.previousDurationSeconds ?: set.durationSeconds ?: 45).coerceIn(1, 3600)
+    val effectiveDurationSec = (set.durationSeconds ?: plannedTargetSec).coerceIn(1, 3600)
 
     var showWeightDialog by remember { mutableStateOf(false) }
     var showRepsDialog by remember { mutableStateOf(false) }
@@ -2069,7 +2125,7 @@ fun SetRowItem(
 
     if (showRepsDialog) {
         RepsInputDialog(
-            initialReps = set.reps,
+            initialReps = set.reps ?: 8,
             onDismiss = { showRepsDialog = false },
             onConfirm = { newReps ->
                 onRepsChange(newReps)
@@ -2135,6 +2191,7 @@ fun SetRowItem(
                 val prevText = if (isTimed) {
                     val prevDur = set.previousDurationSeconds
                     if (prevDur != null && prevDur > 0) {
+                        val durLabel = formatHoldDurationCompact(prevDur)
                         val prevW = set.previousWeightKg
                         if (prevW != null && prevW > 0.0) {
                             val prevDisp = NumberFormatUtils.formatDecimal(
@@ -2143,9 +2200,9 @@ fun SetRowItem(
                                 decimals = 2,
                                 trimTrailingZeros = true
                             )
-                            "$prevDisp × ${s.secondsShort(prevDur)}"
+                            "$prevDisp × $durLabel"
                         } else {
-                            s.secondsShort(prevDur)
+                            durLabel
                         }
                     } else "-"
                 } else if (set.previousWeightKg != null && set.previousReps != null) {
@@ -2223,46 +2280,175 @@ fun SetRowItem(
             )
         }
 
-        // Reps or Isometric Duration (SEC) input box
+        // Reps or TIME (Hold Target + Stopwatch / Manual Fallback) input box
         val activeColors = LocalKumaColors.current
-        Box(
-            modifier = Modifier
-                .weight(1.0f)
-                .padding(horizontal = colPadH)
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    if (isHoldingThisSet) activeColors.accentFill.copy(alpha = 0.22f)
-                    else KumaColors.SurfaceContainerHigh
-                )
-                .then(
-                    if (isHoldingThisSet) Modifier.border(1.dp, activeColors.accentFill, RoundedCornerShape(8.dp))
-                    else Modifier
-                )
-                .clickable {
-                    if (isTimed) showDurationDialog = true else showRepsDialog = true
+        if (isTimed) {
+            val activeElapsed = holdElapsedSec
+            val activeTarget = holdTargetSec ?: plannedTargetSec
+            val reachedTarget = activeElapsed != null && activeTarget > 0 && activeElapsed >= activeTarget
+            Row(
+                modifier = Modifier
+                    .weight(1.6f)
+                    .padding(horizontal = colPadH),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            when {
+                                isHoldingThisSet && reachedTarget -> KumaColors.RecoveryFresh.copy(alpha = 0.20f)
+                                isHoldingThisSet -> activeColors.accentFill.copy(alpha = 0.22f)
+                                else -> KumaColors.SurfaceContainerHigh
+                            }
+                        )
+                        .then(
+                            when {
+                                isHoldingThisSet && reachedTarget -> Modifier.border(1.dp, KumaColors.RecoveryFresh, RoundedCornerShape(8.dp))
+                                isHoldingThisSet -> Modifier.border(1.dp, activeColors.accentFill, RoundedCornerShape(8.dp))
+                                else -> Modifier
+                            }
+                        )
+                        .clickable {
+                            if (isHoldingThisSet) onFinishActiveHold() else showDurationDialog = true
+                        }
+                        .padding(horizontal = 3.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isHoldingThisSet && activeElapsed != null -> {
+                            KumaFitText(
+                                text = com.bearbones.kumalift.features.timer.formatFloatingTimerClock(activeElapsed),
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                minFontSize = 9.5.sp,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (reachedTarget) KumaColors.RecoveryFresh else activeColors.accentText,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
+                        set.isCompleted -> {
+                            KumaFitText(
+                                text = formatHoldDurationCompact(effectiveDurationSec),
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                minFontSize = 9.5.sp,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = KumaColors.TextWhite,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
+                        else -> {
+                            val hasCustomManualValue = set.durationSeconds != null && set.durationSeconds != plannedTargetSec
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                KumaFitText(
+                                    text = if (hasCustomManualValue) {
+                                        formatHoldDurationCompact(effectiveDurationSec)
+                                    } else {
+                                        s.targetLabel
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    minFontSize = 6.5.sp,
+                                    style = if (hasCustomManualValue) {
+                                        MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = KumaColors.TextWhite,
+                                            fontSize = 13.sp,
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    } else {
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            color = KumaColors.TextMuted,
+                                            fontSize = 8.5.sp,
+                                            lineHeight = 9.sp
+                                        )
+                                    }
+                                )
+                                KumaFitText(
+                                    text = formatHoldDurationCompact(plannedTargetSec),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    minFontSize = 7.5.sp,
+                                    style = if (hasCustomManualValue) {
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            color = KumaColors.TextMuted,
+                                            fontSize = 8.5.sp,
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    } else {
+                                        MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = KumaColors.TextSecondary,
+                                            fontSize = 13.sp,
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
-                .padding(horizontal = 2.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val cellText = when {
-                isHoldingThisSet && holdTimerRemainingSec != null ->
-                    com.bearbones.kumalift.features.timer.formatFloatingTimerClock(holdTimerRemainingSec)
-                isTimed -> s.secondsShort(effectiveDurationSec)
-                else -> "${set.reps}"
+
+                if (!set.isCompleted && !isHoldingThisSet) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 28.dp, height = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(activeColors.accentFill.copy(alpha = 0.18f))
+                            .border(1.dp, activeColors.accentFill.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .clickable { onStartHoldCountdown(plannedTargetSec) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = s.holdStartAction,
+                            tint = activeColors.accentText,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
             }
-            KumaFitText(
-                text = cellText,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                minFontSize = 9.5.sp,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = if (isHoldingThisSet) activeColors.accentText else KumaColors.TextWhite,
-                    fontFeatureSettings = "tnum"
+        } else {
+            Box(
+                modifier = Modifier
+                    .weight(1.0f)
+                    .padding(horizontal = colPadH)
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KumaColors.SurfaceContainerHigh)
+                    .clickable { showRepsDialog = true }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                KumaFitText(
+                    text = "${set.reps ?: 0}",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    minFontSize = 9.5.sp,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = KumaColors.TextWhite,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
-            )
+            }
         }
 
         // Intensity column (RPE or RIR if trackIntensity is enabled)

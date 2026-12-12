@@ -159,6 +159,7 @@ object IdStrings : AppStrings {
 
     // Create Exercise Form
     override val createExerciseTitle = "Buat Gerakan Baru"
+    override val editExerciseTitle = "Ubah Gerakan"
     override val exerciseNameLabel = "NAMA GERAKAN"
     override val exerciseNamePlaceholder = "misal: Incline Dumbbell Press"
     override val exerciseNameRequiredError = "Nama gerakan wajib diisi"
@@ -274,6 +275,7 @@ object IdStrings : AppStrings {
     override val prevColumnHeader = "LALU"
     override fun weightColumnHeader(unit: String) = unit.uppercase()
     override val repsColumnHeader = "REP"
+    override val timeColumnHeader = "WAKTU"
     override val rpeColumnHeader = "RPE"
     override val checkColumnHeader = "CEK"
     override val addSetButton = "Tambah Set"
@@ -1654,16 +1656,20 @@ object IdStrings : AppStrings {
 
     override val durationSecColumnHeader = "DTK"
     override val editDurationSecTitle = "Ubah Durasi Tahan (dtk)"
-    override val enterValidDurationHint = "Masukkan durasi antara 1 dan 3600 detik"
+    override val enterValidDurationHint = "Masukkan detik atau mm:ss (1–3600 dtk)"
     override val startHoldCountdownAction = "Mulai Tahan"
-    override val trackingModeLabel = "Tipe Pelacakan"
-    override val trackingWeightRepsTitle = "Beban & Repetisi"
-    override val trackingWeightRepsDesc = "Hitung jumlah repetisi selesai per set"
-    override val trackingIsometricSecTitle = "Durasi Isometrik (DTK)"
-    override val trackingIsometricDesc = "Catat detik tahan dengan countdown timer per set"
+    override val trackingModeLabel = "Bagaimana gerakan ini dicatat?"
+    override val trackingWeightRepsTitle = "Repetisi"
+    override val trackingWeightRepsDesc = "Catat beban dan jumlah repetisi per set"
+    override val trackingIsometricSecTitle = "Tahan (Durasi)"
+    override val trackingIsometricDesc = "Catat durasi tahan dengan stopwatch atau detik manual"
     override val maxRepsPrLabel = "PR Rep Terbanyak"
-    override val bestDurationPrLabel = "PR Durasi Terbaik"
+    override val bestDurationPrLabel = "Tahan Terlama"
     override fun holdTimerSetLabel(setNumber: Int) = "Tahan Set #$setNumber"
     override fun completeHoldNowAction(elapsedSec: Int) = "Catat ($elapsedSec dtk)"
+    override fun targetHoldLabel(durationText: String) = "Target $durationText"
+    override val holdStartAction = "Mulai"
+    override fun holdStopDoneAction(elapsedText: String) = "Stop & Selesai ($elapsedText)"
+    override val holdTargetReachedBadge = "Target tercapai"
     override fun durationRecordSummary(sec: Int, tier: String, date: String) = "$sec dtk · $tier · $date"
 }

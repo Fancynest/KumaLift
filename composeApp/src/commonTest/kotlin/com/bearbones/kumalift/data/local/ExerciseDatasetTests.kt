@@ -131,4 +131,32 @@ class ExerciseDatasetTests {
         assertTrue(idSteps.first().contains("Berbaring telentang"), "Indonesian step 1 should be in Indonesian: ${idSteps.first()}")
         assertTrue(enSteps.first().contains("Lie flat on your back"), "English step 1 should be in English: ${enSteps.first()}")
     }
+
+    @Test
+    fun testLoggingTypeOverridesJsonContainsOnlyKnownExerciseIds() {
+        val allIds = ExerciseDataset.allExerciseIds
+        val overrides = ExerciseDataset.loggingTypeOverrides
+        val byId = ExerciseDataset.allExercises.associateBy { it.id }
+        assertTrue(overrides.isNotEmpty(), "Curated overrides dataset must not be empty")
+        for (id in overrides.keys) {
+            assertTrue(allIds.contains(id), "Override exercise id $id must exist in exercises.json")
+        }
+        // Curated static holds + stretches = TIME; dynamic hold-position movements = REPS
+        val curatedTimeIds = listOf("0020", "0705", "1297", "1355", "1362", "2135", "3296", "3302", "3419", "1511", "1708")
+        curatedTimeIds.forEach { id ->
+            assertEquals(
+                com.bearbones.kumalift.domain.model.ExerciseLoggingType.TIME,
+                byId.getValue(id).effectiveLoggingType(),
+                "Expected $id to resolve to TIME"
+            )
+        }
+        val dynamicRepsIds = listOf("0464", "0500", "0624", "0664", "1774", "1775", "3239", "3295", "3298", "3327", "3663", "3664", "3665", "0257", "3642")
+        dynamicRepsIds.forEach { id ->
+            assertEquals(
+                com.bearbones.kumalift.domain.model.ExerciseLoggingType.REPS,
+                byId.getValue(id).effectiveLoggingType(),
+                "Expected dynamic exercise $id to remain REPS"
+            )
+        }
+    }
 }

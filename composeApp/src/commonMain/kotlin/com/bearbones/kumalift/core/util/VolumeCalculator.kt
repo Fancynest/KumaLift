@@ -42,11 +42,11 @@ object VolumeCalculator {
     fun effectiveSetVolumeKg(
         equipment: Equipment,
         setWeightKg: Double,
-        reps: Int,
+        reps: Int?,
         calcSettings: CalculationSettings,
         userBodyweightKg: Double?
     ): Double {
-        if (!setWeightKg.isFinite() || setWeightKg < 0.0 || reps <= 0) return 0.0
+        if (!setWeightKg.isFinite() || setWeightKg < 0.0 || reps == null || reps <= 0) return 0.0
         val useBodyweight = equipment == Equipment.BODYWEIGHT &&
             calcSettings.bodyweightVolumeMode == BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED &&
             userBodyweightKg != null &&
@@ -66,7 +66,7 @@ object VolumeCalculator {
         userBodyweightKg: Double? = null
     ): Double {
         return workout.exercises.sumOf { we ->
-            we.sets.filter { it.isCompleted }.sumOf { set ->
+            we.sets.filter { it.isCompleted && !it.isTimedSet }.sumOf { set ->
                 if (!isSetIncluded(set.setType, calcSettings)) 0.0
                 else effectiveSetVolumeKg(we.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
             }
@@ -116,7 +116,7 @@ object VolumeCalculator {
         var grandTotal = 0.0
 
         for (workoutExercise in workout.exercises) {
-            val volume = workoutExercise.sets.filter { it.isCompleted }.sumOf { set ->
+            val volume = workoutExercise.sets.filter { it.isCompleted && !it.isTimedSet }.sumOf { set ->
                 if (!isSetIncluded(set.setType, calcSettings)) 0.0
                 else effectiveSetVolumeKg(workoutExercise.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
             }

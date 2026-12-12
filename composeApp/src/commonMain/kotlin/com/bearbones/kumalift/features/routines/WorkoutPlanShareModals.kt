@@ -562,8 +562,13 @@ private fun SharedPlanStructureBody(
                                     fontWeight = FontWeight.Medium
                                 )
                             )
+                            val targetSummary = if (ex.targetDurationSeconds != null) {
+                                "${ex.targetSets}×${s.secondsShort(ex.targetDurationSeconds)}"
+                            } else {
+                                s.setsRepsPreviewChip(ex.targetSets, ex.targetReps ?: 8)
+                            }
                             Text(
-                                text = "${ex.primaryMuscle.label(s)} · ${s.setsRepsPreviewChip(ex.targetSets, ex.targetReps)}$loadSuffix",
+                                text = "${ex.primaryMuscle.label(s)} · $targetSummary$loadSuffix",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall.copy(

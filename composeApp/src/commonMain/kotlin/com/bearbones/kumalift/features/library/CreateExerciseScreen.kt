@@ -61,50 +61,64 @@ import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.ExerciseLoggingType
 import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 
 /**
- * Full-screen Create Exercise screen styled with authentic KumaLift design language.
+ * Full-screen Create / Edit Exercise screen styled with authentic KumaLift design language.
  * No photo/camera asset uploader per user specification.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreateExerciseScreen(
+    initialExercise: Exercise? = null,
     onNavigateBack: () -> Unit,
-    onSaveExercise: (name: String, primaryMuscle: MuscleGroup, equipment: Equipment, secondaryMuscles: List<MuscleGroup>, movementType: MovementType, isIsometric: Boolean) -> Unit
+    onSaveExercise: (name: String, primaryMuscle: MuscleGroup, equipment: Equipment, secondaryMuscles: List<MuscleGroup>, movementType: MovementType, loggingType: ExerciseLoggingType) -> Unit
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val formKey = initialExercise?.id
 
-    var nameInput by rememberSaveable { mutableStateOf("") }
+    var nameInput by rememberSaveable(formKey) { mutableStateOf(initialExercise?.name.orEmpty()) }
     var selectedEquipment by rememberSaveable(
+        formKey,
         stateSaver = Saver(
             save = { it.name },
             restore = { saved -> Equipment.entries.firstOrNull { it.name == saved } ?: Equipment.BARBELL }
         )
-    ) { mutableStateOf(Equipment.BARBELL) }
+    ) { mutableStateOf(initialExercise?.equipment ?: Equipment.BARBELL) }
     var selectedPrimaryMuscle by rememberSaveable(
+        formKey,
         stateSaver = Saver(
             save = { it.name },
             restore = { saved -> MuscleGroup.entries.firstOrNull { it.name == saved } ?: MuscleGroup.CHEST }
         )
-    ) { mutableStateOf(MuscleGroup.CHEST) }
+    ) { mutableStateOf(initialExercise?.primaryMuscle ?: MuscleGroup.CHEST) }
     var selectedSecondaryMuscles by rememberSaveable(
+        formKey,
         stateSaver = Saver<Set<MuscleGroup>, List<String>>(
             save = { set -> set.map { it.name } },
             restore = { list -> list.mapNotNull { n -> MuscleGroup.entries.firstOrNull { it.name == n } }.toSet() }
         )
-    ) { mutableStateOf<Set<MuscleGroup>>(emptySet()) }
+    ) { mutableStateOf(initialExercise?.secondaryMuscles?.toSet() ?: emptySet()) }
     var selectedMovementType by rememberSaveable(
+        formKey,
         stateSaver = Saver(
             save = { it.name },
             restore = { saved -> MovementType.entries.firstOrNull { it.name == saved } ?: MovementType.COMPOUND }
         )
-    ) { mutableStateOf(MovementType.COMPOUND) }
-    var isIsometricSelected by rememberSaveable { mutableStateOf(false) }
-    var hasManualTrackingChoice by rememberSaveable { mutableStateOf(false) }
-    var hasAttemptedSubmit by rememberSaveable { mutableStateOf(false) }
+    ) { mutableStateOf(initialExercise?.movementType ?: MovementType.COMPOUND) }
+    var selectedLoggingType by rememberSaveable(
+        formKey,
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { saved ->
+                runCatching { ExerciseLoggingType.valueOf(saved) }.getOrNull() ?: ExerciseLoggingType.REPS
+            }
+        )
+    ) { mutableStateOf(initialExercise?.effectiveLoggingType() ?: ExerciseLoggingType.REPS) }
+    var hasAttemptedSubmit by rememberSaveable(formKey) { mutableStateOf(false) }
 
     val isNameValid = nameInput.trim().isNotEmpty()
 
@@ -141,7 +155,7 @@ fun CreateExerciseScreen(
                 }
 
                 KumaFitText(
-                    text = s.createExerciseTitle,
+                    text = if (initialExercise != null) s.editExerciseTitle else s.createExerciseTitle,
                     maxLines = 2,
                     minFontSize = 13.sp,
                     style = MaterialTheme.typography.titleMedium.copy(
@@ -162,7 +176,7 @@ fun CreateExerciseScreen(
                                 selectedEquipment,
                                 selectedSecondaryMuscles.toList(),
                                 selectedMovementType,
-                                isIsometricSelected
+                                selectedLoggingType
                             )
                         }
                     },
@@ -232,9 +246,6 @@ fun CreateExerciseScreen(
                                 value = nameInput,
                                 onValueChange = { updated ->
                                     nameInput = updated
-                                    if (!hasManualTrackingChoice) {
-                                        isIsometricSelected = Exercise.looksLikeIsometricHoldName(updated)
-                                    }
                                 },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -556,10 +567,10 @@ fun CreateExerciseScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             listOf(
-                                Triple(false, s.trackingWeightRepsTitle, s.trackingWeightRepsDesc),
-                                Triple(true, s.trackingIsometricSecTitle, s.trackingIsometricDesc)
-                            ).forEach { (isTimedOpt, title, description) ->
-                                val isSelected = isIsometricSelected == isTimedOpt
+                                Triple(ExerciseLoggingType.REPS, s.trackingWeightRepsTitle, s.trackingWeightRepsDesc),
+                                Triple(ExerciseLoggingType.TIME, s.trackingIsometricSecTitle, s.trackingIsometricDesc)
+                            ).forEach { (optionType, title, description) ->
+                                val isSelected = selectedLoggingType == optionType
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -572,8 +583,7 @@ fun CreateExerciseScreen(
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                         .clickable {
-                                            hasManualTrackingChoice = true
-                                            isIsometricSelected = isTimedOpt
+                                            selectedLoggingType = optionType
                                         }
                                         .padding(12.dp)
                                 ) {

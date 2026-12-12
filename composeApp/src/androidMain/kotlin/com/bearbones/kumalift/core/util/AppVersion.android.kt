@@ -4,7 +4,7 @@ import android.os.Build
 import com.bearbones.kumalift.core.timer.AndroidAppProvider
 
 actual fun getAppVersionName(): String {
-    val context = AndroidAppProvider.appContext ?: return "1.0.13"
+    val context = AndroidAppProvider.appContext ?: return "1.0.14"
     return try {
         val pm = context.packageManager
         val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -16,8 +16,8 @@ actual fun getAppVersionName(): String {
             @Suppress("DEPRECATION")
             pm.getPackageInfo(context.packageName, 0)
         }
-        info.versionName?.takeIf { it.isNotBlank() } ?: "1.0.13"
+        info.versionName?.takeIf { it.isNotBlank() } ?: "1.0.14"
     } catch (_: Throwable) {
-        "1.0.13"
+        "1.0.14"
     }
 }

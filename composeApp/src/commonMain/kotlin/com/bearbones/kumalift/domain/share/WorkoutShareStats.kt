@@ -160,7 +160,7 @@ object WorkoutShareStatsBuilder {
         val completedSets = if (workout.totalCompletedSets > 0) {
             workout.totalCompletedSets
         } else if (workout.isFinished) {
-            val nonZero = workout.exercises.sumOf { ex -> ex.sets.count { it.reps > 0 } }
+            val nonZero = workout.exercises.sumOf { ex -> ex.sets.count { (it.reps ?: 0) > 0 || (it.durationSeconds ?: 0) > 0 } }
             if (nonZero > 0) nonZero else workout.totalSets
         } else {
             workout.totalCompletedSets
@@ -230,7 +230,7 @@ object WorkoutShareStatsBuilder {
 
         val topSetEntry = workout.exercises
             .mapNotNull { we -> we.topSet?.let { top -> we to top } }
-            .maxWithOrNull(compareBy({ it.second.weightKg }, { it.second.durationSeconds ?: 0 }, { it.second.reps }))
+            .maxWithOrNull(compareBy({ it.second.weightKg }, { it.second.durationSeconds ?: 0 }, { it.second.reps ?: 0 }))
         fun formatSetPerformance(set: com.bearbones.kumalift.domain.model.SetLog): String {
             val wDisp = NumberFormatUtils.formatDecimal(
                 UnitConverters.toDisplayWeight(set.weightKg, weightUnit),
@@ -239,11 +239,12 @@ object WorkoutShareStatsBuilder {
                 trimTrailingZeros = true
             )
             val dur = set.durationSeconds
+            val reps = set.reps ?: 0
             return when {
                 dur != null && dur > 0 && set.weightKg > 0.0 -> "$wDisp$unitStr · ${s.secondsShort(dur)}"
                 dur != null && dur > 0 -> s.secondsShort(dur)
-                set.weightKg <= 0.0 -> "${set.reps} ${s.repsAbbrev}"
-                else -> "$wDisp$unitStr × ${set.reps}"
+                set.weightKg <= 0.0 -> "$reps ${s.repsAbbrev}"
+                else -> "$wDisp$unitStr × $reps"
             }
         }
         val topSetText = topSetEntry?.let { (we, set) ->

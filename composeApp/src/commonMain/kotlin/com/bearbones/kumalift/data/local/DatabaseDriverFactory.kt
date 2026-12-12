@@ -99,8 +99,14 @@ object KumaDatabaseMigration {
             driver,
             "workout_exercises",
             listOf(
-                "isIsometric" to "ALTER TABLE workout_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;"
+                "isIsometric" to "ALTER TABLE workout_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;",
+                "loggingType" to "ALTER TABLE workout_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';"
             )
+        )
+        driver.execute(
+            null,
+            "UPDATE workout_exercises SET loggingType = 'TIME' WHERE isIsometric = 1 AND loggingType != 'TIME';",
+            0
         )
 
         ensureColumns(
@@ -134,9 +140,17 @@ object KumaDatabaseMigration {
             driver,
             "custom_exercises",
             listOf(
-                "isIsometric" to "ALTER TABLE custom_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;"
+                "isIsometric" to "ALTER TABLE custom_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;",
+                "loggingType" to "ALTER TABLE custom_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';"
             )
         )
+        driver.execute(
+            null,
+            "UPDATE custom_exercises SET loggingType = 'TIME' WHERE isIsometric = 1 AND loggingType != 'TIME';",
+            0
+        )
+
+        migrateSetsAndRoutineNullability(driver)
 
         driver.execute(
             null,
@@ -357,6 +371,122 @@ object KumaDatabaseMigration {
             0
         )
         driver.execute(null, "CREATE INDEX IF NOT EXISTS idx_ai_audit_logs_time ON ai_audit_logs(createdAtEpochMs DESC);", 0)
+    }
+
+    private fun isColumnNotNull(driver: SqlDriver, table: String, column: String): Boolean {
+        return driver.executeQuery(
+            identifier = null,
+            sql = "PRAGMA table_info($table);",
+            mapper = { cursor ->
+                var notNull = false
+                while (cursor.next().value) {
+                    val colName = cursor.getString(1)
+                    if (colName.equals(column, ignoreCase = true)) {
+                        notNull = (cursor.getLong(3) ?: 0L) == 1L
+                        break
+                    }
+                }
+                QueryResult.Value(notNull)
+            },
+            parameters = 0
+        ).value
+    }
+
+    private fun migrateSetsAndRoutineNullability(driver: SqlDriver) {
+        if (isColumnNotNull(driver, "sets", "reps")) {
+            driver.execute(
+                null,
+                """
+                CREATE TABLE sets_new (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    workoutExerciseId TEXT NOT NULL,
+                    workoutId TEXT NOT NULL,
+                    setNumber INTEGER NOT NULL,
+                    setType TEXT NOT NULL,
+                    weightKg REAL NOT NULL,
+                    reps INTEGER,
+                    isCompleted INTEGER NOT NULL DEFAULT 0,
+                    rpe REAL,
+                    rir INTEGER,
+                    targetWeightKg REAL,
+                    targetReps INTEGER,
+                    previousWeightKg REAL,
+                    previousReps INTEGER,
+                    heartRateBpm INTEGER,
+                    completedAtEpochMs INTEGER,
+                    isPr INTEGER NOT NULL DEFAULT 0,
+                    durationSeconds INTEGER DEFAULT NULL,
+                    FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
+                );
+                """.trimIndent(),
+                0
+            )
+            driver.execute(
+                null,
+                """
+                INSERT INTO sets_new (
+                    id, workoutExerciseId, workoutId, setNumber, setType,
+                    weightKg, reps, isCompleted, rpe, rir, targetWeightKg, targetReps,
+                    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr, durationSeconds
+                )
+                SELECT
+                    id, workoutExerciseId, workoutId, setNumber, setType,
+                    weightKg,
+                    CASE WHEN durationSeconds IS NOT NULL AND durationSeconds > 0 THEN NULL ELSE reps END,
+                    isCompleted, rpe, rir, targetWeightKg,
+                    CASE WHEN durationSeconds IS NOT NULL AND durationSeconds > 0 THEN NULL ELSE targetReps END,
+                    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr,
+                    CASE WHEN durationSeconds IS NOT NULL AND durationSeconds > 0 THEN durationSeconds ELSE NULL END
+                FROM sets;
+                """.trimIndent(),
+                0
+            )
+            driver.execute(null, "DROP TABLE sets;", 0)
+            driver.execute(null, "ALTER TABLE sets_new RENAME TO sets;", 0)
+            driver.execute(null, "CREATE INDEX IF NOT EXISTS idx_sets_we ON sets(workoutExerciseId);", 0)
+            driver.execute(null, "CREATE INDEX IF NOT EXISTS idx_sets_workout ON sets(workoutId);", 0)
+        }
+
+        if (isColumnNotNull(driver, "routine_exercises", "targetReps")) {
+            driver.execute(
+                null,
+                """
+                CREATE TABLE routine_exercises_new (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    routineId TEXT NOT NULL,
+                    exerciseId TEXT NOT NULL,
+                    orderIndex INTEGER NOT NULL,
+                    targetSets INTEGER NOT NULL DEFAULT 3,
+                    targetReps INTEGER DEFAULT 8,
+                    targetWeightKg REAL,
+                    restTimerSeconds INTEGER NOT NULL DEFAULT 90,
+                    setConfigsJson TEXT NOT NULL DEFAULT '',
+                    targetDurationSeconds INTEGER DEFAULT NULL,
+                    FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE
+                );
+                """.trimIndent(),
+                0
+            )
+            driver.execute(
+                null,
+                """
+                INSERT INTO routine_exercises_new (
+                    id, routineId, exerciseId, orderIndex, targetSets, targetReps,
+                    targetWeightKg, restTimerSeconds, setConfigsJson, targetDurationSeconds
+                )
+                SELECT
+                    id, routineId, exerciseId, orderIndex, targetSets,
+                    CASE WHEN targetDurationSeconds IS NOT NULL AND targetDurationSeconds > 0 THEN NULL ELSE targetReps END,
+                    targetWeightKg, restTimerSeconds, setConfigsJson,
+                    CASE WHEN targetDurationSeconds IS NOT NULL AND targetDurationSeconds > 0 THEN targetDurationSeconds ELSE NULL END
+                FROM routine_exercises;
+                """.trimIndent(),
+                0
+            )
+            driver.execute(null, "DROP TABLE routine_exercises;", 0)
+            driver.execute(null, "ALTER TABLE routine_exercises_new RENAME TO routine_exercises;", 0)
+            driver.execute(null, "CREATE INDEX IF NOT EXISTS idx_routine_exercises_routine ON routine_exercises(routineId);", 0)
+        }
     }
 
     private fun migrateScheduleTableDropInvalidRoutineFk(driver: SqlDriver) {

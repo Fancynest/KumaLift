@@ -20,6 +20,7 @@ import com.bearbones.kumalift.domain.ai.AiTaskStatus
 import com.bearbones.kumalift.domain.ai.AiTaskStepState
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.ExerciseLoggingType
 import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.PersonalRecord
@@ -93,7 +94,7 @@ class KumaDatabaseRepository(
                         setNumber = sRow.setNumber.toInt(),
                         setType = try { SetType.valueOf(sRow.setType) } catch (_: Exception) { SetType.NORMAL },
                         weightKg = sRow.weightKg,
-                        reps = sRow.reps.toInt(),
+                        reps = sRow.reps?.toInt(),
                         rpe = sRow.rpe,
                         isCompleted = sRow.isCompleted == 1L,
                         isPr = sRow.isPr == 1L || prSourceSetIds.contains(sRow.id),
@@ -109,6 +110,8 @@ class KumaDatabaseRepository(
                 val primaryMuscle = try { MuscleGroup.valueOf(weRow.primaryMuscle) } catch (_: Exception) { MuscleGroup.CHEST }
                 val equipment = try { Equipment.valueOf(weRow.equipment) } catch (_: Exception) { Equipment.BARBELL }
                 val movementType = try { MovementType.valueOf(weRow.movementType) } catch (_: Exception) { MovementType.COMPOUND }
+                val loggingType = runCatching { ExerciseLoggingType.valueOf(weRow.loggingType.uppercase()) }.getOrNull()
+                    ?: if (weRow.isIsometric == 1L) ExerciseLoggingType.TIME else ExerciseLoggingType.REPS
 
                 val (extractedSsId, cleanNote) = extractSupersetGroup(weRow.pinnedNote)
                 val exModel = Exercise(
@@ -118,7 +121,8 @@ class KumaDatabaseRepository(
                     equipment = equipment,
                     movementType = movementType,
                     pinnedNote = cleanNote,
-                    isIsometric = Exercise.resolveIsometricFlag(weRow.exerciseId, weRow.exerciseName, weRow.isIsometric == 1L)
+                    loggingType = loggingType,
+                    isIsometric = weRow.isIsometric == 1L
                 )
 
                 WorkoutExercise(
@@ -185,6 +189,7 @@ class KumaDatabaseRepository(
             queries.deleteWorkoutExercisesByWorkoutId(workout.id)
 
             workout.exercises.forEachIndexed { orderIndex, we ->
+                val effectiveType = we.exercise.effectiveLoggingType()
                 queries.insertWorkoutExercise(
                     id = we.id,
                     workoutId = workout.id,
@@ -195,7 +200,8 @@ class KumaDatabaseRepository(
                     movementType = we.exercise.movementType.name,
                     orderIndex = orderIndex.toLong(),
                     pinnedNote = formatNoteWithSuperset(we.notes.ifBlank { we.exercise.pinnedNote }, we.supersetGroupId),
-                    isIsometric = if (we.exercise.isIsometricTimed()) 1L else 0L
+                    isIsometric = if (effectiveType == ExerciseLoggingType.TIME) 1L else 0L,
+                    loggingType = effectiveType.name
                 )
 
                 we.sets.forEach { set ->
@@ -206,7 +212,7 @@ class KumaDatabaseRepository(
                         setNumber = set.setNumber.toLong(),
                         setType = set.setType.name,
                         weightKg = set.weightKg,
-                        reps = set.reps.toLong(),
+                        reps = set.reps?.toLong(),
                         isCompleted = if (set.isCompleted) 1L else 0L,
                         rpe = set.rpe,
                         rir = null,
@@ -300,25 +306,36 @@ class KumaDatabaseRepository(
 
     fun savePersonalRecord(pr: PersonalRecord) {
         val timestamp = if (pr.dateAchievedEpochMs > 0L) pr.dateAchievedEpochMs else currentEpochMillis()
+        val isTimed = pr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)
         val tierSlug = pr.prTier.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "pr" }
-        val prId = if (pr.isTimedPr || pr.prTier == "Duration PR" || pr.prTier == "Max Reps PR") {
-            "pr_${pr.exerciseId}_$tierSlug"
-        } else {
-            "pr_${pr.exerciseId}_${pr.reps}_$tierSlug"
+        val prId = when {
+            isTimed -> "pr_${pr.exerciseId}_max_hold"
+            pr.prTier == "Max Reps PR" -> "pr_${pr.exerciseId}_$tierSlug"
+            else -> "pr_${pr.exerciseId}_${pr.reps}_$tierSlug"
         }
-        queries.insertPr(
-            id = prId,
-            exerciseId = pr.exerciseId,
-            exerciseName = pr.exerciseName,
-            weightKg = pr.weightKg,
-            reps = pr.reps.toLong(),
-            estimated1RmKg = pr.estimated1RmKg,
-            dateAchievedEpochMs = timestamp,
-            deltaWeightKg = pr.deltaWeightKg,
-            prTier = pr.prTier,
-            sourceSetId = pr.sourceSetId,
-            durationSeconds = pr.durationSeconds?.toLong()
-        )
+        val normalizedTier = if (isTimed) {
+            com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD
+        } else {
+            pr.prTier
+        }
+        database.transaction {
+            if (isTimed) {
+                queries.deletePr("pr_${pr.exerciseId}_duration_pr")
+            }
+            queries.insertPr(
+                id = prId,
+                exerciseId = pr.exerciseId,
+                exerciseName = pr.exerciseName,
+                weightKg = pr.weightKg,
+                reps = pr.reps.toLong(),
+                estimated1RmKg = pr.estimated1RmKg,
+                dateAchievedEpochMs = timestamp,
+                deltaWeightKg = pr.deltaWeightKg,
+                prTier = normalizedTier,
+                sourceSetId = pr.sourceSetId,
+                durationSeconds = pr.durationSeconds?.toLong()
+            )
+        }
         notifyWidgets()
     }
 
@@ -372,12 +389,15 @@ class KumaDatabaseRepository(
                 movementType = mt,
                 defaultIncrementKg = row.defaultIncrementKg,
                 pinnedNote = row.pinnedNote ?: "",
-                isIsometric = Exercise.resolveIsometricFlag(row.id, row.name, row.isIsometric == 1L)
+                loggingType = runCatching { ExerciseLoggingType.valueOf(row.loggingType.uppercase()) }.getOrNull()
+                    ?: if (row.isIsometric == 1L) ExerciseLoggingType.TIME else ExerciseLoggingType.REPS,
+                isIsometric = row.isIsometric == 1L
             )
         }
     }
 
     fun saveCustomExercise(exercise: Exercise) {
+        val effectiveType = exercise.effectiveLoggingType()
         queries.insertCustomExercise(
             id = exercise.id,
             name = exercise.name,
@@ -388,7 +408,8 @@ class KumaDatabaseRepository(
             defaultIncrementKg = exercise.defaultIncrementKg,
             pinnedNote = exercise.pinnedNote,
             createdAtEpochMs = currentEpochMillis(),
-            isIsometric = if (exercise.isIsometricTimed()) 1L else 0L
+            isIsometric = if (effectiveType == ExerciseLoggingType.TIME) 1L else 0L,
+            loggingType = effectiveType.name
         )
     }
 
@@ -449,7 +470,7 @@ class KumaDatabaseRepository(
             RoutineExerciseConfig(
                 exercise = ex,
                 targetSets = reRow.targetSets.toInt(),
-                targetReps = reRow.targetReps.toInt(),
+                targetReps = reRow.targetReps?.toInt(),
                 targetWeightKg = reRow.targetWeightKg,
                 restTimerSeconds = reRow.restTimerSeconds.toInt(),
                 supersetGroupId = ssId,
@@ -526,17 +547,18 @@ class KumaDatabaseRepository(
                 } catch (_: Exception) {
                     ""
                 }
+                val isTimed = cfg.exercise.effectiveLoggingType() == ExerciseLoggingType.TIME
                 queries.insertRoutineExercise(
                     id = "${routine.id}_${cfg.exercise.id}_${orderIndex}$ssSuffix",
                     routineId = routine.id,
                     exerciseId = cfg.exercise.id,
                     orderIndex = orderIndex.toLong(),
                     targetSets = cfg.effectiveSets.size.toLong(),
-                    targetReps = cfg.targetReps.toLong(),
+                    targetReps = if (isTimed) null else (cfg.targetReps ?: 8).toLong(),
                     targetWeightKg = cfg.targetWeightKg,
                     restTimerSeconds = cfg.restTimerSeconds.toLong(),
                     setConfigsJson = setsJson,
-                    targetDurationSeconds = cfg.targetDurationSeconds?.toLong()
+                    targetDurationSeconds = if (isTimed) (cfg.targetDurationSeconds ?: 45).toLong() else null
                 )
             }
         }

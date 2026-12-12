@@ -5,11 +5,13 @@ import com.bearbones.kumalift.core.localization.IdStrings
 import com.bearbones.kumalift.core.timer.RestTimer
 import com.bearbones.kumalift.core.util.OneRepMaxCalculator
 import com.bearbones.kumalift.core.util.VolumeCalculator
+import com.bearbones.kumalift.data.local.ExerciseDataset
 import com.bearbones.kumalift.data.local.SettingsMigration
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.ExerciseLoggingType
 import com.bearbones.kumalift.domain.model.ExperienceLevel
 import com.bearbones.kumalift.domain.model.HealthSettings
 import com.bearbones.kumalift.domain.model.MovementType
@@ -17,6 +19,8 @@ import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.MuscleVolumeCalculator
 import com.bearbones.kumalift.domain.model.ProfileSettings
 import com.bearbones.kumalift.domain.model.ProgressionAdvisor
+import com.bearbones.kumalift.domain.model.RoutineExerciseConfig
+import com.bearbones.kumalift.domain.model.RoutineSetConfig
 import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.StrengthLevelEvaluator
@@ -474,7 +478,15 @@ class BugRegressionCommonTests {
             name = "Weighted Front Plank",
             primaryMuscle = MuscleGroup.CORE,
             equipment = Equipment.BODYWEIGHT,
-            movementType = MovementType.ISOLATION
+            movementType = MovementType.ISOLATION,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        val unflaggedBuiltInBench = Exercise(
+            id = "0025",
+            name = "Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
         )
         val twistPlank = Exercise(
             id = "0464",
@@ -483,7 +495,7 @@ class BugRegressionCommonTests {
             equipment = Equipment.BODYWEIGHT,
             movementType = MovementType.ISOLATION
         )
-        val customHang = Exercise(
+        val unflaggedCustomHang = Exercise(
             id = "custom_dead_hang",
             name = "Dead Hang",
             primaryMuscle = MuscleGroup.BACK,
@@ -491,13 +503,14 @@ class BugRegressionCommonTests {
             movementType = MovementType.ISOLATION
         )
         assertTrue(plank.isIsometricTimed())
-        assertTrue(customHang.isIsometricTimed())
+        assertFalse(unflaggedBuiltInBench.isIsometricTimed(), "Non-overridden built-ins stay REPS")
         assertFalse(twistPlank.isIsometricTimed())
+        assertFalse(unflaggedCustomHang.isIsometricTimed(), "Custom exercises must not guess TIME from exercise name")
 
         // ProgressionAdvisor stays Baseline for timed isometric holds instead of barbell rep progression
         val advice = ProgressionAdvisor.advise(
             exercise = plank,
-            previousSets = listOf(SetLog("s0", 1, weightKg = 0.0, reps = 0, durationSeconds = 45, isCompleted = true)),
+            previousSets = listOf(SetLog("s0", 1, weightKg = 0.0, reps = null, durationSeconds = 45, isCompleted = true)),
             currentWeightKg = 0.0,
             trainingGoal = TrainingGoal.HYPERTROPHY
         )
@@ -512,27 +525,91 @@ class BugRegressionCommonTests {
         val activeWe = workoutRepo.activeWorkout.value!!.exercises.single()
         val firstSet = activeWe.sets.first()
         assertEquals(45, firstSet.durationSeconds)
-        assertEquals(0, firstSet.reps)
+        assertNull(firstSet.reps)
+        assertNull(firstSet.targetReps)
+        assertTrue(firstSet.hasValidMetricInvariant)
 
-        // Start hold countdown, finish early or update duration -> completes set with elapsed seconds + Duration PR
+        // Start hold count-up stopwatch -> completes set via shared completion callback + Max Hold PR
+        var holdCompletionSignals = 0
         workoutRepo.startHoldCountdown(activeWe.id, firstSet.id, durationSeconds = 60)
         assertTrue(workoutRepo.holdTimerState.value.isRunning)
-        assertEquals(60, workoutRepo.holdTimerState.value.totalSeconds)
-        workoutRepo.finishHoldCountdownEarly()
+        assertEquals(0, workoutRepo.holdTimerState.value.elapsedSeconds)
+        assertEquals(60, workoutRepo.holdTimerState.value.targetSeconds)
+        workoutRepo.finishHoldCountdownEarly { completed ->
+            if (completed) holdCompletionSignals++
+        }
+        assertEquals(1, holdCompletionSignals)
         assertFalse(workoutRepo.holdTimerState.value.isActive)
 
         val updatedFirst = workoutRepo.activeWorkout.value!!.exercises.single().sets.first()
         assertTrue(updatedFirst.isCompleted)
         assertTrue((updatedFirst.durationSeconds ?: 0) >= 1)
+        assertNull(updatedFirst.reps)
+        assertTrue(updatedFirst.hasValidMetricInvariant)
         assertTrue(updatedFirst.isPr)
-        assertTrue(prRepo.personalRecords.value.any { it.exerciseId == plank.id && it.prTier == "Duration PR" })
+        assertTrue(
+            prRepo.personalRecords.value.any {
+                it.exerciseId == plank.id && it.prTier == com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD
+            }
+        )
 
-        // Longer hold set beats Duration PR and reflects cleanly on Home Widget snapshot (no "0 kg")
+        // Longer hold set via manual duration fallback + mixed REPS+TIME superset stays consistent
         val secondSet = workoutRepo.activeWorkout.value!!.exercises.single().sets[1]
+        var manualCompletionSignals = 0
         workoutRepo.updateSetDuration(activeWe.id, secondSet.id, 75)
-        workoutRepo.toggleSetCompletion(activeWe.id, secondSet.id) {}
-        val durPr = prRepo.personalRecords.value.single { it.exerciseId == plank.id && it.prTier == "Duration PR" }
+        workoutRepo.toggleSetCompletion(activeWe.id, secondSet.id) { completed ->
+            if (completed) manualCompletionSignals++
+        }
+        assertEquals(1, manualCompletionSignals)
+        val durPr = prRepo.personalRecords.value.single {
+            it.exerciseId == plank.id && it.prTier == com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD
+        }
         assertEquals(75, durPr.durationSeconds)
+
+        // Count-up stopwatch unit test: counts up from 0:00, chimes once at target, keeps running past target
+        var fakeClockMs = 10_000L
+        var targetChimes = 0
+        val timerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val stopwatch = com.bearbones.kumalift.core.timer.IsometricHoldTimer(
+            scope = timerScope,
+            onTargetReached = { targetChimes++ },
+            elapsedTimeProviderMs = { fakeClockMs }
+        )
+        stopwatch.start("we1", "s1", plank.name, 1, durationSeconds = 45)
+        assertEquals(0, stopwatch.state.value.elapsedSeconds)
+        assertFalse(stopwatch.state.value.hasReachedTarget)
+        fakeClockMs += 45_000L
+        assertEquals(45, stopwatch.sampleElapsedSeconds())
+        assertTrue(stopwatch.state.value.hasReachedTarget)
+        assertEquals(1, targetChimes)
+        assertTrue(stopwatch.state.value.isRunning)
+        // Continues past target without auto-stopping or re-chiming
+        fakeClockMs += 30_000L
+        assertEquals(75, stopwatch.sampleElapsedSeconds())
+        assertEquals(1, targetChimes)
+        assertTrue(stopwatch.state.value.isRunning)
+        // Pause excludes idle duration before resume
+        stopwatch.pause()
+        fakeClockMs += 20_000L
+        stopwatch.resume()
+        fakeClockMs += 5_000L
+        val stopped = stopwatch.stopAndReturnElapsed()
+        assertEquals(80, stopped?.elapsedSeconds)
+        timerScope.cancel()
+
+        // Mixed superset (TIME + REPS) preserves independent input types and shared superset navigation
+        val bench = Exercise("0025", "Bench Press", MuscleGroup.CHEST, equipment = Equipment.BARBELL)
+        workoutRepo.addExerciseToActiveWorkout(bench)
+        val mixedExercises = workoutRepo.activeWorkout.value!!.exercises
+        val plankWe = mixedExercises[0]
+        val benchWe = mixedExercises[1]
+        workoutRepo.updateExerciseSupersetGroup(plankWe.id, "A")
+        workoutRepo.updateExerciseSupersetGroup(benchWe.id, "A")
+        val updatedMixed = workoutRepo.activeWorkout.value!!.exercises
+        assertNull(updatedMixed[0].sets.first().reps)
+        assertNull(updatedMixed[1].sets.first().durationSeconds)
+        assertEquals(1, com.bearbones.kumalift.features.logger.findNextSupersetScrollTargetIndex(updatedMixed, updatedMixed[0].id))
+        assertEquals(0, com.bearbones.kumalift.features.logger.findNextSupersetScrollTargetIndex(updatedMixed, updatedMixed[1].id))
 
         val snapshot = WorkoutWidgetSnapshotCalculator.calculate(
             activeWorkout = null,
@@ -546,6 +623,85 @@ class BugRegressionCommonTests {
             nowEpochMs = durPr.dateAchievedEpochMs
         ) as WorkoutWidgetSnapshot.Idle
         assertEquals("75 sec", snapshot.latestPrDetailText)
+    }
+
+    @Test
+    fun loggingTypeModelAndNullableMetricsEnforceInvariantAndVolumeExclusion() {
+        val parsed = ExerciseDataset.parseLoggingTypeOverrides(
+            """{"2135":"TIME","0464":"REPS","bad":"UNKNOWN"}"""
+        )
+        assertEquals(ExerciseLoggingType.TIME, parsed["2135"])
+        assertEquals(ExerciseLoggingType.REPS, parsed["0464"])
+        assertFalse(parsed.containsKey("bad"))
+
+        // SetLog mutual exclusivity invariant
+        val validReps = SetLog("sr", 1, weightKg = 60.0, reps = 8, durationSeconds = null, isCompleted = true)
+        val validTime = SetLog("st", 1, weightKg = 20.0, reps = null, durationSeconds = 45, isCompleted = true)
+        val bothPopulated = SetLog("sb", 1, weightKg = 20.0, reps = 8, durationSeconds = 45, isCompleted = true)
+        val bothNull = SetLog("sn", 1, weightKg = 20.0, reps = null, durationSeconds = null, isCompleted = true)
+        assertTrue(validReps.hasValidMetricInvariant)
+        assertTrue(validTime.hasValidMetricInvariant)
+        assertFalse(bothPopulated.hasValidMetricInvariant)
+        assertFalse(bothNull.hasValidMetricInvariant)
+
+        // Volume excludes TIME sets even when loaded with external weight
+        assertEquals(480.0, validReps.volume, 0.001)
+        assertEquals(0.0, validTime.volume, 0.001)
+        val bench = Exercise("0025", "Bench Press", MuscleGroup.CHEST, equipment = Equipment.BARBELL)
+        val plank = Exercise(
+            "2135",
+            "Weighted Front Plank",
+            MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        val mixedWorkout = Workout(
+            id = "w_mix_vol",
+            title = "Mix",
+            startTimeEpochMs = 1_796_900_000_000L,
+            endTimeEpochMs = 1_796_903_600_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise("we1", bench, sets = listOf(validReps)),
+                WorkoutExercise("we2", plank, sets = listOf(validTime))
+            )
+        )
+        assertEquals(480.0, VolumeCalculator.calculateWorkoutVolumeKg(mixedWorkout), 0.001)
+        val dist = VolumeCalculator.calculateMuscleDistribution(mixedWorkout)
+        assertEquals(100.0f, dist[MuscleGroup.CHEST] ?: 0f, 0.001f)
+        assertNull(dist[MuscleGroup.CORE])
+        val weekly = MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = listOf(mixedWorkout),
+            currentEpochMs = 1_796_903_600_000L
+        )
+        assertEquals(480.0, weekly[MuscleGroup.CHEST]?.totalVolumeKg ?: 0.0, 0.001)
+        assertEquals(0.0, weekly[MuscleGroup.CORE]?.totalVolumeKg ?: 0.0, 0.001)
+
+        // RoutineExerciseConfig enforces nullable-pair invariant per exercise loggingType
+        val timedRoutineCfg = RoutineExerciseConfig(
+            exercise = plank,
+            targetSets = 2,
+            targetReps = 12,
+            targetDurationSeconds = 60
+        )
+        assertTrue(timedRoutineCfg.effectiveSets.all { it.targetReps == null && it.targetDurationSeconds == 60 && it.hasValidTargetInvariant })
+        val repsRoutineCfg = RoutineExerciseConfig(
+            exercise = bench,
+            targetSets = 2,
+            targetReps = 8,
+            targetDurationSeconds = 60
+        )
+        assertTrue(repsRoutineCfg.effectiveSets.all { it.targetReps == 8 && it.targetDurationSeconds == null && it.hasValidTargetInvariant })
+
+        // Duration formatting & mm:ss parser used by Routine Builder TIME cells/dialogs
+        assertEquals("42s", com.bearbones.kumalift.core.util.formatHoldDurationCompact(42))
+        assertEquals("1:30", com.bearbones.kumalift.core.util.formatHoldDurationCompact(90))
+        assertEquals(45, com.bearbones.kumalift.core.util.parseDurationInputSeconds("45"))
+        assertEquals(90, com.bearbones.kumalift.core.util.parseDurationInputSeconds("1:30"))
+        assertNull(com.bearbones.kumalift.core.util.parseDurationInputSeconds("1:75"))
+        assertNull(com.bearbones.kumalift.core.util.parseDurationInputSeconds("0"))
+        assertEquals("TIME", EnStrings.timeColumnHeader)
+        assertEquals("WAKTU", IdStrings.timeColumnHeader)
     }
 
     @Test
@@ -584,5 +740,309 @@ class BugRegressionCommonTests {
         assertEquals("Belum diatur", IdStrings.trainingDaysSubtitle(0))
         assertEquals("3 d / week", EnStrings.trainingDaysSubtitle(3))
         assertEquals("3 hari / minggu", IdStrings.trainingDaysSubtitle(3))
+    }
+
+    @Test
+    fun maxHoldPrDetectionMatchesRecomputeAcrossReclassificationAndExcludesTimedVolume() {
+        val prRepo = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+            calculationSettingsProvider = {
+                com.bearbones.kumalift.domain.model.CalculationSettings(repRangePrs = false)
+            }
+        )
+        val timedExercise = Exercise(
+            id = "2135",
+            name = "Weighted Front Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            loggingType = ExerciseLoggingType.TIME
+        )
+
+        // Incremental Max Hold progression: unweighted 45s -> weighted 45s@20kg -> longer 60s@10kg -> shorter 50s ignored
+        val pr1 = prRepo.detectAndRecordPr(
+            exercise = timedExercise,
+            weightKg = 0.0,
+            reps = 0,
+            sourceSetId = "s_hold_1",
+            durationSeconds = 45
+        )
+        kotlin.test.assertNotNull(pr1)
+        assertEquals(com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD, pr1.prTier)
+        assertEquals(45, pr1.durationSeconds)
+
+        val prTieHeavier = prRepo.detectAndRecordPr(
+            exercise = timedExercise,
+            weightKg = 20.0,
+            reps = 0,
+            sourceSetId = "s_hold_2",
+            durationSeconds = 45
+        )
+        kotlin.test.assertNotNull(prTieHeavier)
+        assertEquals(20.0, prTieHeavier.weightKg, 0.001)
+
+        val prShorter = prRepo.detectAndRecordPr(
+            exercise = timedExercise,
+            weightKg = 30.0,
+            reps = 0,
+            sourceSetId = "s_hold_3",
+            durationSeconds = 40
+        )
+        assertNull(prShorter)
+
+        val prBestHold = prRepo.detectAndRecordPr(
+            exercise = timedExercise,
+            weightKg = 10.0,
+            reps = 0,
+            sourceSetId = "s_hold_4",
+            durationSeconds = 60
+        )
+        kotlin.test.assertNotNull(prBestHold)
+        assertEquals(60, prBestHold.durationSeconds)
+        assertEquals(10.0, prBestHold.weightKg, 0.001)
+
+        // Simulate user reclassifying this exercise back to REPS later: old timed sets remain timed, new sets are REPS.
+        // Weighted Max Hold (10kg/20kg) must NOT block or corrupt new Weight PR detection on REPS sets.
+        val reclassifiedExercise = timedExercise.copy(loggingType = ExerciseLoggingType.REPS, isIsometric = false)
+        val repsPr = prRepo.detectAndRecordPr(
+            exercise = reclassifiedExercise,
+            weightKg = 5.0,
+            reps = 10,
+            sourceSetId = "s_reps_after_reclass"
+        )
+        kotlin.test.assertNotNull(repsPr)
+        assertEquals(5.0, repsPr.weightKg, 0.001)
+        assertEquals(10, repsPr.reps)
+        assertNull(repsPr.durationSeconds)
+
+        val incrementalPrs = prRepo.personalRecords.value.filter { it.exerciseId == timedExercise.id }
+        assertEquals(2, incrementalPrs.size)
+
+        // Now verify full recompute over the mixed TIME + REPS workout history produces the exact same PRs
+        val mixedHistoryWorkout = Workout(
+            id = "w_reclass_parity",
+            title = "Mixed Reclassified History",
+            startTimeEpochMs = 1_796_900_000_000L,
+            endTimeEpochMs = 1_796_903_600_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_mixed",
+                    exercise = reclassifiedExercise,
+                    sets = listOf(
+                        SetLog("s_hold_warmup", 1, weightKg = 25.0, reps = null, durationSeconds = 95, setType = SetType.WARMUP, isCompleted = true),
+                        SetLog("s_hold_1", 2, weightKg = 0.0, reps = null, durationSeconds = 45, isCompleted = true),
+                        SetLog("s_hold_2", 3, weightKg = 20.0, reps = null, durationSeconds = 45, isCompleted = true),
+                        SetLog("s_hold_3", 4, weightKg = 30.0, reps = null, durationSeconds = 40, isCompleted = true),
+                        SetLog("s_hold_4", 5, weightKg = 10.0, reps = null, durationSeconds = 60, isCompleted = true),
+                        SetLog("s_reps_after_reclass", 6, weightKg = 5.0, reps = 10, durationSeconds = null, isCompleted = true)
+                    )
+                )
+            )
+        )
+        prRepo.recomputePersonalRecordsForExercise(
+            reclassifiedExercise.id,
+            listOf(mixedHistoryWorkout),
+            com.bearbones.kumalift.domain.model.CalculationSettings(repRangePrs = false)
+        )
+        val recomputedPrs = prRepo.personalRecords.value.filter { it.exerciseId == timedExercise.id }
+        assertEquals(2, recomputedPrs.size)
+        val recomputedHold = recomputedPrs.single { it.isTimedPr }
+        assertEquals(com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD, recomputedHold.prTier)
+        assertEquals(60, recomputedHold.durationSeconds)
+        assertEquals(10.0, recomputedHold.weightKg, 0.001)
+        val recomputedReps = recomputedPrs.single { !it.isTimedPr }
+        assertEquals(5.0, recomputedReps.weightKg, 0.001)
+        assertEquals(10, recomputedReps.reps)
+
+        // Localization check for Max Hold label
+        assertEquals("Max Hold", EnStrings.bestDurationPrLabel)
+        assertEquals("Tahan Terlama", IdStrings.bestDurationPrLabel)
+
+        // Volume audit: even with BODYWEIGHT_PLUS_ADDED + weighted holds + defensive timed set having reps != null,
+        // only the REPS set contributes volume across Workout, VolumeCalculator, weekly chart buckets, and MuscleVolumeCalculator.
+        val bench = Exercise("0025", "Bench Press", MuscleGroup.CHEST, equipment = Equipment.BARBELL)
+        val defensiveTimedWithReps = SetLog("s_def", 1, weightKg = 40.0, reps = 12, durationSeconds = 30, isCompleted = true)
+        assertEquals(0.0, defensiveTimedWithReps.volume, 0.001)
+        val volumeAuditWorkout = Workout(
+            id = "w_vol_audit",
+            title = "Volume Audit",
+            startTimeEpochMs = 1_796_900_000_000L,
+            endTimeEpochMs = 1_796_903_600_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise("we_bench", bench, sets = listOf(SetLog("s_b", 1, weightKg = 80.0, reps = 5, durationSeconds = null, isCompleted = true))),
+                WorkoutExercise("we_plank", timedExercise, sets = listOf(
+                    SetLog("s_p1", 1, weightKg = 25.0, reps = null, durationSeconds = 60, isCompleted = true),
+                    defensiveTimedWithReps
+                ))
+            )
+        )
+        val bwPlusCalc = com.bearbones.kumalift.domain.model.CalculationSettings(
+            bodyweightVolumeMode = com.bearbones.kumalift.domain.model.BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED
+        )
+        assertEquals(400.0, volumeAuditWorkout.totalVolumeKg, 0.001)
+        assertEquals(400.0, VolumeCalculator.calculateWorkoutVolumeKg(volumeAuditWorkout, bwPlusCalc, userBodyweightKg = 75.0), 0.001)
+        val buckets = VolumeCalculator.aggregateWeeklyVolumeBuckets(listOf(volumeAuditWorkout), bwPlusCalc, userBodyweightKg = 75.0)
+        assertEquals(1, buckets.size)
+        assertEquals(400.0, buckets.single().totalVolumeKg, 0.001)
+        val dist = VolumeCalculator.calculateMuscleDistribution(volumeAuditWorkout, bwPlusCalc, userBodyweightKg = 75.0)
+        assertEquals(100.0f, dist[MuscleGroup.CHEST] ?: 0f, 0.001f)
+        assertNull(dist[MuscleGroup.CORE])
+        val weeklyMuscles = MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = listOf(volumeAuditWorkout),
+            currentEpochMs = 1_796_903_600_000L
+        )
+        assertEquals(400.0, weeklyMuscles[MuscleGroup.CHEST]?.totalVolumeKg ?: 0.0, 0.001)
+        assertEquals(0.0, weeklyMuscles[MuscleGroup.CORE]?.totalVolumeKg ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun customExercisePickerDefaultsReclassificationMixedSupersetAndSection6Localization() {
+        // 1. Custom exercise defaults to REPS, supports explicit TIME & reclassification
+        val exerciseRepo = com.bearbones.kumalift.data.repository.ExerciseRepository(initialExercises = emptyList())
+        val defaultCustom = exerciseRepo.addCustomExercise(
+            name = "Custom Dead Hang",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.BODYWEIGHT
+        )
+        assertEquals(ExerciseLoggingType.REPS, defaultCustom.effectiveLoggingType())
+        assertFalse(defaultCustom.isIsometric)
+
+        val customTimed = exerciseRepo.addCustomExercise(
+            name = "Copenhagen Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        assertEquals(ExerciseLoggingType.TIME, customTimed.effectiveLoggingType())
+        assertTrue(customTimed.isIsometric)
+
+        // 2. End-to-end mixed TIME + REPS superset routine -> log -> PREV carry-over -> Rest callback -> Volume exclusion
+        val barbellRow = Exercise("0027", "Barbell Bent Over Row", MuscleGroup.BACK, equipment = Equipment.BARBELL)
+        val routine = com.bearbones.kumalift.domain.model.RoutineBlueprint(
+            id = "r_mixed_superset",
+            title = "Core + Back Superset",
+            splitCategory = "Upper",
+            muscleFocus = "BACK",
+            exerciseTemplates = listOf(customTimed, barbellRow),
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = customTimed,
+                    targetSets = 2,
+                    targetReps = null,
+                    targetDurationSeconds = 45,
+                    supersetGroupId = "ss_1",
+                    setConfigs = listOf(
+                        RoutineSetConfig(setNumber = 1, targetReps = null, targetDurationSeconds = 45),
+                        RoutineSetConfig(setNumber = 2, targetReps = null, targetDurationSeconds = 60)
+                    )
+                ),
+                RoutineExerciseConfig(
+                    exercise = barbellRow,
+                    targetSets = 1,
+                    targetReps = 10,
+                    targetDurationSeconds = null,
+                    targetWeightKg = 60.0,
+                    supersetGroupId = "ss_1"
+                )
+            )
+        )
+
+        val prRepo = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+            calculationSettingsProvider = { CalculationSettings(repRangePrs = false) }
+        )
+        val workoutRepo = com.bearbones.kumalift.data.repository.WorkoutRepository(prRepository = prRepo)
+        workoutRepo.startWorkoutFromRoutine(routine)
+
+        val active1 = workoutRepo.activeWorkout.value!!
+        assertEquals(2, active1.exercises.size)
+        val timedWe = active1.exercises[0]
+        val repsWe = active1.exercises[1]
+        assertEquals("ss_1", timedWe.supersetGroupId)
+        assertEquals("ss_1", repsWe.supersetGroupId)
+
+        // Complete set 1 via manual fallback (70s) & confirm Rest callback + Max Hold PR
+        var completionSignals = 0
+        workoutRepo.updateSetDuration(timedWe.id, timedWe.sets[0].id, 70)
+        workoutRepo.toggleSetCompletion(timedWe.id, timedWe.sets[0].id) { completed ->
+            if (completed) completionSignals++
+        }
+        // Complete set 2 via live hold count-up stopwatch & confirm same completion callback fires
+        workoutRepo.startHoldCountdown(timedWe.id, timedWe.sets[1].id, durationSeconds = 60)
+        workoutRepo.finishHoldCountdownEarly { completed ->
+            if (completed) completionSignals++
+        }
+        // Complete REPS partner in the same superset
+        workoutRepo.toggleSetCompletion(repsWe.id, repsWe.sets[0].id) { completed ->
+            if (completed) completionSignals++
+        }
+        assertEquals(3, completionSignals)
+
+        val updatedActive = workoutRepo.activeWorkout.value!!
+        val doneTimedSets = updatedActive.exercises[0].sets
+        assertTrue(doneTimedSets.all { it.isCompleted && it.reps == null && it.durationSeconds != null && it.hasValidMetricInvariant })
+        val doneRepsSet = updatedActive.exercises[1].sets.single()
+        assertTrue(doneRepsSet.isCompleted && doneRepsSet.reps == 10 && doneRepsSet.durationSeconds == null && doneRepsSet.hasValidMetricInvariant)
+        // Only the 60kg x 10 REPS set counts toward total workout volume
+        assertEquals(600.0, updatedActive.totalVolumeKg, 0.001)
+        assertEquals(
+            70,
+            prRepo.personalRecords.value.single {
+                it.exerciseId == customTimed.id && it.prTier == com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD
+            }.durationSeconds
+        )
+
+        val finishedSession1 = workoutRepo.finishWorkout()
+        kotlin.test.assertNotNull(finishedSession1)
+
+        // Session 2 from the same routine carries PREV duration from Session 1 without leaking reps
+        workoutRepo.startWorkoutFromRoutine(routine)
+        val nextTimedFirstSet = workoutRepo.activeWorkout.value!!.exercises[0].sets.first()
+        assertNull(nextTimedFirstSet.previousReps)
+        assertTrue((nextTimedFirstSet.previousDurationSeconds ?: 0) > 0)
+        workoutRepo.cancelWorkout()
+
+        // 3. Reclassify customTimed TIME -> REPS: history stays TIME while future sets become REPS
+        val reclassified = exerciseRepo.updateCustomExercise(
+            exerciseId = customTimed.id,
+            name = customTimed.name,
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            loggingType = ExerciseLoggingType.REPS
+        )
+        kotlin.test.assertNotNull(reclassified)
+        assertEquals(ExerciseLoggingType.REPS, reclassified.effectiveLoggingType())
+        assertFalse(reclassified.isIsometric)
+        // Old completed workout keeps logged durationSeconds untouched
+        val preservedHistoricalSets = workoutRepo.completedWorkouts.value.single().exercises.first().sets
+        assertTrue(preservedHistoricalSets.all { it.reps == null && (it.durationSeconds ?: 0) > 0 })
+        // New sets added after reclassification use REPS
+        workoutRepo.startEmptyWorkout("Post-Reclass")
+        workoutRepo.addExerciseToActiveWorkout(reclassified)
+        val newReclassSets = workoutRepo.activeWorkout.value!!.exercises.single().sets
+        assertTrue(newReclassSets.isNotEmpty())
+        assertTrue(newReclassSets.all { it.durationSeconds == null && (it.reps ?: 0) > 0 && it.hasValidMetricInvariant })
+        workoutRepo.cancelWorkout()
+
+        // 4. Section 6 localization checks across EN & ID (no countdown mismatch in isometric desc)
+        assertEquals("TIME", EnStrings.timeColumnHeader)
+        assertEquals("WAKTU", IdStrings.timeColumnHeader)
+        assertEquals("Start", EnStrings.holdStartAction)
+        assertEquals("Mulai", IdStrings.holdStartAction)
+        assertEquals("Stop & Done (01:05)", EnStrings.holdStopDoneAction("01:05"))
+        assertEquals("Stop & Selesai (01:05)", IdStrings.holdStopDoneAction("01:05"))
+        assertEquals("Target: 45s", EnStrings.targetHoldLabel("45s"))
+        assertEquals("Target 45 dtk", IdStrings.targetHoldLabel("45 dtk"))
+        assertEquals("Max Hold", EnStrings.bestDurationPrLabel)
+        assertEquals("Tahan Terlama", IdStrings.bestDurationPrLabel)
+        assertEquals("How is this exercise logged?", EnStrings.trackingModeLabel)
+        assertEquals("Bagaimana gerakan ini dicatat?", IdStrings.trackingModeLabel)
+        assertEquals("Reps", EnStrings.trackingWeightRepsTitle)
+        assertEquals("Repetisi", IdStrings.trackingWeightRepsTitle)
+        assertEquals("Timed hold", EnStrings.trackingIsometricSecTitle)
+        assertEquals("Tahan (Durasi)", IdStrings.trackingIsometricSecTitle)
+        assertEquals("Edit Exercise", EnStrings.editExerciseTitle)
+        assertEquals("Ubah Gerakan", IdStrings.editExerciseTitle)
+        assertFalse(EnStrings.trackingIsometricDesc.contains("countdown", ignoreCase = true))
+        assertFalse(IdStrings.trackingIsometricDesc.contains("countdown", ignoreCase = true))
     }
 }

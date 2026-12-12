@@ -35,7 +35,7 @@ fun RpeTier.label(s: AppStrings): String = when (this) {
 @Serializable
 data class RoutineSetConfig(
     val setNumber: Int = 1,
-    val targetReps: Int = 8,
+    val targetReps: Int? = 8,
     val targetWeightKg: Double? = null,
     val targetRpe: Double? = null,
     val previousWeightKg: Double? = null,
@@ -45,13 +45,16 @@ data class RoutineSetConfig(
     val setType: SetType = SetType.NORMAL,
     val targetDurationSeconds: Int? = null,
     val previousDurationSeconds: Int? = null
-)
+) {
+    val hasValidTargetInvariant: Boolean
+        get() = (targetReps != null) xor (targetDurationSeconds != null)
+}
 
 @Serializable
 data class RoutineExerciseConfig(
     val exercise: Exercise,
     val targetSets: Int = 3,
-    val targetReps: Int = 8,
+    val targetReps: Int? = 8,
     val targetWeightKg: Double? = null,
     val restTimerSeconds: Int = 90,
     val supersetGroupId: String? = null,
@@ -60,13 +63,29 @@ data class RoutineExerciseConfig(
 ) {
     val effectiveSets: List<RoutineSetConfig>
         get() {
-            if (setConfigs.isNotEmpty()) return setConfigs
+            val isTimed = exercise.effectiveLoggingType() == ExerciseLoggingType.TIME
+            if (setConfigs.isNotEmpty()) {
+                return setConfigs.map { sc ->
+                    if (isTimed) {
+                        sc.copy(
+                            targetReps = null,
+                            targetDurationSeconds = sc.targetDurationSeconds ?: targetDurationSeconds ?: 45
+                        )
+                    } else {
+                        sc.copy(
+                            targetReps = sc.targetReps ?: targetReps ?: 8,
+                            targetDurationSeconds = null
+                        )
+                    }
+                }
+            }
             val count = maxOf(1, targetSets)
-            val fallbackDur = targetDurationSeconds ?: if (exercise.isIsometricTimed()) 45 else null
+            val fallbackDur = if (isTimed) (targetDurationSeconds ?: 45) else null
+            val fallbackReps = if (isTimed) null else (targetReps ?: 8)
             return (1..count).map { idx ->
                 RoutineSetConfig(
                     setNumber = idx,
-                    targetReps = targetReps,
+                    targetReps = fallbackReps,
                     targetWeightKg = targetWeightKg,
                     targetRpe = null,
                     previousWeightKg = null,

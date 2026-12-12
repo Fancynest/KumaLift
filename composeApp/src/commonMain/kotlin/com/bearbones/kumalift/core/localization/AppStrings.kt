@@ -157,6 +157,7 @@ interface AppStrings {
 
     // Create Exercise Form
     val createExerciseTitle: String
+    val editExerciseTitle: String
     val exerciseNameLabel: String
     val exerciseNamePlaceholder: String
     val exerciseNameRequiredError: String
@@ -266,6 +267,7 @@ interface AppStrings {
     val prevColumnHeader: String
     fun weightColumnHeader(unit: String): String
     val repsColumnHeader: String
+    val timeColumnHeader: String
     val rpeColumnHeader: String
     val checkColumnHeader: String
     val addSetButton: String
@@ -1528,5 +1530,9 @@ interface AppStrings {
     val bestDurationPrLabel: String
     fun holdTimerSetLabel(setNumber: Int): String
     fun completeHoldNowAction(elapsedSec: Int): String
+    fun targetHoldLabel(durationText: String): String
+    val holdStartAction: String
+    fun holdStopDoneAction(elapsedText: String): String
+    val holdTargetReachedBadge: String
     fun durationRecordSummary(sec: Int, tier: String, date: String): String
 }

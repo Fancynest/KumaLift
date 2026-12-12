@@ -752,7 +752,8 @@ class KumaAiToolExecutor(
                             add(buildJsonObject {
                                 put("name", cfg.exercise.name)
                                 put("sets", cfg.targetSets)
-                                put("reps", cfg.targetReps)
+                                cfg.targetReps?.let { put("reps", it) }
+                                cfg.targetDurationSeconds?.let { put("durationSeconds", it) }
                             })
                         }
                     }
@@ -804,12 +805,13 @@ class KumaAiToolExecutor(
                         put("name", we.exercise.name)
                         put("completedSets", doneSets.size)
                         put("bestWeightKg", doneSets.maxOfOrNull { it.weightKg } ?: 0.0)
-                        put("bestReps", doneSets.maxOfOrNull { it.reps } ?: 0)
+                        put("bestReps", doneSets.maxOfOrNull { it.reps ?: 0 } ?: 0)
                         if (includeSetDetails && doneSets.isNotEmpty()) {
                             putJsonArray("sets") {
                                 doneSets.forEach { s ->
                                     add(buildJsonObject {
-                                        put("reps", s.reps)
+                                        s.reps?.let { put("reps", it) }
+                                        s.durationSeconds?.let { put("durationSeconds", it) }
                                         put("weightKg", s.weightKg)
                                     })
                                 }
@@ -1000,7 +1002,8 @@ class KumaAiToolExecutor(
                                 "exercises",
                                 r.effectiveConfigs.joinToString(", ") { cfg ->
                                     val wt = cfg.targetWeightKg?.let { " @ ${it}kg" } ?: ""
-                                    "${cfg.exercise.name} [id=${cfg.exercise.id}] (${cfg.targetSets}x${cfg.targetReps}$wt, rest ${cfg.restTimerSeconds}s)"
+                                    val targetPart = cfg.targetDurationSeconds?.let { "${it}s" } ?: "${cfg.targetReps ?: 8}"
+                                    "${cfg.exercise.name} [id=${cfg.exercise.id}] (${cfg.targetSets}x$targetPart$wt, rest ${cfg.restTimerSeconds}s)"
                                 }
                             )
                         })
@@ -1127,7 +1130,8 @@ class KumaAiToolExecutor(
                                     put("exerciseId", cfg.exercise.id)
                                     put("name", cfg.exercise.name)
                                     put("sets", cfg.targetSets)
-                                    put("reps", cfg.targetReps)
+                                    put("reps", cfg.targetReps ?: 0)
+                                    cfg.targetDurationSeconds?.let { put("targetDurationSeconds", it) }
                                     cfg.targetWeightKg?.let { put("targetWeightKg", it) }
                                     put("restSeconds", cfg.restTimerSeconds)
                                     if (cfg.setConfigs.isNotEmpty()) {
@@ -1135,7 +1139,8 @@ class KumaAiToolExecutor(
                                             cfg.setConfigs.forEach { setCfg ->
                                                 add(buildJsonObject {
                                                     put("setNumber", setCfg.setNumber)
-                                                    put("reps", setCfg.targetReps)
+                                                    put("reps", setCfg.targetReps ?: 0)
+                                                    setCfg.targetDurationSeconds?.let { put("durationSeconds", it) }
                                                     setCfg.targetWeightKg?.let { put("weightKg", it) }
                                                     setCfg.restTimerSeconds?.let { put("restTimerSeconds", it) }
                                                 })
@@ -3147,7 +3152,7 @@ class KumaAiToolExecutor(
         val resolvedSets = setConfigs.takeIf { it.isNotEmpty() }?.map { setCfg ->
             AiSetPreview(
                 setNumber = setCfg.setNumber,
-                reps = setCfg.targetReps,
+                reps = setCfg.targetReps ?: setCfg.targetDurationSeconds ?: 0,
                 weightKg = setCfg.targetWeightKg,
                 restSeconds = setCfg.restTimerSeconds ?: restTimerSeconds
             )
@@ -3158,7 +3163,7 @@ class KumaAiToolExecutor(
             primaryMuscleCode = exercise.primaryMuscle.name,
             equipmentCode = exercise.equipment.name,
             sets = targetSets,
-            reps = targetReps,
+            reps = targetReps ?: targetDurationSeconds ?: 0,
             weightKg = targetWeightKg,
             restSeconds = restTimerSeconds,
             setDetails = resolvedSets
@@ -3478,7 +3483,7 @@ class KumaAiToolExecutor(
                 val targetCount = (explicitSets ?: prev.setConfigs.size).coerceIn(1, 12)
                 val kept = prev.setConfigs.take(targetCount).map { prevSet ->
                     StageRoutineSetDto(
-                        reps = explicitReps ?: prevSet.targetReps,
+                        reps = explicitReps ?: prevSet.targetReps ?: resolvedReps,
                         weightKg = explicitWeight ?: prevSet.targetWeightKg,
                         restTimerSeconds = explicitRest ?: prevSet.restTimerSeconds
                     )

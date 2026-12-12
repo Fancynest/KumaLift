@@ -92,7 +92,8 @@ import com.bearbones.kumalift.domain.model.MuscleGroup
 
 private enum class LibraryOverlayTarget {
     DETAIL,
-    CREATE
+    CREATE,
+    EDIT
 }
 
 @Composable
@@ -113,21 +114,26 @@ fun ExerciseLibraryScreen(
         cachedDetailExerciseId = selectedExerciseId
     }
     var isCreatingExercise by rememberSaveable { mutableStateOf(false) }
+    var editingExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
     val allExercises by exerciseRepository.exercises.collectAsState()
     val activeWorkout by (workoutRepository?.activeWorkout ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
 
-    androidx.compose.runtime.LaunchedEffect(selectedExerciseId != null || isCreatingExercise) {
-        onSubViewActiveChanged?.invoke(selectedExerciseId != null || isCreatingExercise)
+    androidx.compose.runtime.LaunchedEffect(selectedExerciseId != null || isCreatingExercise || editingExerciseId != null) {
+        onSubViewActiveChanged?.invoke(selectedExerciseId != null || isCreatingExercise || editingExerciseId != null)
     }
 
-    KumaBackHandler(enabled = isTabActive && selectedExerciseId != null) {
+    KumaBackHandler(enabled = isTabActive && editingExerciseId != null) {
+        editingExerciseId = null
+    }
+    KumaBackHandler(enabled = isTabActive && selectedExerciseId != null && editingExerciseId == null) {
         selectedExerciseId = null
     }
-    KumaBackHandler(enabled = isTabActive && isCreatingExercise && selectedExerciseId == null) {
+    KumaBackHandler(enabled = isTabActive && isCreatingExercise && selectedExerciseId == null && editingExerciseId == null) {
         isCreatingExercise = false
     }
 
     val overlayTarget = when {
+        editingExerciseId != null -> LibraryOverlayTarget.EDIT
         selectedExerciseId != null -> LibraryOverlayTarget.DETAIL
         isCreatingExercise -> LibraryOverlayTarget.CREATE
         else -> null
@@ -152,7 +158,7 @@ fun ExerciseLibraryScreen(
             targetState = overlayTarget,
             originKeyFor = { target ->
                 when (target) {
-                    LibraryOverlayTarget.DETAIL -> "library_detail"
+                    LibraryOverlayTarget.DETAIL, LibraryOverlayTarget.EDIT -> "library_detail"
                     LibraryOverlayTarget.CREATE -> "library_create"
                 }
             }
@@ -173,6 +179,9 @@ fun ExerciseLibraryScreen(
                                     onExerciseSelected?.invoke(detailedExercise)
                                 }
                             } else null,
+                            onEditExercise = if (detailedExercise.id.startsWith("custom_")) {
+                                { editingExerciseId = detailedExercise.id }
+                            } else null,
                             onSaveNote = { note ->
                                 exerciseRepository.updatePinnedNote(detailedExercise.id, note)
                             }
@@ -182,19 +191,40 @@ fun ExerciseLibraryScreen(
                 LibraryOverlayTarget.CREATE -> {
                     CreateExerciseScreen(
                         onNavigateBack = { isCreatingExercise = false },
-                        onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType, isIsometric ->
+                        onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType, loggingType ->
                             val created = exerciseRepository.addCustomExercise(
                                 name = name,
                                 primaryMuscle = primaryMuscle,
                                 equipment = equipment,
                                 secondaryMuscles = secondaryMuscles,
                                 movementType = movementType,
-                                isIsometric = isIsometric
+                                loggingType = loggingType
                             )
                             isCreatingExercise = false
                             selectedExerciseId = created.id
                         }
                     )
+                }
+                LibraryOverlayTarget.EDIT -> {
+                    val existing = allExercises.find { it.id == editingExerciseId }
+                    if (existing != null) {
+                        CreateExerciseScreen(
+                            initialExercise = existing,
+                            onNavigateBack = { editingExerciseId = null },
+                            onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType, loggingType ->
+                                exerciseRepository.updateCustomExercise(
+                                    exerciseId = existing.id,
+                                    name = name,
+                                    primaryMuscle = primaryMuscle,
+                                    equipment = equipment,
+                                    secondaryMuscles = secondaryMuscles,
+                                    movementType = movementType,
+                                    loggingType = loggingType
+                                )
+                                editingExerciseId = null
+                            }
+                        )
+                    }
                 }
             }
         }

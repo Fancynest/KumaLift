@@ -303,14 +303,14 @@ fun WorkoutSummaryScreen(
                                 val primaryTitle = when {
                                     isTimedPrSet && set.weightKg > 0.0 -> "${ex.exercise.name}: $prWeightDisplay"
                                     isTimedPrSet -> "${ex.exercise.name}: ${s.secondsShort(set.durationSeconds ?: 0)}"
-                                    set.weightKg <= 0.0 -> "${ex.exercise.name}: ${set.reps} ${s.repsAbbrev}"
+                                    set.weightKg <= 0.0 -> "${ex.exercise.name}: ${set.reps ?: 0} ${s.repsAbbrev}"
                                     else -> "${ex.exercise.name}: $prWeightDisplay"
                                 }
                                 val secondarySub = when {
                                     isTimedPrSet && set.weightKg > 0.0 -> s.secondsShort(set.durationSeconds ?: 0)
                                     isTimedPrSet -> s.bestDurationPrLabel
                                     set.weightKg <= 0.0 -> s.maxRepsPrLabel
-                                    else -> "${set.reps} ${s.repsAbbrev}"
+                                    else -> "${set.reps ?: 0} ${s.repsAbbrev}"
                                 }
                                 KumaCard(
                                     modifier = Modifier.fillMaxWidth(),

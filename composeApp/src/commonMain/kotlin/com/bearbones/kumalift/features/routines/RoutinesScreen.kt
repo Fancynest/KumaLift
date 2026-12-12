@@ -724,6 +724,9 @@ fun RoutinesScreen(
                         currentProgramId = activeProgram.id,
                         weightUnit = currentWeightUnit,
                         language = currentLanguage,
+                        previousSetsProvider = { exerciseId ->
+                            workoutRepository.getPreviousCompletedSetsForExercise(exerciseId)
+                        },
                         onNavigateBack = {
                             showCreateRoutineScreen = false
                             routineBeingEditedId = null

@@ -58,3 +58,28 @@ fun millisUntilNextLocalMidnight(
     val nextMidnightMs = tomorrow.atStartOfDayIn(timeZone).toEpochMilliseconds()
     return (nextMidnightMs - nowInstant.toEpochMilliseconds() + 250L).coerceIn(1_000L, 86_400_250L)
 }
+
+/**
+ * Formats an exercise hold duration concisely for cells and badges (`42s` under 1 min, `m:ss` for >= 60s).
+ */
+fun formatHoldDurationCompact(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    return if (safe < 60) "${safe}s" else "${safe / 60}:${(safe % 60).toString().padStart(2, '0')}"
+}
+
+/**
+ * Parses either plain seconds (`"45"`, `"90"`) or `m:ss` (`"1:30"`) into total seconds in 1..3600.
+ */
+fun parseDurationInputSeconds(raw: String): Int? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    if (':' in trimmed) {
+        val parts = trimmed.split(':')
+        if (parts.size != 2) return null
+        val mins = parts[0].toIntOrNull() ?: return null
+        val secs = parts[1].toIntOrNull() ?: return null
+        if (mins < 0 || secs !in 0..59) return null
+        return (mins * 60 + secs).takeIf { it in 1..3600 }
+    }
+    return trimmed.toIntOrNull()?.takeIf { it in 1..3600 }
+}

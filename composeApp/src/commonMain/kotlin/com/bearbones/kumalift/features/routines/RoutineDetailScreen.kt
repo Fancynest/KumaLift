@@ -488,14 +488,14 @@ private fun RoutineExerciseDetailCard(
                         "${durList.joinToString("-") { "$it" }} ${s.durationSecColumnHeader.lowercase()}"
                     }
                 } else if (config.setConfigs.isNotEmpty()) {
-                    val repsList = config.setConfigs.map { it.targetReps }
+                    val repsList = config.setConfigs.map { it.targetReps ?: 0 }
                     if (repsList.distinct().size == 1) {
                         "${repsList.first()} ${s.repsAbbrev}"
                     } else {
                         "${repsList.joinToString("-")} ${s.repsAbbrev}"
                     }
                 } else {
-                    "${config.targetReps} ${s.repsAbbrev}"
+                    "${config.targetReps ?: 8} ${s.repsAbbrev}"
                 }
                 ConfigBadge(
                     label = "${effectiveSets.size} ${s.setsAbbrev}",

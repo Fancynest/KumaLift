@@ -159,6 +159,7 @@ object EnStrings : AppStrings {
 
     // Create Exercise Form
     override val createExerciseTitle = "Create Exercise"
+    override val editExerciseTitle = "Edit Exercise"
     override val exerciseNameLabel = "EXERCISE NAME"
     override val exerciseNamePlaceholder = "e.g. Incline Dumbbell Press"
     override val exerciseNameRequiredError = "Exercise name is required"
@@ -274,6 +275,7 @@ object EnStrings : AppStrings {
     override val prevColumnHeader = "PREV"
     override fun weightColumnHeader(unit: String) = unit.uppercase()
     override val repsColumnHeader = "REPS"
+    override val timeColumnHeader = "TIME"
     override val rpeColumnHeader = "RPE"
     override val checkColumnHeader = "CHECK"
     override val addSetButton = "Add Set"
@@ -1654,16 +1656,20 @@ object EnStrings : AppStrings {
 
     override val durationSecColumnHeader = "SEC"
     override val editDurationSecTitle = "Edit Hold Duration (sec)"
-    override val enterValidDurationHint = "Enter duration between 1 and 3600 seconds"
+    override val enterValidDurationHint = "Enter seconds or mm:ss (1–3600s)"
     override val startHoldCountdownAction = "Start Hold"
-    override val trackingModeLabel = "Tracking Metric"
-    override val trackingWeightRepsTitle = "Weight & Reps"
-    override val trackingWeightRepsDesc = "Count repetitions completed per set"
-    override val trackingIsometricSecTitle = "Isometric Duration (SEC)"
-    override val trackingIsometricDesc = "Track hold seconds with per-set countdown timer"
+    override val trackingModeLabel = "How is this exercise logged?"
+    override val trackingWeightRepsTitle = "Reps"
+    override val trackingWeightRepsDesc = "Log weight and repetitions per set"
+    override val trackingIsometricSecTitle = "Timed hold"
+    override val trackingIsometricDesc = "Count hold duration with stopwatch or manual seconds"
     override val maxRepsPrLabel = "Max Reps PR"
-    override val bestDurationPrLabel = "Best Hold PR"
+    override val bestDurationPrLabel = "Max Hold"
     override fun holdTimerSetLabel(setNumber: Int) = "Hold Set #$setNumber"
     override fun completeHoldNowAction(elapsedSec: Int) = "Done (${elapsedSec}s)"
+    override fun targetHoldLabel(durationText: String) = "Target: $durationText"
+    override val holdStartAction = "Start"
+    override fun holdStopDoneAction(elapsedText: String) = "Stop & Done ($elapsedText)"
+    override val holdTargetReachedBadge = "Target reached"
     override fun durationRecordSummary(sec: Int, tier: String, date: String) = "$sec sec · $tier · $date"
 }

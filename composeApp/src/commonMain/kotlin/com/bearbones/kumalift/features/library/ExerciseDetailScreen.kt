@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lightbulb
@@ -141,6 +142,7 @@ fun resolveExerciseDetailPrMetrics(
     val staticWeightKg = exercise.currentPrWeightKg?.takeIf { it.isFinite() && it > 0.0 }
     val staticReps = (exercise.currentPrReps ?: 1).coerceAtLeast(1)
 
+    val repsMatching = matching.filter { !it.isTimedPr && !com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(it.prTier) }
     val heaviest = listOfNotNull(
         matching.maxOfOrNull { it.weightKg }?.takeIf { it.isFinite() && it > 0.0 },
         staticWeightKg
@@ -154,14 +156,14 @@ fun resolveExerciseDetailPrMetrics(
             maxReps = maxRepsForEstimate
         ).takeIf { it.isFinite() && it > 0.0 }
     }
-    val bestLiveE1rm = matching
+    val bestLiveE1rm = repsMatching
         .map { it.estimated1RmKg }
         .filter { it.isFinite() && it > 0.0 }
         .maxOrNull()
     val est1rm = listOfNotNull(bestLiveE1rm, staticE1rm).maxOrNull()
 
     val bestSetVol = listOfNotNull(
-        matching.maxOfOrNull { it.weightKg * it.reps }?.takeIf { it.isFinite() && it > 0.0 },
+        repsMatching.maxOfOrNull { it.weightKg * it.reps }?.takeIf { it.isFinite() && it > 0.0 },
         staticWeightKg?.let { it * staticReps }
     ).maxOrNull()
 
@@ -194,6 +196,7 @@ fun ExerciseDetailScreen(
     initialTab: ExerciseDetailTab = ExerciseDetailTab.SUMMARY,
     onNavigateBack: () -> Unit,
     onAddExercise: (() -> Unit)? = null,
+    onEditExercise: (() -> Unit)? = null,
     onSaveNote: ((String) -> Unit)? = null
 ) {
     val s = LocalStrings.current
@@ -258,6 +261,25 @@ fun ExerciseDetailScreen(
                         .weight(1f)
                         .padding(end = 12.dp)
                 )
+
+                if (onEditExercise != null) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = if (onAddExercise != null) 8.dp else 0.dp)
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(KumaColors.SurfaceContainer)
+                            .clickable(onClick = onEditExercise),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = s.edit,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
 
                 if (onAddExercise != null) {
                     Button(

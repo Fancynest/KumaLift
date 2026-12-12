@@ -403,7 +403,7 @@ fun MeScreen(
                         AnalyticsMetric.VOLUME -> totalVolumeText
                         AnalyticsMetric.REPS -> {
                             val totalReps = completedWorkouts.sumOf { w ->
-                                w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps } }
+                                w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps ?: 0 } }
                             }
                             "${formatIntegerChartValue(totalReps.toDouble(), language)} ${s.repsAbbrev}"
                         }
@@ -431,7 +431,7 @@ fun MeScreen(
                             AnalyticsMetric.VOLUME -> totalVolumeText
                             AnalyticsMetric.REPS -> {
                                 val totalReps = completedWorkouts.sumOf { w ->
-                                    w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps } }
+                                    w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps ?: 0 } }
                                 }
                                 "${formatIntegerChartValue(totalReps.toDouble(), language)} ${s.repsAbbrev}"
                             }
@@ -497,7 +497,7 @@ fun MeScreen(
                                         weightUnit
                                     )
                                     AnalyticsMetric.REPS -> w.exercises.sumOf { ex ->
-                                        ex.sets.filter { it.isCompleted }.sumOf { it.reps }
+                                        ex.sets.filter { it.isCompleted }.sumOf { it.reps ?: 0 }
                                     }.toDouble()
                                 }
                                 val unitLabel = when (selectedMetric) {

@@ -308,7 +308,11 @@ fun ProgressAnalyticsScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         KumaFitText(
-                                            text = topPr.prTier.ifBlank { s.prBadge },
+                                            text = if (topPr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(topPr.prTier)) {
+                                                s.bestDurationPrLabel
+                                            } else {
+                                                topPr.prTier.ifBlank { s.prBadge }
+                                            },
                                             maxLines = 1,
                                             minFontSize = 10.sp,
                                             textAlign = TextAlign.End,
@@ -356,7 +360,12 @@ fun ProgressAnalyticsScreen(
                                             weightUnit
                                         )
                                         val detail = when {
-                                            pr.isTimedPr -> "${xLabels[idx]} · ${s.secondsShort(pr.durationSeconds ?: 0)} · ${pr.prTier}"
+                                            pr.isTimedPr -> {
+                                                val tierLabel = if (com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)) {
+                                                    s.bestDurationPrLabel
+                                                } else pr.prTier
+                                                "${xLabels[idx]} · ${s.secondsShort(pr.durationSeconds ?: 0)} · $tierLabel"
+                                            }
                                             pr.isBodyweightRepsPr -> "${xLabels[idx]} · ${pr.reps} ${s.repsAbbrev} · ${pr.prTier}"
                                             else -> "${xLabels[idx]} · ${formatMetricDecimal(weightDisplay, language)} $unitStr × ${pr.reps} ${s.repsAbbrev} · ${s.estimatedOneRmLabel}: $valueLabel $unitStr"
                                         }
@@ -908,7 +917,10 @@ private fun GroupedPersonalRecordRow(
                             s = s
                         )
                         val leftText = if (record.isTimedPr) {
-                            s.durationRecordSummary(record.durationSeconds ?: 0, record.prTier, dateText)
+                            val tierLabel = if (com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(record.prTier)) {
+                                s.bestDurationPrLabel
+                            } else record.prTier
+                            s.durationRecordSummary(record.durationSeconds ?: 0, tierLabel, dateText)
                         } else {
                             s.repRecordSummary(record.reps, record.prTier, dateText)
                         }

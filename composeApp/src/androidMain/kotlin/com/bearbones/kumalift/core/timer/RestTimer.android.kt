@@ -595,7 +595,6 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
                 volumePercent = settings.notifications.soundVolume,
                 source = settings.notifications.restTimerSoundSource,
                 customPath = settings.notifications.customRestTimerSoundPath,
-                forceAlarmStream = true,
                 loop = true
             )
         } catch (_: Throwable) {}

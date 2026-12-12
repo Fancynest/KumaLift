@@ -301,7 +301,8 @@ class LanguageGuardTests {
             "supersetBadge",              // "SUPERSET SS"
             "volumeStatLabel",            // "Volume (kg)"
             "recoveryStatusFormat",       // "$status ($pct%)"
-            "timerPresetDurationLabel"    // "Timer 02:00"
+            "timerPresetDurationLabel",   // "Timer 02:00"
+            "implementCountChip"          // Universal equipment badge "1 DB" / "2 DB" / "1 KB" / "2 KB"
         )
 
         val blankViolations = mutableListOf<String>()

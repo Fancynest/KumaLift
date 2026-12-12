@@ -207,11 +207,11 @@ class DataBackupManager(
 
         // 2. sets.csv
         val setsSb = StringBuilder()
-        setsSb.append("workoutId,exerciseId,exerciseName,setNumber,setType,weightKg,reps,isCompleted,rpe,durationSeconds\n")
+        setsSb.append("workoutId,exerciseId,exerciseName,setNumber,setType,weightKg,implementCount,reps,isCompleted,rpe,durationSeconds\n")
         payload.workouts.forEach { w ->
             w.exercises.forEach { we ->
                 we.sets.forEach { s ->
-                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.reps ?: ""},${s.isCompleted},${s.rpe ?: ""},${s.durationSeconds ?: ""}\n")
+                    setsSb.append("${csvCell(w.id)},${csvCell(we.exercise.id)},${csvCell(we.exercise.name)},${s.setNumber},${csvCell(s.setType.name)},${s.weightKg},${s.effectiveImplementCount},${s.reps ?: ""},${s.isCompleted},${s.rpe ?: ""},${s.durationSeconds ?: ""}\n")
                 }
             }
         }
@@ -219,9 +219,9 @@ class DataBackupManager(
 
         // 3. personal_records.csv
         val prSb = StringBuilder()
-        prSb.append("exerciseId,exerciseName,weightKg,reps,estimated1RmKg,dateAchieved,prTier,durationSeconds\n")
+        prSb.append("exerciseId,exerciseName,weightKg,implementCount,reps,estimated1RmKg,dateAchieved,prTier,durationSeconds\n")
         payload.personalRecords.forEach { pr ->
-            prSb.append("${csvCell(pr.exerciseId)},${csvCell(pr.exerciseName)},${pr.weightKg},${pr.reps},${pr.estimated1RmKg},${csvCell(pr.dateAchieved)},${csvCell(pr.prTier)},${pr.durationSeconds ?: ""}\n")
+            prSb.append("${csvCell(pr.exerciseId)},${csvCell(pr.exerciseName)},${pr.weightKg},${pr.implementCount.coerceIn(1, 2)},${pr.reps},${pr.estimated1RmKg},${csvCell(pr.dateAchieved)},${csvCell(pr.prTier)},${pr.durationSeconds ?: ""}\n")
         }
         files["personal_records.csv"] = prSb.toString()
 
@@ -235,9 +235,9 @@ class DataBackupManager(
 
         // 5. custom_exercises.csv
         val exSb = StringBuilder()
-        exSb.append("id,name,primaryMuscle,equipment,movementType\n")
+        exSb.append("id,name,primaryMuscle,equipment,movementType,loggingType\n")
         payload.customExercises.forEach { ex ->
-            exSb.append("${csvCell(ex.id)},${csvCell(ex.name)},${csvCell(ex.primaryMuscle.name)},${csvCell(ex.equipment.name)},${csvCell(ex.movementType.name)}\n")
+            exSb.append("${csvCell(ex.id)},${csvCell(ex.name)},${csvCell(ex.primaryMuscle.name)},${csvCell(ex.equipment.name)},${csvCell(ex.movementType.name)},${csvCell(ex.loggingType.name)}\n")
         }
         files["custom_exercises.csv"] = exSb.toString()
 
@@ -396,14 +396,50 @@ class DataBackupManager(
             )
         }
 
+        fun sanitizeImportedWorkout(workout: com.bearbones.kumalift.domain.model.Workout): com.bearbones.kumalift.domain.model.Workout {
+            return workout.copy(
+                exercises = workout.exercises.map { we ->
+                    val isTimed = we.exercise.isIsometricTimed()
+                    we.copy(
+                        sets = we.sets.map { s ->
+                            val normImpl = if (we.exercise.allowsMultipleImplements) s.implementCount.coerceIn(1, 2) else 1
+                            if (isTimed || (s.durationSeconds != null && s.durationSeconds > 0)) {
+                                s.copy(
+                                    implementCount = normImpl,
+                                    reps = null,
+                                    targetReps = null,
+                                    durationSeconds = s.durationSeconds?.takeIf { it > 0 } ?: 1
+                                )
+                            } else {
+                                s.copy(
+                                    implementCount = normImpl,
+                                    durationSeconds = null,
+                                    targetDurationSeconds = null,
+                                    reps = (s.reps ?: 0).coerceAtLeast(0)
+                                )
+                            }
+                        }
+                    )
+                }
+            )
+        }
+
         return when (mode) {
             ImportMode.REPLACE -> {
+                val safeSoundPath = backup.settings.notifications.customRestTimerSoundPath
+                    ?.takeIf { path -> !path.contains("..") && path.contains("custom_sounds") }
                 val restoredSettings = backup.settings.copy(
+                    notifications = backup.settings.notifications.copy(
+                        customRestTimerSoundPath = safeSoundPath,
+                        customRestTimerSoundName = if (safeSoundPath != null) backup.settings.notifications.customRestTimerSoundName else null
+                    ),
                     security = backup.settings.security.copy(
                         appLock = currentSettings.security.appLock,
                         pinHash = currentSettings.security.pinHash
                     )
                 )
+                val sanitizedWorkouts = backup.workouts.map(::sanitizeImportedWorkout)
+                val sanitizedPrs = backup.personalRecords.map { it.copy(implementCount = it.implementCount.coerceIn(1, 2)) }
                 val currentSnapshot = exportJson(currentSettings)
                 databaseRepo.runInTransaction {
                     databaseRepo.saveSafetySnapshot(currentSnapshot)
@@ -411,8 +447,8 @@ class DataBackupManager(
                     backup.trainingPrograms.forEach { databaseRepo.saveTrainingProgram(it) }
                     backup.customExercises.forEach { databaseRepo.saveCustomExercise(it) }
                     backup.customRoutines.forEach { databaseRepo.saveCustomRoutine(it) }
-                    backup.personalRecords.forEach { databaseRepo.savePersonalRecord(it) }
-                    backup.workouts.forEach { databaseRepo.saveCompletedWorkout(it) }
+                    sanitizedPrs.forEach { databaseRepo.savePersonalRecord(it) }
+                    sanitizedWorkouts.forEach { databaseRepo.saveCompletedWorkout(it) }
                     backup.scheduledEvents.forEach { databaseRepo.insertScheduleEvent(it) }
                     backup.mesocycles.forEach { databaseRepo.insertOrReplaceMesocycle(it) }
                     backup.dailyReadiness.forEach { databaseRepo.insertOrReplaceDailyReadiness(it) }
@@ -421,15 +457,15 @@ class DataBackupManager(
                 }
                 onSettingsRestored(restoredSettings)
 
-                val totalSets = backup.workouts.sumOf { it.totalSets }
+                val totalSets = sanitizedWorkouts.sumOf { it.totalSets }
                 ImportResult(
                     success = true,
-                    workoutsCount = backup.workouts.size,
+                    workoutsCount = sanitizedWorkouts.size,
                     setsCount = totalSets,
-                    prsCount = backup.personalRecords.size,
+                    prsCount = sanitizedPrs.size,
                     routinesCount = backup.customRoutines.size,
                     exercisesCount = backup.customExercises.size,
-                    message = strings.backupReplaceSuccess(backup.customExercises.size, backup.customRoutines.size, backup.personalRecords.size, backup.workouts.size)
+                    message = strings.backupReplaceSuccess(backup.customExercises.size, backup.customRoutines.size, sanitizedPrs.size, sanitizedWorkouts.size)
                 )
             }
 
@@ -442,42 +478,54 @@ class DataBackupManager(
 
                 databaseRepo.runInTransaction {
                     val existingWorkouts = databaseRepo.getCompletedWorkouts().map { it.id }.toSet()
-                    backup.workouts.forEach { w ->
-                        if (w.id !in existingWorkouts) {
+                    backup.workouts.forEach { rawW ->
+                        if (rawW.id !in existingWorkouts) {
+                            val w = sanitizeImportedWorkout(rawW)
                             databaseRepo.saveCompletedWorkout(w)
                             addedWorkouts++
                             addedSets += w.totalSets
                         }
                     }
 
-                    val existingPrs = databaseRepo.getAllPersonalRecords()
-                        .associateBy {
-                            when {
-                                it.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(it.prTier) -> "${it.exerciseId}_max_hold"
-                                it.prTier == "Max Reps PR" -> "${it.exerciseId}_${it.prTier}"
-                                else -> "${it.exerciseId}_${it.reps}"
-                            }
-                        }
-                        .toMutableMap()
-                    backup.personalRecords.forEach { pr ->
+                    fun mergePrKey(pr: com.bearbones.kumalift.domain.model.PersonalRecord): String {
                         val isTimed = pr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)
-                        val key = when {
-                            isTimed -> "${pr.exerciseId}_max_hold"
-                            pr.prTier == "Max Reps PR" -> "${pr.exerciseId}_${pr.prTier}"
-                            else -> "${pr.exerciseId}_${pr.reps}"
+                        val isBw = pr.isBodyweightRepsPr || pr.prTier == "Max Reps PR"
+                        val impl = pr.implementCount.coerceIn(1, 2)
+                        val implSeg = if (impl > 1) "_$impl" else ""
+                        val setVolSeg = if (pr.prTier == "Set Vol PR") "_vol" else ""
+                        return when {
+                            isTimed -> "${pr.exerciseId}${if (pr.weightKg > 0.0) implSeg else ""}_max_hold"
+                            isBw -> "${pr.exerciseId}_max_reps"
+                            else -> "${pr.exerciseId}${implSeg}_${pr.reps}$setVolSeg"
                         }
+                    }
+                    val existingPrs = databaseRepo.getAllPersonalRecords()
+                        .associateBy { mergePrKey(it) }
+                        .toMutableMap()
+                    val touchedExIds = mutableSetOf<String>()
+                    backup.personalRecords.forEach { rawPr ->
+                        val pr = rawPr.copy(implementCount = rawPr.implementCount.coerceIn(1, 2))
+                        val isTimed = pr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)
+                        val isBw = pr.isBodyweightRepsPr || pr.prTier == "Max Reps PR"
+                        val key = mergePrKey(pr)
                         val existing = existingPrs[key]
                         val isBetter = existing == null || when {
                             isTimed -> (pr.durationSeconds ?: 0) > (existing.durationSeconds ?: 0) ||
                                 ((pr.durationSeconds ?: 0) == (existing.durationSeconds ?: 0) && pr.weightKg > existing.weightKg)
-                            pr.prTier == "Max Reps PR" -> pr.reps > existing.reps
+                            isBw -> pr.reps > existing.reps
                             else -> pr.weightKg > existing.weightKg
                         }
                         if (isBetter) {
-                            databaseRepo.savePersonalRecord(pr)
                             existingPrs[key] = pr
+                            touchedExIds += pr.exerciseId
                             addedPrs++
                         }
+                    }
+                    touchedExIds.forEach { exId ->
+                        val recordsForEx = existingPrs.values.filter { it.exerciseId == exId }
+                        databaseRepo.deletePersonalRecordsForExercise(exId)
+                        recordsForEx.forEach { databaseRepo.savePersonalRecord(it) }
+                        databaseRepo.reconcileExerciseSetPrFlags(exId, recordsForEx.mapNotNull { it.sourceSetId }.toSet())
                     }
 
                     val existingExercises = databaseRepo.getAllCustomExercises().map { it.id }.toSet()

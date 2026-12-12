@@ -151,7 +151,12 @@ object KumaSoundPlayer {
                 )
                 if (streamId != 0) {
                     playedViaSoundPool = true
-                    activeSoundPoolStreamIds.add(streamId)
+                    synchronized(soundPoolLock) {
+                        if (activeSoundPoolStreamIds.size >= 16) {
+                            activeSoundPoolStreamIds.firstOrNull()?.let { activeSoundPoolStreamIds.remove(it) }
+                        }
+                        activeSoundPoolStreamIds.add(streamId)
+                    }
                     KumaLogger.i(TAG, "Played $event via SoundPool (streamId=$streamId, vol=$volumeMultiplier)")
                 } else {
                     KumaLogger.w(TAG, "SoundPool.play returned 0 for $event; falling back to MediaPlayer")
@@ -419,6 +424,7 @@ object KumaSoundPlayer {
         volumeMultiplier: Float,
         label: String,
         loop: Boolean = false,
+        allowBuiltinFallback: Boolean = true,
         configureSource: (MediaPlayer) -> Unit
     ) {
         var mp: MediaPlayer? = null
@@ -465,10 +471,12 @@ object KumaSoundPlayer {
                 try { it.release() } catch (_: Throwable) {}
                 audioManager?.let { am -> abandonFocus(am) }
                 notifyPlaybackStopped()
-                if (loop) {
-                    playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, loop = true)
-                } else {
-                    play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+                if (allowBuiltinFallback) {
+                    if (loop) {
+                        playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, loop = true)
+                    } else {
+                        play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+                    }
                 }
                 true
             }
@@ -487,10 +495,12 @@ object KumaSoundPlayer {
             try { mp?.release() } catch (_: Throwable) {}
             audioManager?.let { abandonFocus(it) }
             stopCustomSound()
-            if (loop) {
-                playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, loop = true)
-            } else {
-                play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+            if (allowBuiltinFallback) {
+                if (loop) {
+                    playBuiltinRestEnd(appContext, (volumeMultiplier * 100).toInt(), volumeMultiplier, loop = true)
+                } else {
+                    play(appContext, SoundEvent.REST_END, (volumeMultiplier * 100).toInt())
+                }
             }
         }
     }
@@ -554,7 +564,8 @@ object KumaSoundPlayer {
             appContext,
             volumeMultiplier,
             "builtin rest_end alarm",
-            loop = true
+            loop = true,
+            allowBuiltinFallback = false
         ) { mp ->
             val afd = appContext.resources.openRawResourceFd(R.raw.kumalift_rest_end)
                 ?: throw IllegalStateException("Missing raw resource kumalift_rest_end")

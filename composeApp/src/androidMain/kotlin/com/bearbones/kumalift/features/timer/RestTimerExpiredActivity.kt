@@ -31,6 +31,7 @@ import java.lang.ref.WeakReference
 class RestTimerExpiredActivity : ComponentActivity() {
 
     private var stateHolder: RestTimerExpiredStateHolder? = null
+    private var isRestartingForNewIntent = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +87,7 @@ class RestTimerExpiredActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        isRestartingForNewIntent = true
         recreate()
     }
 
@@ -93,7 +95,7 @@ class RestTimerExpiredActivity : ComponentActivity() {
         if (currentActivityRef?.get() === this) {
             currentActivityRef = null
         }
-        if (!isChangingConfigurations) {
+        if (!isChangingConfigurations && !isRestartingForNewIntent) {
             PlatformSoundPlayer.cancelRestFinishedNotification()
         }
         super.onDestroy()

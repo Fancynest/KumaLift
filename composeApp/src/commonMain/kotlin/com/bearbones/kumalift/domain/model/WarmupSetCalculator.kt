@@ -19,11 +19,16 @@ object WarmupSetCalculator {
         else -> 0.0
     }
 
-    fun generateWarmupSetsForExercise(exercise: Exercise, workingWeightKg: Double): List<SetLog> {
+    fun generateWarmupSetsForExercise(
+        exercise: Exercise,
+        workingWeightKg: Double,
+        implementCount: Int = exercise.defaultImplementCount()
+    ): List<SetLog> {
         return generateWarmupSets(
             workingWeightKg = workingWeightKg,
             barWeightKg = barWeightForEquipment(exercise.equipment),
-            weightStepKg = exercise.defaultIncrementKg
+            weightStepKg = exercise.defaultIncrementKg,
+            implementCount = if (exercise.allowsMultipleImplements) implementCount.coerceIn(1, 2) else 1
         )
     }
 
@@ -42,7 +47,8 @@ object WarmupSetCalculator {
     fun generateWarmupSets(
         workingWeightKg: Double,
         barWeightKg: Double = 20.0,
-        weightStepKg: Double = 2.5
+        weightStepKg: Double = 2.5,
+        implementCount: Int = 1
     ): List<SetLog> {
         if (!workingWeightKg.isFinite() || workingWeightKg <= 0.0) {
             return emptyList()
@@ -160,6 +166,7 @@ object WarmupSetCalculator {
             }
         }
 
+        val normalizedImpl = implementCount.coerceIn(1, 2)
         return templates.mapIndexed { index, t ->
             SetLog(
                 id = IdGenerator.nextId("wu"),
@@ -170,7 +177,8 @@ object WarmupSetCalculator {
                 rpe = null,
                 isCompleted = false,
                 targetWeightKg = t.targetWeightKg,
-                targetReps = t.targetReps
+                targetReps = t.targetReps,
+                implementCount = normalizedImpl
             )
         }
     }

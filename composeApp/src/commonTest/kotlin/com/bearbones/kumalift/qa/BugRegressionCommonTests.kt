@@ -1045,4 +1045,692 @@ class BugRegressionCommonTests {
         assertFalse(EnStrings.trackingIsometricDesc.contains("countdown", ignoreCase = true))
         assertFalse(IdStrings.trackingIsometricDesc.contains("countdown", ignoreCase = true))
     }
+
+    @Test
+    fun step3ImplementCountTogglePersistenceAndPrevFormattingTest() {
+        val dbSingleLegRdl = Exercise(
+            id = "ex_db_sl_rdl",
+            name = "Dumbbell Single Leg RDL",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val dbOneArmRow = Exercise(
+            id = "ex_db_row",
+            name = "Dumbbell One Arm Row",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val dbBenchPress = Exercise(
+            id = "ex_db_bench",
+            name = "Dumbbell Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val kbSwing = Exercise(
+            id = "ex_kb_swing",
+            name = "Kettlebell Swing",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.KETTLEBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val kbDoublePress = Exercise(
+            id = "ex_kb_double",
+            name = "Kettlebell Double Push Press",
+            primaryMuscle = MuscleGroup.SHOULDERS,
+            equipment = Equipment.KETTLEBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val barbellBench = sampleExercise()
+
+        var loggingSettings = com.bearbones.kumalift.domain.model.LoggingSettings()
+        val prRepo = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+            calculationSettingsProvider = { CalculationSettings(repRangePrs = false) }
+        )
+        val workoutRepo = com.bearbones.kumalift.data.repository.WorkoutRepository(
+            prRepository = prRepo,
+            loggingSettingsProvider = { loggingSettings },
+            onUpdateExerciseImplementCount = { exId, count ->
+                loggingSettings = loggingSettings.copy(
+                    implementCountOverrides = loggingSettings.implementCountOverrides + (exId to count)
+                )
+            }
+        )
+
+        workoutRepo.startEmptyWorkout("Implement Check")
+        workoutRepo.addExerciseToActiveWorkout(dbSingleLegRdl)
+        workoutRepo.addExerciseToActiveWorkout(dbOneArmRow)
+        workoutRepo.addExerciseToActiveWorkout(kbSwing)
+        workoutRepo.addExerciseToActiveWorkout(kbDoublePress)
+        workoutRepo.addExerciseToActiveWorkout(barbellBench)
+
+        val active1 = workoutRepo.activeWorkout.value!!
+        assertEquals(2, active1.exercises[0].sets.first().implementCount)
+        assertEquals(1, active1.exercises[1].sets.first().implementCount)
+        assertEquals(1, active1.exercises[2].sets.first().implementCount)
+        assertEquals(2, active1.exercises[3].sets.first().implementCount)
+        assertEquals(1, active1.exercises[4].sets.first().implementCount)
+        assertFalse(barbellBench.allowsMultipleImplements)
+
+        // Attempting to toggle non-multi-implement equipment stays 1 and records no override
+        val barbellWe = active1.exercises[4]
+        workoutRepo.updateSetImplementCount(barbellWe.id, barbellWe.sets.first().id, 2)
+        assertEquals(1, workoutRepo.activeWorkout.value!!.exercises[4].sets.first().implementCount)
+        assertFalse(loggingSettings.implementCountOverrides.containsKey(barbellBench.id))
+
+        // Toggle Dumbbell Single Leg RDL to 1 DB and log 12.8 kg x 12
+        val rdlWe = active1.exercises[0]
+        val rdlSet1 = rdlWe.sets.first()
+        workoutRepo.updateSetImplementCount(rdlWe.id, rdlSet1.id, 1)
+        workoutRepo.updateSet(rdlWe.id, rdlSet1.id, weightKg = 12.8, reps = 12)
+        workoutRepo.toggleSetCompletion(rdlWe.id, rdlSet1.id) {}
+
+        assertEquals(1, loggingSettings.implementCountOverrides[dbSingleLegRdl.id])
+
+        // Adding a set or warmup sets for that exercise inherits the overridden 1 DB
+        workoutRepo.addSetToExercise(rdlWe.id)
+        workoutRepo.addWarmupSetsToExercise(rdlWe.id)
+        val rdlSetsAfterAdd = workoutRepo.activeWorkout.value!!.exercises[0].sets
+        assertTrue(rdlSetsAfterAdd.any { it.setType == SetType.WARMUP && it.implementCount == 1 })
+        assertTrue(rdlSetsAfterAdd.all { it.implementCount == 1 })
+
+        // Override is per-exercise only: another dumbbell exercise still defaults to 2;
+        // completing set 1 with 2 DB then toggling set 2 to 1 DB preserves completed set 1 while updating set 2+
+        workoutRepo.addExerciseToActiveWorkout(dbBenchPress)
+        val benchWe = workoutRepo.activeWorkout.value!!.exercises.last()
+        assertEquals(2, benchWe.sets.first().implementCount)
+        workoutRepo.updateSet(benchWe.id, benchWe.sets[0].id, weightKg = 20.0, reps = 10)
+        workoutRepo.toggleSetCompletion(benchWe.id, benchWe.sets[0].id) {}
+        workoutRepo.updateSetImplementCount(benchWe.id, benchWe.sets[1].id, 1)
+        val benchSetsUpdated = workoutRepo.activeWorkout.value!!.exercises.last().sets
+        assertEquals(2, benchSetsUpdated[0].implementCount)
+        assertEquals(1, benchSetsUpdated[1].implementCount)
+        assertEquals(1, benchSetsUpdated[2].implementCount)
+
+        kotlin.test.assertNotNull(workoutRepo.finishWorkout())
+
+        // Fresh WorkoutRepository (app restart simulation with saved Settings + completed workout)
+        val session2Repo = com.bearbones.kumalift.data.repository.WorkoutRepository(
+            prRepository = prRepo,
+            loggingSettingsProvider = { loggingSettings },
+            onUpdateExerciseImplementCount = { exId, count ->
+                loggingSettings = loggingSettings.copy(
+                    implementCountOverrides = loggingSettings.implementCountOverrides + (exId to count)
+                )
+            }
+        )
+        session2Repo.setCompletedWorkoutsForTesting(workoutRepo.completedWorkouts.value)
+        session2Repo.startEmptyWorkout("Session 2")
+        session2Repo.addExerciseToActiveWorkout(dbSingleLegRdl)
+        val session2FirstSet = session2Repo.activeWorkout.value!!.exercises.single().sets.first()
+        assertEquals(1, session2FirstSet.implementCount)
+        assertEquals(1, session2FirstSet.previousImplementCount)
+
+        // PREV formatting surfaces implement count when it differs from current selection or built-in default
+        val prevMismatchWithCurrent = com.bearbones.kumalift.features.logger.formatPreviousSetDisplay(
+            previousWeightKg = 12.8,
+            previousReps = 12,
+            previousDurationSeconds = null,
+            previousImplementCount = 1,
+            currentImplementCount = 2,
+            exercise = dbSingleLegRdl,
+            weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+            language = AppLanguage.EN,
+            strings = EnStrings
+        )
+        assertEquals("12.80 × 12\n(1 DB)", prevMismatchWithCurrent)
+
+        // Also stays explicit when matching non-default 1 DB (since built-in default is 2 DB)
+        val prevNonDefault = com.bearbones.kumalift.features.logger.formatPreviousSetDisplay(
+            previousWeightKg = 12.8,
+            previousReps = 12,
+            previousDurationSeconds = null,
+            previousImplementCount = 1,
+            currentImplementCount = 1,
+            exercise = dbSingleLegRdl,
+            weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+            language = AppLanguage.EN,
+            strings = EnStrings
+        )
+        assertEquals("12.80 × 12\n(1 DB)", prevNonDefault)
+
+        // Clean when previous matches current AND built-in default
+        val prevStandardDefault = com.bearbones.kumalift.features.logger.formatPreviousSetDisplay(
+            previousWeightKg = 12.8,
+            previousReps = 12,
+            previousDurationSeconds = null,
+            previousImplementCount = 2,
+            currentImplementCount = 2,
+            exercise = dbSingleLegRdl,
+            weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+            language = AppLanguage.EN,
+            strings = EnStrings
+        )
+        assertEquals("12.80 × 12", prevStandardDefault)
+
+        assertEquals("1 DB", EnStrings.implementCountChip(1, isKettlebell = false))
+        assertEquals("2 KB", IdStrings.implementCountChip(2, isKettlebell = true))
+        session2Repo.cancelWorkout()
+    }
+
+    @Test
+    fun step4VolumeAndTotalLoadAuditAcrossAllSitesTest() {
+        val dbSingleLegRdl = Exercise(
+            id = "ex_db_sl_rdl_v4",
+            name = "Dumbbell Single Leg RDL",
+            primaryMuscle = MuscleGroup.LEGS,
+            secondaryMuscles = listOf(MuscleGroup.BACK),
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val barbellBench = Exercise(
+            id = "ex_bb_bench_v4",
+            name = "Barbell Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val pullUpBw = Exercise(
+            id = "ex_bw_pullup_v4",
+            name = "Pull-Up",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.COMPOUND
+        )
+
+        val setOneDb = SetLog(
+            id = "s_1db",
+            setNumber = 1,
+            setType = SetType.NORMAL,
+            weightKg = 12.8,
+            reps = 10,
+            isCompleted = true,
+            implementCount = 1
+        )
+        val setTwoDb = setOneDb.copy(id = "s_2db", setNumber = 2, implementCount = 2)
+        // Guard check: even if implementCount = 2 somehow lands on non-multi-implement equipment, volume stays 1x
+        val barbellGuardSet = SetLog(
+            id = "s_bb_guard",
+            setNumber = 1,
+            setType = SetType.NORMAL,
+            weightKg = 60.0,
+            reps = 5,
+            isCompleted = true,
+            implementCount = 2
+        )
+        val bwAddedGuardSet = SetLog(
+            id = "s_bw_guard",
+            setNumber = 1,
+            setType = SetType.NORMAL,
+            weightKg = 10.0,
+            reps = 5,
+            isCompleted = true,
+            implementCount = 2
+        )
+
+        assertEquals(12.8, setOneDb.totalLoadKg, 0.001)
+        assertEquals(128.0, setOneDb.volume, 0.001)
+        assertEquals(25.6, setTwoDb.totalLoadKg, 0.001)
+        assertEquals(256.0, setTwoDb.volume, 0.001)
+
+        val calcBodyweight = CalculationSettings(
+            bodyweightVolumeMode = com.bearbones.kumalift.domain.model.BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED,
+            prMetrics = setOf(com.bearbones.kumalift.domain.model.PrMetricType.WEIGHT, com.bearbones.kumalift.domain.model.PrMetricType.SET_VOLUME),
+            repRangePrs = false
+        )
+        assertEquals(1, VolumeCalculator.effectiveImplementCount(Equipment.BARBELL, 2))
+        assertEquals(2, VolumeCalculator.effectiveImplementCount(Equipment.DUMBBELL, 2))
+        assertEquals(25.6, VolumeCalculator.effectiveSetLoadKg(Equipment.DUMBBELL, 12.8, 2), 0.001)
+        assertEquals(60.0, VolumeCalculator.effectiveSetLoadKg(Equipment.BARBELL, 60.0, 2), 0.001)
+        // Bodyweight + added load: (70 + 10) * 1 * 5 = 400.0 (never doubled by stray implementCount = 2)
+        assertEquals(400.0, VolumeCalculator.effectiveSetVolumeKg(bwAddedGuardSet, Equipment.BODYWEIGHT, calcBodyweight, userBodyweightKg = 70.0), 0.001)
+
+        val day1Ms = 1_796_900_000_000L
+        val day2Ms = day1Ms + 86_400_000L
+        val w1Db = Workout(
+            id = "w_1db",
+            title = "Session 1 DB",
+            startTimeEpochMs = day1Ms,
+            endTimeEpochMs = day1Ms + 1_800_000L,
+            durationSeconds = 1800L,
+            isFinished = true,
+            exercises = listOf(WorkoutExercise(id = "we_1db", exercise = dbSingleLegRdl, sets = listOf(setOneDb)))
+        )
+        val w2Db = Workout(
+            id = "w_2db",
+            title = "Session 2 DB",
+            startTimeEpochMs = day2Ms,
+            endTimeEpochMs = day2Ms + 1_800_000L,
+            durationSeconds = 1800L,
+            isFinished = true,
+            exercises = listOf(WorkoutExercise(id = "we_2db", exercise = dbSingleLegRdl, sets = listOf(setTwoDb)))
+        )
+        val wMixed = Workout(
+            id = "w_mixed",
+            title = "Mixed Session",
+            startTimeEpochMs = day2Ms,
+            endTimeEpochMs = day2Ms + 1_800_000L,
+            durationSeconds = 1800L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(id = "we_db", exercise = dbSingleLegRdl, sets = listOf(setTwoDb)),
+                WorkoutExercise(id = "we_bb", exercise = barbellBench, sets = listOf(barbellGuardSet)),
+                WorkoutExercise(id = "we_bw", exercise = pullUpBw, sets = listOf(bwAddedGuardSet))
+            )
+        )
+
+        // Workout & WorkoutExercise properties match VolumeCalculator exactly
+        assertEquals(128.0, w1Db.totalVolumeKg, 0.001)
+        assertEquals(256.0, w2Db.totalVolumeKg, 0.001)
+        assertEquals(256.0, w2Db.totalVolumeKg(calcBodyweight), 0.001)
+        assertEquals(256.0, VolumeCalculator.calculateTotalVolumeKg(w2Db, calcBodyweight), 0.001)
+        // Mixed: 256 (2 DB) + 300 (BB guarded 1x) + 400 (BW 70+10 * 5) = 956.0
+        assertEquals(956.0, VolumeCalculator.calculateWorkoutVolumeKg(wMixed, calcBodyweight, userBodyweightKg = 70.0), 0.001)
+
+        // Weekly buckets
+        val buckets1Db = VolumeCalculator.aggregateWeeklyVolumeBuckets(listOf(w1Db), timeZone = TimeZone.UTC)
+        val buckets2Db = VolumeCalculator.aggregateWeeklyVolumeBuckets(listOf(w2Db), timeZone = TimeZone.UTC)
+        assertEquals(128.0, buckets1Db.single().totalVolumeKg, 0.001)
+        assertEquals(256.0, buckets2Db.single().totalVolumeKg, 0.001)
+
+        // Muscle distribution reflects 2x implement count (256 legs vs 300 chest)
+        val mixedDist = VolumeCalculator.calculateMuscleDistribution(
+            workout = Workout(
+                id = "w_dist",
+                title = "Dist",
+                startTimeEpochMs = day2Ms,
+                isFinished = true,
+                exercises = listOf(
+                    WorkoutExercise("we_d1", dbSingleLegRdl, listOf(setTwoDb)),
+                    WorkoutExercise("we_b1", barbellBench, listOf(barbellGuardSet))
+                )
+            )
+        )
+        assertEquals((256.0 / 556.0 * 100.0).toFloat(), mixedDist[MuscleGroup.LEGS] ?: 0f, 0.01f)
+        assertEquals((300.0 / 556.0 * 100.0).toFloat(), mixedDist[MuscleGroup.CHEST] ?: 0f, 0.01f)
+
+        // MuscleVolumeCalculator (Home recovery + Progress muscle stats): 1 DB vs 2 DB doubles primary & secondary
+        val mvEvalMs = day2Ms + 2_000_000L
+        val mv1Db = MuscleVolumeCalculator.calculateWeeklyVolume(listOf(w1Db), currentEpochMs = mvEvalMs)
+        val mv2Db = MuscleVolumeCalculator.calculateWeeklyVolume(listOf(w2Db), currentEpochMs = mvEvalMs)
+        assertEquals(128.0, mv1Db[MuscleGroup.LEGS]?.totalVolumeKg ?: 0.0, 0.001)
+        assertEquals(256.0, mv2Db[MuscleGroup.LEGS]?.totalVolumeKg ?: 0.0, 0.001)
+        assertEquals(64.0, mv1Db[MuscleGroup.BACK]?.totalVolumeKg ?: 0.0, 0.001)
+        assertEquals(128.0, mv2Db[MuscleGroup.BACK]?.totalVolumeKg ?: 0.0, 0.001)
+
+        // WorkoutCalendarLogic monthly stats
+        val monthStats = com.bearbones.kumalift.features.calendar.WorkoutCalendarLogic.calculateMonthlyStats(
+            year = 2026,
+            month = 12,
+            workoutsByDate = mapOf(
+                kotlinx.datetime.LocalDate(2026, 12, 10) to listOf(w1Db),
+                kotlinx.datetime.LocalDate(2026, 12, 11) to listOf(w2Db)
+            )
+        )
+        assertEquals(384.0, monthStats.totalVolumeKg, 0.001)
+
+        // FitnessHistoryOrganizer monthly grouping
+        val monthlyGroups = com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer.groupWorkoutsByMonth(
+            workouts = listOf(w1Db, w2Db),
+            timeZone = TimeZone.UTC
+        )
+        assertEquals(384.0, monthlyGroups.single().totalVolumeKg, 0.001)
+
+        // WorkoutShareStatsBuilder
+        val share2Db = com.bearbones.kumalift.domain.share.WorkoutShareStatsBuilder.build(
+            workout = w2Db,
+            completedWorkouts = listOf(w1Db, w2Db),
+            settings = UserSettings(),
+            s = EnStrings,
+            timeZone = TimeZone.UTC
+        )
+        val shareVolStat = share2Db.candidates.first {
+            it.id == com.bearbones.kumalift.domain.share.WorkoutShareStatId.VOLUME.storageKey
+        }
+        assertEquals("256", shareVolStat.value)
+
+        // SET_VOLUME PR detection + recompute + ExerciseDetailPrMetrics agree on 2 DB = 256 (vs 150 initial 2-DB & 128 1-DB)
+        val prRepo = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+            calculationSettingsProvider = { calcBodyweight }
+        )
+        val initialTwoDbPr = prRepo.detectAndRecordPr(
+            exercise = dbSingleLegRdl,
+            weightKg = 15.0,
+            reps = 5,
+            sourceSetId = "s_2db_init",
+            implementCount = 2
+        )
+        kotlin.test.assertNotNull(initialTwoDbPr)
+        val setVolTwoDbPr = prRepo.detectAndRecordPr(
+            exercise = dbSingleLegRdl,
+            weightKg = 12.8,
+            reps = 10,
+            sourceSetId = "s_2db",
+            implementCount = 2
+        )
+        kotlin.test.assertNotNull(setVolTwoDbPr)
+        assertEquals(2, setVolTwoDbPr.implementCount)
+        assertEquals("Set Vol PR", setVolTwoDbPr.prTier)
+
+        prRepo.recomputePersonalRecordsForExercise(dbSingleLegRdl.id, listOf(w1Db, w2Db), calcBodyweight)
+        val recomputedBest = prRepo.personalRecords.value.filter { it.exerciseId == dbSingleLegRdl.id }
+        val detailMetrics = com.bearbones.kumalift.features.library.resolveExerciseDetailPrMetrics(
+            exercise = dbSingleLegRdl,
+            livePrs = recomputedBest,
+            formula = com.bearbones.kumalift.domain.model.OneRepMaxFormula.EPLEY,
+            maxRepsForEstimate = 10
+        )
+        assertEquals(256.0, detailMetrics.bestSetVolumeKg ?: 0.0, 0.001)
+
+        // Derived total caption "(Total: 25.6 kg)" shown only for multi-implement sets with count > 1
+        assertEquals(
+            "(Total: 25.6 kg)",
+            com.bearbones.kumalift.features.logger.formatDerivedTotalLoadCaption(
+                equipment = Equipment.DUMBBELL,
+                perImplementWeightKg = 12.8,
+                implementCount = 2,
+                weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+                language = AppLanguage.EN,
+                strings = EnStrings
+            )
+        )
+        assertEquals(
+            "(Total beban: 25,6 kg)",
+            com.bearbones.kumalift.features.logger.formatDerivedTotalLoadCaption(
+                equipment = Equipment.DUMBBELL,
+                perImplementWeightKg = 12.8,
+                implementCount = 2,
+                weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+                language = AppLanguage.ID,
+                strings = IdStrings
+            )
+        )
+        assertNull(
+            com.bearbones.kumalift.features.logger.formatDerivedTotalLoadCaption(
+                equipment = Equipment.DUMBBELL,
+                perImplementWeightKg = 12.8,
+                implementCount = 1,
+                weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+                language = AppLanguage.EN,
+                strings = EnStrings
+            )
+        )
+        assertNull(
+            com.bearbones.kumalift.features.logger.formatDerivedTotalLoadCaption(
+                equipment = Equipment.BARBELL,
+                perImplementWeightKg = 60.0,
+                implementCount = 2,
+                weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+                language = AppLanguage.EN,
+                strings = EnStrings
+            )
+        )
+    }
+
+    @Test
+    fun step5SeparateImplementPrTrackingAndDisplayTest() {
+        val dbRdl = Exercise(
+            id = "ex_db_rdl_pr",
+            name = "Dumbbell Single Leg RDL",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val bbSquat = sampleExercise("ex_bb_squat_pr").copy(name = "Barbell Back Squat")
+
+        for (repRangeMode in listOf(false, true)) {
+            val calcSettings = CalculationSettings(repRangePrs = repRangeMode)
+            val prRepo = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+                calculationSettingsProvider = { calcSettings }
+            )
+            val workoutRepo = com.bearbones.kumalift.data.repository.WorkoutRepository(prRepository = prRepo)
+
+            // Session 1: 15.9 kg x 8 (1 DB) -> establishes 1 DB PR
+            workoutRepo.startEmptyWorkout("Session 1 DB")
+            workoutRepo.addExerciseToActiveWorkout(dbRdl)
+            val we1 = workoutRepo.activeWorkout.value!!.exercises.single()
+            workoutRepo.updateSetImplementCount(we1.id, we1.sets.first().id, 1)
+            workoutRepo.updateSet(we1.id, we1.sets.first().id, weightKg = 15.9, reps = 8)
+            workoutRepo.toggleSetCompletion(we1.id, we1.sets.first().id) {}
+            assertEquals(1, prRepo.personalRecords.value.count { it.exerciseId == dbRdl.id })
+            assertEquals(1, prRepo.personalRecords.value.single { it.exerciseId == dbRdl.id }.implementCount)
+            kotlin.test.assertNotNull(workoutRepo.finishWorkout())
+
+            // Session 2: same 15.9 kg x 8 but with 2 DB -> creates a SEPARATE 2 DB PR without overwriting 1 DB
+            workoutRepo.startEmptyWorkout("Session 2 DB")
+            workoutRepo.addExerciseToActiveWorkout(dbRdl)
+            val we2 = workoutRepo.activeWorkout.value!!.exercises.single()
+            workoutRepo.updateSetImplementCount(we2.id, we2.sets.first().id, 2)
+            workoutRepo.updateSet(we2.id, we2.sets.first().id, weightKg = 15.9, reps = 8)
+            workoutRepo.toggleSetCompletion(we2.id, we2.sets.first().id) {}
+            assertTrue(workoutRepo.activeWorkout.value!!.exercises.single().sets.first().isPr)
+            kotlin.test.assertNotNull(workoutRepo.finishWorkout())
+
+            val livePrs = prRepo.personalRecords.value.filter { it.exerciseId == dbRdl.id }
+            assertEquals(2, livePrs.size, "Expected separate 1 DB and 2 DB PR lines (repRangePrs=$repRangeMode)")
+            assertEquals(setOf(1, 2), livePrs.map { it.implementCount }.toSet())
+            assertTrue(livePrs.all { kotlin.math.abs(it.weightKg - 15.9) < 0.001 && it.reps == 8 })
+
+            // Parity check: full recompute & sanitizeInitialPrs preserve both 1 DB and 2 DB PR lines
+            val liveSnapshot = livePrs.sortedBy { it.implementCount }
+            prRepo.recomputePersonalRecordsForExercise(dbRdl.id, workoutRepo.completedWorkouts.value, calcSettings)
+            val recomputed = prRepo.personalRecords.value.filter { it.exerciseId == dbRdl.id }.sortedBy { it.implementCount }
+            assertEquals(liveSnapshot.size, recomputed.size)
+            assertEquals(listOf(1, 2), recomputed.map { it.implementCount })
+            assertEquals(liveSnapshot.map { it.sourceSetId }, recomputed.map { it.sourceSetId })
+
+            val sanitized = com.bearbones.kumalift.data.repository.PersonalRecordRepository.sanitizeInitialPrs(
+                prs = recomputed,
+                calcSettings = calcSettings,
+                databaseRepo = null
+            )
+            assertEquals(2, sanitized.size)
+
+            // Organize & Display surfaces distinguish 1 DB vs 2 DB clearly
+            val organized = com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer.organizePersonalRecords(recomputed)
+            assertEquals(1, organized.size)
+            assertEquals(2, organized.single().weightGroups.single().records.size)
+
+            val detailMetrics = com.bearbones.kumalift.features.library.resolveExerciseDetailPrMetrics(
+                exercise = dbRdl,
+                livePrs = recomputed,
+                formula = com.bearbones.kumalift.domain.model.OneRepMaxFormula.EPLEY,
+                maxRepsForEstimate = 10
+            )
+            val detailWeightDisplay = com.bearbones.kumalift.features.library.formatHeaviestWeightMetricDisplay(
+                exercise = dbRdl,
+                prMetrics = detailMetrics,
+                weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+                language = AppLanguage.EN,
+                strings = EnStrings
+            )
+            assertEquals("15.9 kg (1 DB) · 15.9 kg (2 DB)", detailWeightDisplay)
+        }
+
+        // Barbell never displays or tracks implement-count PR suffixes
+        assertEquals(
+            " (1 DB)",
+            com.bearbones.kumalift.core.localization.formatPrImplementSuffix(Equipment.DUMBBELL, 1, EnStrings)
+        )
+        assertEquals(
+            " (2 DB)",
+            com.bearbones.kumalift.core.localization.formatPrImplementSuffix(Equipment.DUMBBELL, 2, EnStrings)
+        )
+        assertEquals(
+            " (2 KB)",
+            com.bearbones.kumalift.core.localization.formatPrImplementSuffix(Equipment.KETTLEBELL, 2, EnStrings)
+        )
+        assertEquals(
+            "",
+            com.bearbones.kumalift.core.localization.formatPrImplementSuffix(bbSquat.equipment, 2, EnStrings)
+        )
+
+        // Share card & Widget snapshot surface PR implement count cleanly
+        val twoDbPrSet = SetLog(
+            id = "s_pr_2db",
+            setNumber = 1,
+            weightKg = 15.9,
+            reps = 8,
+            isCompleted = true,
+            isPr = true,
+            implementCount = 2
+        )
+        val workout2Db = Workout(
+            id = "w_pr_share",
+            title = "Leg Day",
+            startTimeEpochMs = 1_796_900_000_000L,
+            endTimeEpochMs = 1_796_901_800_000L,
+            durationSeconds = 1800L,
+            isFinished = true,
+            exercises = listOf(WorkoutExercise("we_share", dbRdl, listOf(twoDbPrSet)))
+        )
+        val shareData = com.bearbones.kumalift.domain.share.WorkoutShareStatsBuilder.build(
+            workout = workout2Db,
+            completedWorkouts = listOf(workout2Db),
+            settings = UserSettings(),
+            s = EnStrings,
+            timeZone = TimeZone.UTC
+        )
+        val prHighlight = shareData.candidates.first {
+            it.id == com.bearbones.kumalift.domain.share.WorkoutShareStatId.PR_HIGHLIGHTS.storageKey
+        }.value
+        assertTrue(prHighlight.contains("15.9kg (2 DB) × 8"), "Expected (2 DB) in share PR highlight: $prHighlight")
+
+        val dbPr = com.bearbones.kumalift.domain.model.PersonalRecord(
+            exerciseId = dbRdl.id,
+            exerciseName = dbRdl.name,
+            weightKg = 15.9,
+            reps = 8,
+            estimated1RmKg = 20.1,
+            dateAchieved = "11/12/2026",
+            prTier = "1RM PR",
+            dateAchievedEpochMs = 1_796_900_000_000L,
+            implementCount = 2
+        )
+        val widgetSnap = WorkoutWidgetSnapshotCalculator.calculate(
+            activeWorkout = null,
+            completedWorkouts = listOf(workout2Db),
+            personalRecords = listOf(dbPr),
+            programs = emptyList(),
+            routines = emptyList(),
+            scheduledEvents = emptyList(),
+            settings = UserSettings(),
+            strings = EnStrings,
+            nowEpochMs = 1_796_905_000_000L,
+            timeZone = TimeZone.UTC,
+            exerciseEquipmentLookup = { id -> if (id == dbRdl.id) Equipment.DUMBBELL else Equipment.BARBELL }
+        ) as WorkoutWidgetSnapshot.Idle
+        assertEquals("15.9 kg (2 DB) × 8", widgetSnap.latestPrDetailText)
+    }
+
+    @Test
+    fun phase5AuditRegressions_shareRoundtripDatePrefIdStringsAndTimedPrExclusion() {
+        // 1. WorkoutPlanShareCodec preserves TIME loggingType + targetImplementCount and decodes legacy v1 plans
+        val plank = Exercise(
+            id = "ex_plank_share",
+            name = "Front Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        val dbCurl = Exercise(
+            id = "ex_db_curl_share",
+            name = "Dumbbell Curl",
+            primaryMuscle = MuscleGroup.ARMS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.ISOLATION
+        )
+        val routine = com.bearbones.kumalift.domain.model.RoutineBlueprint(
+            id = "r_share_test",
+            title = "Core & Arms",
+            splitCategory = "Custom",
+            muscleFocus = "Core · Arms",
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = plank,
+                    targetSets = 1,
+                    targetReps = null,
+                    targetDurationSeconds = 75,
+                    setConfigs = listOf(RoutineSetConfig(setNumber = 1, targetReps = null, targetDurationSeconds = 75))
+                ),
+                RoutineExerciseConfig(
+                    exercise = dbCurl,
+                    targetSets = 1,
+                    targetReps = 12,
+                    targetWeightKg = 10.0,
+                    targetImplementCount = 2,
+                    setConfigs = listOf(RoutineSetConfig(setNumber = 1, targetReps = 12, targetWeightKg = 10.0, targetImplementCount = 2))
+                )
+            )
+        )
+        val pkg = com.bearbones.kumalift.domain.model.WorkoutPlanShareCodec.fromRoutine(
+            routine = routine,
+            strings = EnStrings,
+            profile = ProfileSettings()
+        )
+        val encoded = com.bearbones.kumalift.domain.model.WorkoutPlanShareCodec.encodePlanCode(pkg)
+        val decoded = com.bearbones.kumalift.domain.model.WorkoutPlanShareCodec.decodePlanInput(encoded)
+        kotlin.test.assertNotNull(decoded)
+        assertEquals(ExerciseLoggingType.TIME, decoded.routines.single().exercises[0].loggingType)
+        assertNull(decoded.routines.single().exercises[0].targetReps)
+        assertEquals(75, decoded.routines.single().exercises[0].targetDurationSeconds)
+        assertEquals(2, decoded.routines.single().exercises[1].targetImplementCount)
+
+        // 2. TimeUtils.formatEpochToDateString honors DateFormatPreference
+        val epochMs = 1_767_272_400_000L // 2026-01-01 ~13:00 UTC (date order differs DMY vs MDY vs YMD)
+        val dmy = com.bearbones.kumalift.core.util.formatEpochToDateString(
+            epochMs = epochMs,
+            language = AppLanguage.EN,
+            pref = com.bearbones.kumalift.domain.model.DateFormatPreference.DMY
+        )
+        val mdy = com.bearbones.kumalift.core.util.formatEpochToDateString(
+            epochMs = epochMs,
+            language = AppLanguage.EN,
+            pref = com.bearbones.kumalift.domain.model.DateFormatPreference.MDY
+        )
+        val ymd = com.bearbones.kumalift.core.util.formatEpochToDateString(
+            epochMs = epochMs,
+            language = AppLanguage.EN,
+            pref = com.bearbones.kumalift.domain.model.DateFormatPreference.YMD
+        )
+        assertTrue(dmy.contains("/") && ymd.contains("-"))
+        assertTrue(dmy != ymd && mdy.contains("/"))
+
+        // 3. IdStrings.howToLogDialogBody handles localized equipment detail names cleanly
+        assertTrue(IdStrings.howToLogDialogBody("EZ Barbel").contains("barbel", ignoreCase = true))
+        assertTrue(IdStrings.howToLogDialogBody("Dumbel").contains("dumbel", ignoreCase = true))
+        assertTrue(IdStrings.howToLogDialogBody("Kabel").contains("kabel", ignoreCase = true))
+        assertTrue(IdStrings.howToLogDialogBody("Ketelbel").contains("kettlebell", ignoreCase = true))
+
+        // 4. FitnessHistoryOrganizer & ExerciseDetailScreen exclude timed PRs from e1RM/weight rankings
+        val mixedPrs = listOf(
+            com.bearbones.kumalift.domain.model.PersonalRecord(
+                exerciseId = plank.id,
+                exerciseName = plank.name,
+                weightKg = 10.0,
+                reps = 0,
+                estimated1RmKg = 10.0,
+                durationSeconds = 90,
+                prTier = com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD,
+                dateAchieved = "11/12/2026",
+                dateAchievedEpochMs = 1_796_900_000_000L
+            )
+        )
+        val organized = com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer.organizePersonalRecords(mixedPrs)
+        assertEquals(0.0, organized.single().bestOneRmKg)
+        assertEquals(0.0, organized.single().bestWeightKg)
+
+        val detailTimedMetrics = com.bearbones.kumalift.features.library.resolveExerciseDetailPrMetrics(
+            exercise = plank,
+            livePrs = mixedPrs,
+            formula = com.bearbones.kumalift.domain.model.OneRepMaxFormula.EPLEY,
+            maxRepsForEstimate = 10
+        )
+        assertNull(detailTimedMetrics.heaviestWeightKg)
+        assertNull(detailTimedMetrics.estimated1RmKg)
+        assertEquals(90, detailTimedMetrics.bestDurationSeconds)
+    }
 }

@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -328,6 +329,14 @@ object KumaMotion {
                 shrinkVertically(tween(200, easing = EaseOutQuint), shrinkTowards = shrinkTowards)
         }
     }
+
+    /** Distance-scaled duration for synchronized tab-click and droplet glide. */
+    fun tabGlideDurationMillis(slotDistance: Float): Int {
+        if (slotDistance <= 0f) return 0
+        val firstSlot = slotDistance.coerceAtMost(1f)
+        val extraSlots = (slotDistance - 1f).coerceIn(0f, 3f)
+        return (200f + firstSlot * 120f + extraSlots * 40f).roundToInt()
+    }
 }
 
 @Composable
@@ -524,8 +533,10 @@ fun <T : Any> KumaOriginOverlayHost(
         }
     }
 
-    LaunchedEffect(revealProgress.value) {
-        onBackdropProgressChanged?.invoke(revealProgress.value.coerceIn(0f, 1f))
+    LaunchedEffect(onBackdropProgressChanged) {
+        snapshotFlow { revealProgress.value }.collect { value ->
+            onBackdropProgressChanged?.invoke(value.coerceIn(0f, 1f))
+        }
     }
 
     val item = mountedItem ?: return

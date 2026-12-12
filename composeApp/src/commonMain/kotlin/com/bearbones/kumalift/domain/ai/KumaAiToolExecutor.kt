@@ -693,7 +693,7 @@ class KumaAiToolExecutor(
             "stage_delete_routine" -> handleStageDeleteRoutine(call.args, session, strings)
             "stage_create_program" -> handleStageCreateProgram(call.args, session, strings)
             "stage_update_program" -> handleStageUpdateProgram(call.args, session, strings)
-            "stage_create_exercise" -> handleStageCreateExercise(call.args, session)
+            "stage_create_exercise" -> handleStageCreateExercise(call.args, session, strings)
             "stage_save_exercise_note" -> handleStageSaveExerciseNote(call.args, session, strings)
             "stage_log_readiness" -> handleStageLogReadiness(call.args, session, strings)
             "stage_schedule_workout" -> handleStageScheduleWorkout(call.args, session, strings)
@@ -1974,7 +1974,7 @@ class KumaAiToolExecutor(
             activeDays = activeDays,
             setActive = setActive
         )
-        val preview = buildCreateProgramPreview(payload)
+        val preview = buildCreateProgramPreview(payload, strings)
         val op = AiProposedOperation(
             id = IdGenerator.nextId("aiop"),
             actionType = AiActionType.CREATE_PROGRAM,
@@ -1995,7 +1995,8 @@ class KumaAiToolExecutor(
 
     private fun handleStageCreateExercise(
         args: JsonObject,
-        session: KumaAiToolSessionState
+        session: KumaAiToolSessionState,
+        strings: AppStrings
     ): JsonElement {
         val name = args.str("name")?.trim() ?: return errorJson("Missing exercise name")
         val muscleRaw = args.str("primaryMuscle")?.uppercase()
@@ -2019,8 +2020,8 @@ class KumaAiToolExecutor(
         val preview = AiOperationPreviewDetail(
             fieldChanges = listOf(
                 AiFieldChangePreview("exercise", afterValue = name),
-                AiFieldChangePreview("category", afterValue = primaryMuscle.name),
-                AiFieldChangePreview("equipment", afterValue = equipment.name)
+                AiFieldChangePreview("category", afterValue = primaryMuscle.label(strings)),
+                AiFieldChangePreview("equipment", afterValue = equipment.label(strings))
             )
         )
         val op = AiProposedOperation(
@@ -2235,7 +2236,7 @@ class KumaAiToolExecutor(
                 ?: return errorJson("Routine not found: $it")
         }
         val customTitle = args.str("title")?.trim()
-        val displayTitle = routine?.localizedTitle(strings) ?: customTitle?.ifBlank { null } ?: "Freestyle Workout"
+        val displayTitle = routine?.localizedTitle(strings) ?: customTitle?.ifBlank { null } ?: strings.freestyleWorkoutName
         val payload = StageStartWorkoutPayload(routineId = routine?.id, title = displayTitle)
         val preview = AiOperationPreviewDetail(
             routineId = routine?.id,
@@ -2272,7 +2273,7 @@ class KumaAiToolExecutor(
             stress = stress,
             notes = notes
         )
-        val preview = buildLogReadinessPreview(payload)
+        val preview = buildLogReadinessPreview(payload, strings)
         val (pct, _) = DailyReadinessCheckIn.calculate(sleep, soreness, energy, stress)
         val op = AiProposedOperation(
             id = IdGenerator.nextId("aiop"),
@@ -2731,7 +2732,7 @@ class KumaAiToolExecutor(
                             workoutRepository.startWorkoutFromRoutine(resolvedRoutine)
                             appliedTitles.add(strings?.let { resolvedRoutine.localizedTitle(it) } ?: resolvedRoutine.title)
                         } else {
-                            val title = dto.title?.ifBlank { null } ?: "Freestyle Workout"
+                            val title = dto.title?.ifBlank { null } ?: strings?.freestyleWorkoutName ?: "Freestyle Workout"
                             workoutRepository.startEmptyWorkout(title)
                             appliedTitles.add(title)
                         }
@@ -2952,15 +2953,15 @@ class KumaAiToolExecutor(
                 }
                 AiActionType.CREATE_PROGRAM -> {
                     val dto = json.decodeFromString<StageCreateProgramPayload>(op.payloadJson)
-                    buildCreateProgramPreview(dto)
+                    buildCreateProgramPreview(dto, strings)
                 }
                 AiActionType.CREATE_EXERCISE -> {
                     val dto = json.decodeFromString<StageCreateExercisePayload>(op.payloadJson)
                     AiOperationPreviewDetail(
                         fieldChanges = listOf(
                             AiFieldChangePreview("exercise", afterValue = dto.name),
-                            AiFieldChangePreview("category", afterValue = dto.primaryMuscle.name),
-                            AiFieldChangePreview("equipment", afterValue = dto.equipment.name)
+                            AiFieldChangePreview("category", afterValue = dto.primaryMuscle.label(strings)),
+                            AiFieldChangePreview("equipment", afterValue = dto.equipment.label(strings))
                         )
                     )
                 }
@@ -2976,7 +2977,7 @@ class KumaAiToolExecutor(
                 }
                 AiActionType.LOG_READINESS -> {
                     val dto = json.decodeFromString<StageLogReadinessPayload>(op.payloadJson)
-                    buildLogReadinessPreview(dto)
+                    buildLogReadinessPreview(dto, strings)
                 }
                 AiActionType.UPDATE_PROGRAM -> {
                     val dto = json.decodeFromString<StageUpdateProgramPayload>(op.payloadJson)
@@ -2997,10 +2998,16 @@ class KumaAiToolExecutor(
                 }
                 AiActionType.UPDATE_MESOCYCLE -> {
                     val dto = json.decodeFromString<StageUpdateMesocyclePayload>(op.payloadJson)
+                    val localizedAction = when (dto.action) {
+                        "ADVANCE_WEEK" -> strings.advanceWeekAction
+                        "TOGGLE_DELOAD" -> strings.toggleDeloadAction
+                        "COMPLETE" -> strings.completeMesocycleAction
+                        else -> dto.action
+                    }
                     AiOperationPreviewDetail(
                         fieldChanges = listOf(
                             AiFieldChangePreview("routine_name", afterValue = op.subtitle.ifBlank { op.title }),
-                            AiFieldChangePreview("notes", afterValue = dto.action)
+                            AiFieldChangePreview("notes", afterValue = localizedAction)
                         )
                     )
                 }
@@ -3019,10 +3026,10 @@ class KumaAiToolExecutor(
         }
     }
 
-    private fun buildCreateProgramPreview(dto: StageCreateProgramPayload): AiOperationPreviewDetail {
+    private fun buildCreateProgramPreview(dto: StageCreateProgramPayload, strings: AppStrings): AiOperationPreviewDetail {
         val changes = buildList {
             add(AiFieldChangePreview("routine_name", afterValue = dto.name))
-            add(AiFieldChangePreview("goal", afterValue = dto.category.name))
+            add(AiFieldChangePreview("goal", afterValue = dto.category.label(strings)))
             if (dto.activeDays.isNotEmpty()) {
                 add(AiFieldChangePreview("scheduled_days", afterValue = dto.activeDays.joinToString(",")))
             }
@@ -3037,13 +3044,13 @@ class KumaAiToolExecutor(
         )
     }
 
-    private fun buildLogReadinessPreview(dto: StageLogReadinessPayload): AiOperationPreviewDetail {
+    private fun buildLogReadinessPreview(dto: StageLogReadinessPayload, strings: AppStrings): AiOperationPreviewDetail {
         val (pct, _) = DailyReadinessCheckIn.calculate(dto.sleep, dto.soreness, dto.energy, dto.stress)
         val changes = buildList {
             add(
                 AiFieldChangePreview(
                     fieldKey = "notes",
-                    afterValue = "$pct% (Sleep ${dto.sleep}/5 · Soreness ${dto.soreness}/5 · Energy ${dto.energy}/5 · Stress ${dto.stress}/5)" +
+                    afterValue = "$pct% (${strings.sleepQualityLabel} ${dto.sleep}/5 · ${strings.muscleSorenessLabel} ${dto.soreness}/5 · ${strings.energyLevelLabel} ${dto.energy}/5 · ${strings.stressLevelLabel} ${dto.stress}/5)" +
                         if (dto.notes.isNotBlank()) " — ${dto.notes}" else ""
                 )
             )

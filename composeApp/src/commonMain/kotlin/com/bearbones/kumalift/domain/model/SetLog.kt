@@ -28,7 +28,9 @@ data class SetLog(
     val restTimerSeconds: Int? = null,
     val durationSeconds: Int? = null,
     val targetDurationSeconds: Int? = null,
-    val previousDurationSeconds: Int? = null
+    val previousDurationSeconds: Int? = null,
+    val implementCount: Int = 1,
+    val previousImplementCount: Int? = null
 ) {
     val isTimedSet: Boolean
         get() = durationSeconds != null || targetDurationSeconds != null
@@ -50,10 +52,16 @@ data class SetLog(
         )
     }
 
+    val effectiveImplementCount: Int
+        get() = implementCount.coerceIn(1, 2)
+
+    val totalLoadKg: Double
+        get() = if (weightKg.isFinite() && weightKg >= 0.0) weightKg * effectiveImplementCount else 0.0
+
     val volume: Double
         get() {
             if (!isCompleted || isTimedSet) return 0.0
             val repCount = reps ?: return 0.0
-            return if (repCount > 0) weightKg * repCount else 0.0
+            return if (repCount > 0) totalLoadKg * repCount else 0.0
         }
 }

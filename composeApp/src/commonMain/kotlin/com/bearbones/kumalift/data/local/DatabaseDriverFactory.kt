@@ -152,6 +152,22 @@ object KumaDatabaseMigration {
 
         migrateSetsAndRoutineNullability(driver)
 
+        ensureColumns(
+            driver,
+            "sets",
+            listOf("implementCount" to "ALTER TABLE sets ADD COLUMN implementCount INTEGER NOT NULL DEFAULT 1;")
+        )
+        ensureColumns(
+            driver,
+            "routine_exercises",
+            listOf("targetImplementCount" to "ALTER TABLE routine_exercises ADD COLUMN targetImplementCount INTEGER NOT NULL DEFAULT 1;")
+        )
+        ensureColumns(
+            driver,
+            "personal_records",
+            listOf("implementCount" to "ALTER TABLE personal_records ADD COLUMN implementCount INTEGER NOT NULL DEFAULT 1;")
+        )
+
         driver.execute(
             null,
             "UPDATE training_programs SET presetKey = 'program_hypertrophy' WHERE id = 'program_hypertrophy_default' AND (presetKey IS NULL OR presetKey = '');",

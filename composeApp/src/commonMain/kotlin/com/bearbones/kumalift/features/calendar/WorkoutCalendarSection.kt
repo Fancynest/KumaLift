@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,9 +122,14 @@ fun WorkoutCalendarSection(
         nowInstant.toLocalDateTime(timeZone).date
     }
 
-    var displayedYear by remember(today) { mutableIntStateOf(today.year) }
-    var displayedMonth by remember(today) { mutableIntStateOf(today.monthNumber) }
-    var selectedDate by remember(today) { mutableStateOf(today) }
+    var displayedYear by rememberSaveable { mutableIntStateOf(today.year) }
+    var displayedMonth by rememberSaveable { mutableIntStateOf(today.monthNumber) }
+    var selectedDate by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.Saver(
+            save = { it.toEpochDays() },
+            restore = { LocalDate.fromEpochDays(it) }
+        )
+    ) { mutableStateOf(today) }
 
     var showScheduleDialog by remember { mutableStateOf(false) }
     var editingScheduleEvent by remember { mutableStateOf<WorkoutScheduleEvent?>(null) }

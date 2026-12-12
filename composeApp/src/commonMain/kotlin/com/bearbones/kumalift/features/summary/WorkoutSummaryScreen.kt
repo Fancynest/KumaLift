@@ -66,6 +66,7 @@ import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
+import com.bearbones.kumalift.core.localization.formatPrImplementSuffix
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
@@ -299,12 +300,13 @@ fun WorkoutSummaryScreen(
                             prSets.forEach { (ex, set) ->
                                 val prWeightVal = UnitConverters.toDisplayWeight(set.weightKg, weightUnit)
                                 val prWeightDisplay = "${NumberFormatUtils.formatDecimal(prWeightVal, settings?.appearance?.language ?: AppLanguage.EN, 1, trimTrailingZeros = true)} $unitStr"
+                                val implSuffix = formatPrImplementSuffix(ex.exercise.equipment, set.implementCount, s, ex.exercise.name)
                                 val isTimedPrSet = (set.durationSeconds ?: 0) > 0
                                 val primaryTitle = when {
-                                    isTimedPrSet && set.weightKg > 0.0 -> "${ex.exercise.name}: $prWeightDisplay"
+                                    isTimedPrSet && set.weightKg > 0.0 -> "${ex.exercise.name}: $prWeightDisplay$implSuffix"
                                     isTimedPrSet -> "${ex.exercise.name}: ${s.secondsShort(set.durationSeconds ?: 0)}"
                                     set.weightKg <= 0.0 -> "${ex.exercise.name}: ${set.reps ?: 0} ${s.repsAbbrev}"
-                                    else -> "${ex.exercise.name}: $prWeightDisplay"
+                                    else -> "${ex.exercise.name}: $prWeightDisplay$implSuffix"
                                 }
                                 val secondarySub = when {
                                     isTimedPrSet && set.weightKg > 0.0 -> s.secondsShort(set.durationSeconds ?: 0)

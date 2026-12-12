@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -595,12 +596,17 @@ private fun KumaBrandWatermark(
     textShadow: Shadow?
 ) {
     val s = LocalStrings.current
+    val watermarkBg = if (palette.textPrimary.luminance() < 0.5f) {
+        Color.White.copy(alpha = 0.72f)
+    } else {
+        Color.Black.copy(alpha = 0.28f)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .clip(PillShape)
-            .background(Color.Black.copy(alpha = 0.28f))
+            .background(watermarkBg)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         KumaLogoMark(

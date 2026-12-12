@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.domain.model
 
 import com.bearbones.kumalift.core.localization.AppStrings
+import com.bearbones.kumalift.core.localization.formatPrImplementSuffix
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
 import kotlinx.datetime.Instant
@@ -118,7 +119,8 @@ object WorkoutWidgetSnapshotCalculator {
         nowEpochMs: Long,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
         isRestTimerActive: Boolean = false,
-        restRemainingSeconds: Int = 0
+        restRemainingSeconds: Int = 0,
+        exerciseEquipmentLookup: (String) -> Equipment? = { null }
     ): WorkoutWidgetSnapshot {
         if (activeWorkout != null) {
             val currentExercise = activeWorkout.exercises.firstOrNull { ex ->
@@ -211,6 +213,12 @@ object WorkoutWidgetSnapshotCalculator {
         val language = settings.appearance.language
         val unitLabel = if (weightUnit == WeightUnit.LB) strings.unitLb else strings.unitKg
         val prDetail = latestPr?.let { pr ->
+            val implSuffix = formatPrImplementSuffix(
+                equipment = exerciseEquipmentLookup(pr.exerciseId),
+                implementCount = pr.implementCount,
+                strings = strings,
+                fallbackExerciseName = pr.exerciseName
+            )
             if (pr.isTimedPr) {
                 val durText = strings.secondsShort(pr.durationSeconds ?: 0)
                 if (pr.weightKg > 0.0) {
@@ -221,7 +229,7 @@ object WorkoutWidgetSnapshotCalculator {
                         decimals = 1,
                         trimTrailingZeros = true
                     )
-                    "$formattedWeight $unitLabel · $durText"
+                    "$formattedWeight $unitLabel$implSuffix · $durText"
                 } else durText
             } else if (pr.weightKg > 0.0) {
                 val displayWeight = UnitConverters.toDisplayWeight(pr.weightKg, weightUnit)
@@ -231,7 +239,7 @@ object WorkoutWidgetSnapshotCalculator {
                     decimals = 1,
                     trimTrailingZeros = true
                 )
-                if (pr.reps > 0) "$formattedWeight $unitLabel × ${pr.reps}" else "$formattedWeight $unitLabel"
+                if (pr.reps > 0) "$formattedWeight $unitLabel$implSuffix × ${pr.reps}" else "$formattedWeight $unitLabel$implSuffix"
             } else {
                 "${pr.reps} ${strings.repsAbbrev}"
             }

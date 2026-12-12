@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.core.media
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.ImageBitmap
 
 internal actual fun platformCreateBitmapFromArgb(
@@ -15,4 +16,6 @@ actual fun encodeQrCodeMatrix(content: String): QrCodeMatrix? = null
 actual fun QrPlanScannerDialog(
     onCodeScanned: (String) -> Unit,
     onDismiss: () -> Unit
-) = Unit
+) {
+    LaunchedEffect(Unit) { onDismiss() }
+}

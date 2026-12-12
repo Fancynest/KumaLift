@@ -1,5 +1,6 @@
 package com.bearbones.kumalift.core.timer
 
+import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import com.bearbones.kumalift.core.notification.PlatformNotificationChannels
 
 /**
  * Lightweight foreground service active only while a rest timer is actively counting down.
@@ -37,21 +39,26 @@ class RestTimerForegroundService : Service() {
                 val isStillFuture = targetEndEpochMs > System.currentTimeMillis()
                 val safeEndMs = if (isStillFuture) targetEndEpochMs else (System.currentTimeMillis() + 1_000L)
                 val notification = buildOngoingRestTimerNotification(this, safeEndMs, exerciseName)
-                if (notification != null) {
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            startForeground(
-                                NOTIF_ID_REST_TIMER_ONGOING,
-                                notification,
-                                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                            )
-                        } else {
-                            startForeground(NOTIF_ID_REST_TIMER_ONGOING, notification)
-                        }
-                    } catch (_: Throwable) {
-                        stopSelf()
-                        return START_NOT_STICKY
+                val fgNotification = notification ?: run {
+                    PlatformNotificationChannels.ensureChannels(this, com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM)
+                    Notification.Builder(this, PlatformNotificationChannels.CHANNEL_REST_TIMER_ONGOING)
+                        .setSmallIcon(applicationInfo.icon.let { if (it != 0) it else android.R.drawable.ic_dialog_info })
+                        .setContentTitle(exerciseName?.takeIf { it.isNotBlank() } ?: "KumaLift")
+                        .build()
+                }
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        startForeground(
+                            NOTIF_ID_REST_TIMER_ONGOING,
+                            fgNotification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        )
+                    } else {
+                        startForeground(NOTIF_ID_REST_TIMER_ONGOING, fgNotification)
                     }
+                } catch (_: Throwable) {
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
                 if (!isStillFuture || notification == null) {
                     stopForegroundCompat()

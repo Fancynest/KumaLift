@@ -53,7 +53,7 @@ actual object BleHeartRateManager {
     private var activeGatt: BluetoothGatt? = null
     private var pendingDevice: BleHeartRateDevice? = null
     private var scanTimeoutJob: Job? = null
-    private val hrAdvertisingIds = linkedSetOf<String>()
+    private val hrAdvertisingIds = java.util.Collections.synchronizedSet(linkedSetOf<String>())
     private val bleScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     var isTestMode: Boolean = false
 
@@ -90,9 +90,10 @@ actual object BleHeartRateManager {
             )
             val current = _discoveredDevices.value
             if (current.none { it.id == bleDevice.id } || hasHrService) {
+                val hrIdsSnapshot = synchronized(hrAdvertisingIds) { hrAdvertisingIds.toSet() }
                 val merged = (current.filterNot { it.id == bleDevice.id } + bleDevice)
                     .sortedWith(
-                        compareByDescending<BleHeartRateDevice> { it.id in hrAdvertisingIds }
+                        compareByDescending<BleHeartRateDevice> { it.id in hrIdsSnapshot }
                             .thenByDescending { it.rssi }
                     )
                 _discoveredDevices.value = merged
@@ -238,6 +239,8 @@ actual object BleHeartRateManager {
             adapter.bluetoothLeScanner?.stopScan(scanCallback)
         } catch (e: SecurityException) {
             KumaLogger.w("BleHeartRateManager", "Error stopping scan: ${e.message}")
+        } catch (e: IllegalStateException) {
+            KumaLogger.w("BleHeartRateManager", "Bluetooth off while stopping scan: ${e.message}")
         }
         _isScanning.value = false
     }

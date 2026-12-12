@@ -86,7 +86,9 @@ import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearanc
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
+import com.bearbones.kumalift.core.localization.formatPrImplementSuffix
 import com.bearbones.kumalift.core.localization.label
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -104,8 +106,10 @@ import com.bearbones.kumalift.core.localization.localizedSecondaryMuscles
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.OneRepMaxCalculator
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.OneRepMaxFormula
 import com.bearbones.kumalift.domain.model.TrainingGoal
@@ -129,22 +133,36 @@ data class ExerciseDetailPrMetrics(
     val estimated1RmKg: Double?,
     val bestSetVolumeKg: Double?,
     val maxReps: Int? = null,
-    val bestDurationSeconds: Int? = null
+    val bestDurationSeconds: Int? = null,
+    val heaviestWeightByImplement: Map<Int, Double> = emptyMap()
 )
 
 fun resolveExerciseDetailPrMetrics(
     exercise: Exercise,
     livePrs: List<com.bearbones.kumalift.domain.model.PersonalRecord>,
     formula: OneRepMaxFormula,
-    maxRepsForEstimate: Int
+    maxRepsForEstimate: Int,
+    calcSettings: CalculationSettings = CalculationSettings(),
+    userBodyweightKg: Double? = null
 ): ExerciseDetailPrMetrics {
     val matching = livePrs.filter { it.exerciseId == exercise.id }
     val staticWeightKg = exercise.currentPrWeightKg?.takeIf { it.isFinite() && it > 0.0 }
     val staticReps = (exercise.currentPrReps ?: 1).coerceAtLeast(1)
 
     val repsMatching = matching.filter { !it.isTimedPr && !com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(it.prTier) }
+    val heaviestByImpl = if (exercise.allowsMultipleImplements) {
+        val grouped = repsMatching
+            .filter { it.weightKg.isFinite() && it.weightKg > 0.0 }
+            .groupBy { it.implementCount.coerceIn(1, 2) }
+            .mapValues { (_, list) -> list.maxOf { it.weightKg } }
+            .toMutableMap()
+        if (staticWeightKg != null) {
+            grouped[1] = maxOf(grouped[1] ?: 0.0, staticWeightKg)
+        }
+        grouped.toList().sortedBy { it.first }.toMap()
+    } else emptyMap()
     val heaviest = listOfNotNull(
-        matching.maxOfOrNull { it.weightKg }?.takeIf { it.isFinite() && it > 0.0 },
+        repsMatching.maxOfOrNull { it.weightKg }?.takeIf { it.isFinite() && it > 0.0 },
         staticWeightKg
     ).maxOrNull()
 
@@ -163,7 +181,16 @@ fun resolveExerciseDetailPrMetrics(
     val est1rm = listOfNotNull(bestLiveE1rm, staticE1rm).maxOrNull()
 
     val bestSetVol = listOfNotNull(
-        repsMatching.maxOfOrNull { it.weightKg * it.reps }?.takeIf { it.isFinite() && it > 0.0 },
+        repsMatching.maxOfOrNull {
+            VolumeCalculator.effectiveSetVolumeKg(
+                equipment = exercise.equipment,
+                setWeightKg = it.weightKg,
+                reps = it.reps,
+                calcSettings = calcSettings,
+                userBodyweightKg = userBodyweightKg,
+                implementCount = it.implementCount
+            )
+        }?.takeIf { it.isFinite() && it > 0.0 },
         staticWeightKg?.let { it * staticReps }
     ).maxOrNull()
 
@@ -183,8 +210,33 @@ fun resolveExerciseDetailPrMetrics(
         estimated1RmKg = est1rm,
         bestSetVolumeKg = bestSetVol,
         maxReps = maxBwReps,
-        bestDurationSeconds = bestDuration
+        bestDurationSeconds = bestDuration,
+        heaviestWeightByImplement = heaviestByImpl
     )
+}
+
+fun formatHeaviestWeightMetricDisplay(
+    exercise: Exercise,
+    prMetrics: ExerciseDetailPrMetrics,
+    weightUnit: WeightUnit,
+    language: AppLanguage,
+    strings: AppStrings
+): String {
+    val unitLabel = if (weightUnit == WeightUnit.LB) strings.unitLb else strings.unitKg
+    if (exercise.allowsMultipleImplements && prMetrics.heaviestWeightByImplement.isNotEmpty()) {
+        return prMetrics.heaviestWeightByImplement.entries
+            .sortedBy { it.key }
+            .joinToString(" · ") { (impl, kg) ->
+                val disp = UnitConverters.toDisplayWeight(kg, weightUnit)
+                val formatted = NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)
+                val implSuffix = formatPrImplementSuffix(exercise.equipment, impl, strings, exercise.name)
+                "$formatted $unitLabel$implSuffix"
+            }
+    }
+    return prMetrics.heaviestWeightKg?.let { kg ->
+        val disp = UnitConverters.toDisplayWeight(kg, weightUnit)
+        "${NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)} $unitLabel"
+    } ?: "—"
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -757,32 +809,41 @@ fun ExerciseDetailScreen(
                                         )
                                     }
 
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                        contentDescription = s.prHelpContentDesc,
-                                        tint = colors.textSecondary,
+                                    Box(
                                         modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable {
-                                                showHelpDialog = s.prHelpDialog
-                                            }
-                                    )
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable { showHelpDialog = s.prHelpDialog },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                            contentDescription = s.prHelpContentDesc,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(14.dp))
 
                                 val weightUnit = userSettings?.units?.weightUnit ?: WeightUnit.KG
                                 val language = userSettings?.appearance?.language ?: AppLanguage.SYSTEM
-                                val oneRmFormula = userSettings?.calculations?.oneRepMaxFormula ?: OneRepMaxFormula.EPLEY
-                                val maxRepsEst = userSettings?.calculations?.maxRepsForEstimate ?: 10
+                                val calcSettings = userSettings?.calculations ?: CalculationSettings()
+                                val oneRmFormula = calcSettings.oneRepMaxFormula
+                                val maxRepsEst = calcSettings.maxRepsForEstimate
+                                val userBwKg = userSettings?.profile?.bodyweightKg
                                 val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
-                                val prMetrics = remember(exercise, allPrs, oneRmFormula, maxRepsEst) {
-                                    resolveExerciseDetailPrMetrics(exercise, allPrs, oneRmFormula, maxRepsEst)
+                                val prMetrics = remember(exercise, allPrs, calcSettings, userBwKg) {
+                                    resolveExerciseDetailPrMetrics(exercise, allPrs, oneRmFormula, maxRepsEst, calcSettings, userBwKg)
                                 }
-                                val prWeight = prMetrics.heaviestWeightKg?.let { kg ->
-                                    val disp = UnitConverters.toDisplayWeight(kg, weightUnit)
-                                    "${NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)} $unitLabel"
-                                } ?: "—"
+                                val prWeight = formatHeaviestWeightMetricDisplay(
+                                    exercise = exercise,
+                                    prMetrics = prMetrics,
+                                    weightUnit = weightUnit,
+                                    language = language,
+                                    strings = s
+                                )
                                 val pr1rm = prMetrics.estimated1RmKg?.let { est1rmKg ->
                                     val disp = UnitConverters.toDisplayWeight(est1rmKg, weightUnit)
                                     "${NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)} $unitLabel"
@@ -836,16 +897,20 @@ fun ExerciseDetailScreen(
                                         )
                                     )
 
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                        contentDescription = s.strengthLevelHelpContentDesc,
-                                        tint = colors.textSecondary,
+                                    Box(
                                         modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable {
-                                                showHelpDialog = s.strengthLevelHelpDialog
-                                            }
-                                    )
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable { showHelpDialog = s.strengthLevelHelpDialog },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                            contentDescription = s.strengthLevelHelpContentDesc,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -1545,7 +1610,7 @@ private fun PrMetricRow(
         KumaFitText(
             text = value,
             maxLines = 1,
-            minFontSize = 11.sp,
+            minFontSize = 9.5.sp,
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary

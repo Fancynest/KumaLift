@@ -103,7 +103,8 @@ class KumaDatabaseRepository(
                         previousWeightKg = sRow.previousWeightKg,
                         previousReps = sRow.previousReps?.toInt(),
                         heartRateBpm = sRow.heartRateBpm?.toInt(),
-                        durationSeconds = sRow.durationSeconds?.toInt()
+                        durationSeconds = sRow.durationSeconds?.toInt(),
+                        implementCount = sRow.implementCount.toInt().coerceAtLeast(1)
                     )
                 }
 
@@ -223,7 +224,8 @@ class KumaDatabaseRepository(
                         heartRateBpm = set.heartRateBpm?.toLong(),
                         completedAtEpochMs = if (set.isCompleted) currentEpochMillis() else null,
                         isPr = if (set.isPr) 1L else 0L,
-                        durationSeconds = set.durationSeconds?.toLong()
+                        durationSeconds = set.durationSeconds?.toLong(),
+                        implementCount = set.implementCount.coerceAtLeast(1).toLong()
                     )
                 }
             }
@@ -299,7 +301,8 @@ class KumaDatabaseRepository(
                 prTier = row.prTier,
                 dateAchievedEpochMs = row.dateAchievedEpochMs,
                 sourceSetId = row.sourceSetId,
-                durationSeconds = row.durationSeconds?.toInt()
+                durationSeconds = row.durationSeconds?.toInt(),
+                implementCount = row.implementCount.toInt().coerceAtLeast(1)
             )
         }
     }
@@ -308,10 +311,12 @@ class KumaDatabaseRepository(
         val timestamp = if (pr.dateAchievedEpochMs > 0L) pr.dateAchievedEpochMs else currentEpochMillis()
         val isTimed = pr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)
         val tierSlug = pr.prTier.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "pr" }
+        val impl = pr.implementCount.coerceIn(1, 2)
+        val implSeg = if (impl > 1) "_$impl" else ""
         val prId = when {
-            isTimed -> "pr_${pr.exerciseId}_max_hold"
+            isTimed -> "pr_${pr.exerciseId}${if (pr.weightKg > 0.0) implSeg else ""}_max_hold"
             pr.prTier == "Max Reps PR" -> "pr_${pr.exerciseId}_$tierSlug"
-            else -> "pr_${pr.exerciseId}_${pr.reps}_$tierSlug"
+            else -> "pr_${pr.exerciseId}${implSeg}_${pr.reps}_$tierSlug"
         }
         val normalizedTier = if (isTimed) {
             com.bearbones.kumalift.domain.model.PersonalRecord.TIER_MAX_HOLD
@@ -333,7 +338,8 @@ class KumaDatabaseRepository(
                 deltaWeightKg = pr.deltaWeightKg,
                 prTier = normalizedTier,
                 sourceSetId = pr.sourceSetId,
-                durationSeconds = pr.durationSeconds?.toLong()
+                durationSeconds = pr.durationSeconds?.toLong(),
+                implementCount = pr.implementCount.coerceAtLeast(1).toLong()
             )
         }
         notifyWidgets()
@@ -475,7 +481,8 @@ class KumaDatabaseRepository(
                 restTimerSeconds = reRow.restTimerSeconds.toInt(),
                 supersetGroupId = ssId,
                 setConfigs = sets,
-                targetDurationSeconds = reRow.targetDurationSeconds?.toInt()
+                targetDurationSeconds = reRow.targetDurationSeconds?.toInt(),
+                targetImplementCount = reRow.targetImplementCount.toInt().coerceAtLeast(1)
             )
         }
         val exercises = configs.map { it.exercise }
@@ -558,7 +565,8 @@ class KumaDatabaseRepository(
                     targetWeightKg = cfg.targetWeightKg,
                     restTimerSeconds = cfg.restTimerSeconds.toLong(),
                     setConfigsJson = setsJson,
-                    targetDurationSeconds = if (isTimed) (cfg.targetDurationSeconds ?: 45).toLong() else null
+                    targetDurationSeconds = if (isTimed) (cfg.targetDurationSeconds ?: 45).toLong() else null,
+                    targetImplementCount = cfg.targetImplementCount.coerceAtLeast(1).toLong()
                 )
             }
         }

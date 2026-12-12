@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -373,6 +374,7 @@ fun WorkoutShareEditorDialog(
         val existingSlot = customStyleSlots.firstOrNull { it.slotIndex == editingSlotIdx }
         AlertDialog(
             onDismissRequest = { slotModalIndex = null },
+            modifier = Modifier.imePadding(),
             containerColor = KumaColors.SurfaceDim,
             title = {
                 Text(
@@ -1071,12 +1073,16 @@ fun WorkoutShareEditorDialog(
                             ShareControlTab.DATA -> {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    SectionTitle(s.shareStatsSectionTitle)
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        SectionTitle(s.shareStatsSectionTitle)
+                                    }
                                     Text(
                                         text = s.shareStatsSelectedCount(selectedStatIds.size, MAX_WORKOUT_SHARE_STATS),
+                                        maxLines = 1,
+                                        softWrap = false,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = colors.accentText,
                                             fontWeight = FontWeight.Bold
@@ -1152,11 +1158,14 @@ fun WorkoutShareEditorDialog(
                                 // Brand watermark toggle + Transparent template download
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = s.shareBrandWatermarkToggle,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary)
                                     )
                                     Switch(

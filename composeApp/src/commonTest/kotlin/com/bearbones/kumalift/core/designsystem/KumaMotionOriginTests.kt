@@ -69,4 +69,15 @@ class KumaMotionOriginTests {
             assertTrue(enter != exit)
         }
     }
+
+    @Test
+    fun tabGlideDurationScalesSmoothlyWithSlotDistance() {
+        assertEquals(0, KumaMotion.tabGlideDurationMillis(0f))
+        assertEquals(0, KumaMotion.tabGlideDurationMillis(-1f))
+        assertEquals(320, KumaMotion.tabGlideDurationMillis(1f))
+        assertEquals(360, KumaMotion.tabGlideDurationMillis(2f))
+        assertEquals(400, KumaMotion.tabGlideDurationMillis(3f))
+        assertEquals(440, KumaMotion.tabGlideDurationMillis(4f))
+        assertEquals(440, KumaMotion.tabGlideDurationMillis(9f))
+    }
 }

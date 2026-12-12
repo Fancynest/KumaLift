@@ -265,7 +265,8 @@ data class LoggingSettings(
     val staleWorkoutHours: Int = 6,
     val soundAlerts: Boolean = true,
     val plateCalculatorEnabled: Boolean = true,
-    val smartSupersetScrolling: Boolean = false
+    val smartSupersetScrolling: Boolean = false,
+    val implementCountOverrides: Map<String, Int> = emptyMap()
 )
 
 @Serializable

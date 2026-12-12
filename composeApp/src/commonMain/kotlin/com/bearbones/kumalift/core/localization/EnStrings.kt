@@ -1672,4 +1672,10 @@ object EnStrings : AppStrings {
     override fun holdStopDoneAction(elapsedText: String) = "Stop & Done ($elapsedText)"
     override val holdTargetReachedBadge = "Target reached"
     override fun durationRecordSummary(sec: Int, tier: String, date: String) = "$sec sec · $tier · $date"
+    override fun implementCountChip(count: Int, isKettlebell: Boolean) =
+        if (isKettlebell) "$count KB" else "$count DB"
+    override fun implementCountChoiceDesc(count: Int, equipmentLabel: String) =
+        "Use $count $equipmentLabel"
+    override fun totalLoadCaption(formattedTotalWeight: String) =
+        "(Total: $formattedTotalWeight)"
 }

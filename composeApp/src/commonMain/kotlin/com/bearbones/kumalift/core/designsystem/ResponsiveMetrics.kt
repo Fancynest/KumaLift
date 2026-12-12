@@ -317,7 +317,7 @@ fun KumaFitText(
                             style = candidate,
                             maxLines = lines,
                             softWrap = wrap,
-                            overflow = overflow,
+                            overflow = TextOverflow.Clip,
                             constraints = Constraints(maxWidth = widthPx),
                             layoutDirection = layoutDirection
                         )
@@ -585,15 +585,15 @@ private fun computeFittedStyle(
     }
 
     fun fits(candidate: TextStyle): Boolean {
-        val fullRes = measure(text, candidate, maxLines, maxLines > 1, maxWidthPx)
         if (maxLines == 1) {
-            if (fullRes.didOverflowWidth || fullRes.size.width > maxWidthPx) return false
-        } else {
-            if (fullRes.hasVisualOverflow) return false
-            for (word in words) {
-                val wordRes = measure(word, candidate, 1, false, maxWidthPx)
-                if (wordRes.didOverflowWidth || wordRes.size.width > maxWidthPx) return false
-            }
+            val unbounded = measure(text, candidate, 1, false, Constraints.Infinity)
+            return !unbounded.didOverflowWidth && unbounded.size.width <= maxWidthPx
+        }
+        val fullRes = measure(text, candidate, maxLines, true, maxWidthPx)
+        if (fullRes.hasVisualOverflow) return false
+        for (word in words) {
+            val wordRes = measure(word, candidate, 1, false, Constraints.Infinity)
+            if (wordRes.didOverflowWidth || wordRes.size.width > maxWidthPx) return false
         }
         return true
     }
@@ -601,9 +601,16 @@ private fun computeFittedStyle(
     if (fits(baseStyle)) return baseStyle
 
     var current = baseStyle
-    if (allowTighterTracking && current.letterSpacing.isEm && current.letterSpacing.value > 0.02f) {
-        current = current.copy(letterSpacing = 0.02.em)
-        if (fits(current)) return current
+    if (allowTighterTracking) {
+        val shrunk = when {
+            current.letterSpacing.isEm && current.letterSpacing.value > 0.02f -> current.copy(letterSpacing = 0.02.em)
+            current.letterSpacing.isSp && current.letterSpacing.value > 0.1f -> current.copy(letterSpacing = 0.sp)
+            else -> current
+        }
+        if (shrunk !== current) {
+            current = shrunk
+            if (fits(current)) return current
+        }
     }
 
     if (!current.fontSize.isSp || !minFontSize.isSp) return current
@@ -613,7 +620,7 @@ private fun computeFittedStyle(
 
     val origLineSp = if (current.lineHeight.isSp) current.lineHeight.value else null
     var factor = 0.92f
-    repeat(8) {
+    repeat(12) {
         val nextSp = (startSp * factor).coerceAtLeast(minSp)
         val nextLine = origLineSp?.let { (it * (nextSp / startSp)).sp } ?: current.lineHeight
         val candidate = current.copy(fontSize = nextSp.sp, lineHeight = nextLine)

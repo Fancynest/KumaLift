@@ -60,8 +60,8 @@ fun KumaSessionBarChart(
     if (bars.isEmpty()) return
     val colors = LocalKumaColors.current
     val count = bars.size
-    val maxVal = (bars.maxOfOrNull { it.valueDisplay.takeIf { v -> v.isFinite() && v >= 0.0 } ?: 0.0 } ?: 1.0).coerceAtLeast(1.0)
-    val yMax = maxVal * 1.2
+    val maxVal = (bars.maxOfOrNull { it.valueDisplay.takeIf { v -> v.isFinite() && v >= 0.0 } ?: 0.0 } ?: 0.0)
+    val yMax = if (maxVal <= 0.0) 2.0 else maxVal * 1.2
     val safeAvg = avgDisplay.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
     val avgFraction = (safeAvg / yMax).toFloat().coerceIn(0f, 1f)
 

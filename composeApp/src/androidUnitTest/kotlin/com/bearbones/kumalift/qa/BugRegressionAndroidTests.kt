@@ -1055,4 +1055,370 @@ class BugRegressionAndroidTests {
 
         v1Driver.close()
     }
+
+    @Test
+    fun sqlDelightV2ToV3MigrationDefaultsHistoricalImplementCountToOneAndPersistsExplicitCounts() {
+        val v2Driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        // Build authentic v2 schema (post-1.sqm) before 2.sqm exists
+        listOf(
+            """
+            CREATE TABLE workouts (
+                id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, splitType TEXT NOT NULL,
+                startTimeEpochMs INTEGER NOT NULL, endTimeEpochMs INTEGER,
+                durationSeconds INTEGER NOT NULL, sessionRpe REAL, notes TEXT,
+                isFinished INTEGER NOT NULL DEFAULT 0, avgHeartRateBpm INTEGER,
+                peakHeartRateBpm INTEGER, activeCaloriesKcal REAL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE workout_exercises (
+                id TEXT NOT NULL PRIMARY KEY, workoutId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                exerciseName TEXT NOT NULL, primaryMuscle TEXT NOT NULL, equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, orderIndex INTEGER NOT NULL, pinnedNote TEXT,
+                isIsometric INTEGER NOT NULL DEFAULT 0, loggingType TEXT NOT NULL DEFAULT 'REPS',
+                FOREIGN KEY (workoutId) REFERENCES workouts(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE sets (
+                id TEXT NOT NULL PRIMARY KEY, workoutExerciseId TEXT NOT NULL, workoutId TEXT NOT NULL,
+                setNumber INTEGER NOT NULL, setType TEXT NOT NULL, weightKg REAL NOT NULL,
+                reps INTEGER, isCompleted INTEGER NOT NULL DEFAULT 0, rpe REAL, rir INTEGER,
+                targetWeightKg REAL, targetReps INTEGER, previousWeightKg REAL, previousReps INTEGER,
+                heartRateBpm INTEGER, completedAtEpochMs INTEGER, isPr INTEGER NOT NULL DEFAULT 0,
+                durationSeconds INTEGER DEFAULT NULL,
+                FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            "CREATE INDEX idx_sets_we ON sets(workoutExerciseId);",
+            "CREATE INDEX idx_sets_workout ON sets(workoutId);",
+            """
+            CREATE TABLE personal_records (
+                id TEXT NOT NULL PRIMARY KEY, exerciseId TEXT NOT NULL, exerciseName TEXT NOT NULL,
+                weightKg REAL NOT NULL, reps INTEGER NOT NULL, estimated1RmKg REAL NOT NULL,
+                dateAchievedEpochMs INTEGER NOT NULL, deltaWeightKg REAL NOT NULL,
+                prTier TEXT NOT NULL, sourceSetId TEXT, durationSeconds INTEGER DEFAULT NULL
+            );
+            """.trimIndent(),
+            "CREATE INDEX idx_prs_exercise ON personal_records(exerciseId);",
+            """
+            CREATE TABLE custom_exercises (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, primaryMuscle TEXT NOT NULL,
+                secondaryMuscles TEXT NOT NULL DEFAULT '', equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, defaultIncrementKg REAL NOT NULL DEFAULT 2.5,
+                pinnedNote TEXT, createdAtEpochMs INTEGER NOT NULL,
+                isIsometric INTEGER NOT NULL DEFAULT 0, loggingType TEXT NOT NULL DEFAULT 'REPS'
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routines (
+                id TEXT NOT NULL PRIMARY KEY, programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default',
+                title TEXT NOT NULL, splitCategory TEXT NOT NULL, muscleFocus TEXT NOT NULL,
+                estimatedDurationMinutes INTEGER NOT NULL, targetRpeTier TEXT NOT NULL,
+                plannedSetsPerExercise INTEGER NOT NULL, isCustom INTEGER NOT NULL DEFAULT 1,
+                createdAtEpochMs INTEGER NOT NULL, scheduledDays TEXT NOT NULL DEFAULT '',
+                presetKey TEXT DEFAULT NULL, isUserRenamed INTEGER NOT NULL DEFAULT 0,
+                sharedByCreator TEXT DEFAULT NULL, sharedSourceTitle TEXT DEFAULT NULL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routine_exercises (
+                id TEXT NOT NULL PRIMARY KEY, routineId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                orderIndex INTEGER NOT NULL, targetSets INTEGER NOT NULL DEFAULT 3,
+                targetReps INTEGER DEFAULT 8, targetWeightKg REAL,
+                restTimerSeconds INTEGER NOT NULL DEFAULT 90, setConfigsJson TEXT NOT NULL DEFAULT '',
+                targetDurationSeconds INTEGER DEFAULT NULL,
+                FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            "CREATE INDEX idx_routine_exercises_routine ON routine_exercises(routineId);"
+        ).forEach { ddl -> v2Driver.execute(null, ddl, 0) }
+
+        val dbRdl = Exercise("db_sl_rdl", "Dumbbell Single Leg RDL", MuscleGroup.LEGS, equipment = Equipment.DUMBBELL)
+        v2Driver.execute(null, "INSERT INTO workouts VALUES ('w_hist', 'Lower', 'Upper / Lower', 1700000000000, 1700003600000, 3600, NULL, NULL, 1, NULL, NULL, NULL);", 0)
+        v2Driver.execute(null, "INSERT INTO workout_exercises VALUES ('we_hist', 'w_hist', 'db_sl_rdl', 'Dumbbell Single Leg RDL', 'LEGS', 'DUMBBELL', 'COMPOUND', 0, NULL, 0, 'REPS');", 0)
+        v2Driver.execute(null, "INSERT INTO sets VALUES ('s_hist', 'we_hist', 'w_hist', 1, 'NORMAL', 12.8, 12, 1, NULL, NULL, 12.8, 12, NULL, NULL, NULL, 1700001000000, 1, NULL);", 0)
+        v2Driver.execute(null, "INSERT INTO personal_records VALUES ('pr_hist', 'db_sl_rdl', 'Dumbbell Single Leg RDL', 12.8, 12, 17.9, 1700001000000, 2.0, '12RM PR', 's_hist', NULL);", 0)
+        v2Driver.execute(null, "INSERT INTO routines VALUES ('r_hist', 'program_hypertrophy_default', 'Legs', 'Custom', 'LEGS', 45, 'moderate', 3, 1, 1700000000000, '', NULL, 0, NULL, NULL);", 0)
+        v2Driver.execute(
+            null,
+            """INSERT INTO routine_exercises VALUES ('re_hist', 'r_hist', 'db_sl_rdl', 0, 2, 12, 12.8, 90, '[{"setNumber":1,"targetReps":12,"targetWeightKg":12.8}]', NULL);""",
+            0
+        )
+
+        KumaDatabase.Schema.migrate(v2Driver, 2, 3)
+        KumaDatabaseMigration.configureAndMigrate(v2Driver)
+
+        val migratedRepo = KumaDatabaseRepository(KumaDatabase(v2Driver))
+
+        // Historical rows must default conservatively to implementCount = 1 (never guessed as 2)
+        val histSet = migratedRepo.getCompletedWorkouts().single().exercises.single().sets.single()
+        assertEquals(1, histSet.implementCount)
+        assertNull(histSet.previousImplementCount)
+
+        val histPr = migratedRepo.getAllPersonalRecords().single()
+        assertEquals(1, histPr.implementCount)
+
+        val histRoutineCfg = migratedRepo.getAllCustomRoutines { if (it == "db_sl_rdl") dbRdl else null }
+            .single().exerciseConfigs.single()
+        assertEquals(1, histRoutineCfg.targetImplementCount)
+        assertEquals(1, histRoutineCfg.effectiveSets.first().targetImplementCount)
+
+        // New v3 rows with explicit implementCount = 2 round-trip through SQLite and JSON backup
+        val v3Workout = Workout(
+            id = "w_v3",
+            title = "Lower v3",
+            startTimeEpochMs = 1_797_000_000_000L,
+            endTimeEpochMs = 1_797_003_600_000L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_v3",
+                    exercise = dbRdl,
+                    sets = listOf(
+                        SetLog("s_v3_1", 1, weightKg = 12.8, reps = 10, isCompleted = true, implementCount = 2)
+                    )
+                )
+            )
+        )
+        migratedRepo.saveCompletedWorkout(v3Workout)
+        val reloadedV3Set = migratedRepo.getCompletedWorkouts().first { it.id == "w_v3" }.exercises.single().sets.single()
+        assertEquals(2, reloadedV3Set.implementCount)
+
+        migratedRepo.savePersonalRecord(
+            com.bearbones.kumalift.domain.model.PersonalRecord(
+                exerciseId = dbRdl.id,
+                exerciseName = dbRdl.name,
+                weightKg = 12.8,
+                reps = 10,
+                estimated1RmKg = 17.0,
+                dateAchieved = "12/12",
+                prTier = "10RM PR",
+                sourceSetId = "s_v3_1",
+                implementCount = 2
+            )
+        )
+        val reloadedV3Pr = migratedRepo.getAllPersonalRecords().first { it.sourceSetId == "s_v3_1" }
+        assertEquals(2, reloadedV3Pr.implementCount)
+
+        migratedRepo.saveCustomRoutine(
+            RoutineBlueprint(
+                id = "r_v3",
+                title = "Dumbbell Dual",
+                splitCategory = "Lower",
+                muscleFocus = "LEGS",
+                exerciseTemplates = listOf(dbRdl),
+                exerciseConfigs = listOf(
+                    RoutineExerciseConfig(
+                        exercise = dbRdl,
+                        targetSets = 2,
+                        targetReps = 10,
+                        targetWeightKg = 12.8,
+                        targetImplementCount = 2
+                    )
+                )
+            )
+        )
+        val reloadedV3RoutineCfg = migratedRepo.getAllCustomRoutines { if (it == "db_sl_rdl") dbRdl else null }
+            .first { it.id == "r_v3" }.exerciseConfigs.single()
+        assertEquals(2, reloadedV3RoutineCfg.targetImplementCount)
+        assertTrue(reloadedV3RoutineCfg.effectiveSets.all { it.targetImplementCount == 2 })
+
+        v2Driver.close()
+    }
+
+    @Test
+    fun step5DatabaseAndBackupMergeKeepOneAndTwoImplementPrsDistinct() {
+        val dbRdl = Exercise(
+            id = "0384",
+            name = "Dumbbell Single Leg Split Squat",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val prRepo = PersonalRecordRepository(
+            databaseRepo = repository,
+            calculationSettingsProvider = { CalculationSettings(repRangePrs = false) }
+        )
+
+        val pr1 = prRepo.detectAndRecordPr(
+            exercise = dbRdl,
+            weightKg = 15.9,
+            reps = 8,
+            sourceSetId = "s_db_1",
+            implementCount = 1
+        )
+        val pr2 = prRepo.detectAndRecordPr(
+            exercise = dbRdl,
+            weightKg = 15.9,
+            reps = 8,
+            sourceSetId = "s_db_2",
+            implementCount = 2
+        )
+        kotlin.test.assertNotNull(pr1)
+        kotlin.test.assertNotNull(pr2)
+
+        // Both SQLite rows coexist across reloadFromDatabase()
+        val dbRows = repository.getAllPersonalRecords().filter { it.exerciseId == dbRdl.id }
+        assertEquals(2, dbRows.size)
+        assertEquals(setOf(1, 2), dbRows.map { it.implementCount }.toSet())
+
+        prRepo.reloadFromDatabase()
+        assertEquals(2, prRepo.personalRecords.value.count { it.exerciseId == dbRdl.id })
+
+        // Backup MERGE preserves 1 DB and 2 DB PR rows independently
+        val sourceJson = DataBackupManager(repository).exportJson(UserSettings())
+        val targetDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        KumaDatabase.Schema.create(targetDriver)
+        KumaDatabaseMigration.configureAndMigrate(targetDriver)
+        val targetRepo = KumaDatabaseRepository(KumaDatabase(targetDriver))
+        targetRepo.savePersonalRecord(
+            com.bearbones.kumalift.domain.model.PersonalRecord(
+                exerciseId = dbRdl.id,
+                exerciseName = dbRdl.name,
+                weightKg = 15.9,
+                reps = 8,
+                estimated1RmKg = 20.1,
+                dateAchieved = "11/12",
+                prTier = "1RM PR",
+                dateAchievedEpochMs = 1_796_900_000_000L,
+                sourceSetId = "existing_1db",
+                implementCount = 1
+            )
+        )
+
+        val mergeResult = DataBackupManager(targetRepo).importBackup(
+            jsonString = sourceJson,
+            mode = com.bearbones.kumalift.data.export.ImportMode.MERGE,
+            currentSettings = UserSettings()
+        )
+        assertTrue(mergeResult.success, mergeResult.message)
+        val mergedRows = targetRepo.getAllPersonalRecords().filter { it.exerciseId == dbRdl.id }
+        assertEquals(2, mergedRows.size)
+        assertEquals(setOf(1, 2), mergedRows.map { it.implementCount }.toSet())
+        targetDriver.close()
+    }
+
+    @Test
+    fun phase5AuditRegressions_backupSanitization_andWorkoutRepositoryLifecycleFixes() {
+        // 1. DataBackupManager sanitizes unsafe customRestTimerSoundPath and out-of-range implementCount on REPLACE
+        val maliciousSettings = UserSettings(
+            notifications = com.bearbones.kumalift.domain.model.NotificationSettings(
+                customRestTimerSoundPath = "/data/data/com.bearbones.kumalift/databases/kumalift.db"
+            )
+        )
+        val bench = Exercise(
+            id = "ex_bench_audit",
+            name = "Barbell Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val dbCurl = Exercise(
+            id = "ex_db_audit",
+            name = "Dumbbell Curl",
+            primaryMuscle = MuscleGroup.ARMS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.ISOLATION
+        )
+        val plank = Exercise(
+            id = "ex_plank_audit",
+            name = "Front Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        val srcDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        KumaDatabase.Schema.create(srcDriver)
+        KumaDatabaseMigration.configureAndMigrate(srcDriver)
+        val srcRepo = KumaDatabaseRepository(KumaDatabase(srcDriver))
+        val badWorkout = Workout(
+            id = "w_audit_1",
+            title = "Push",
+            startTimeEpochMs = 1_796_900_000_000L,
+            endTimeEpochMs = 1_796_903_600_000L,
+            durationSeconds = 3600L,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_audit_1",
+                    exercise = bench,
+                    sets = listOf(
+                        SetLog(id = "s_bb_high", setNumber = 1, weightKg = 60.0, reps = 8, isCompleted = true, implementCount = 99)
+                    )
+                ),
+                WorkoutExercise(
+                    id = "we_audit_2",
+                    exercise = dbCurl,
+                    sets = listOf(
+                        SetLog(id = "s_db_high", setNumber = 1, weightKg = 12.0, reps = 10, isCompleted = true, implementCount = 99)
+                    )
+                )
+            )
+        )
+        srcRepo.saveCompletedWorkout(badWorkout)
+        val exportedJson = DataBackupManager(srcRepo).exportJson(maliciousSettings)
+        srcDriver.close()
+
+        val replaceResult = DataBackupManager(repository).importBackup(
+            jsonString = exportedJson,
+            mode = com.bearbones.kumalift.data.export.ImportMode.REPLACE,
+            currentSettings = UserSettings()
+        )
+        assertTrue(replaceResult.success, replaceResult.message)
+        assertNull(
+            repository.loadUserSettings()?.notifications?.customRestTimerSoundPath,
+            "Arbitrary local path outside custom_sounds must be stripped on backup REPLACE"
+        )
+        val importedExercises = repository.getCompletedWorkouts().single().exercises
+        assertEquals(1, importedExercises[0].sets.single().implementCount, "Barbell must clamp implementCount to 1")
+        assertEquals(2, importedExercises[1].sets.single().implementCount, "Dumbbell must clamp invalid 99 to 2")
+
+        // 2. WorkoutRepository startWorkoutFromRoutine respects PrefillSource from loggingSettingsProvider,
+        //    replaceExerciseInActiveWorkout converts REPS <-> TIME cleanly, and resumeWorkout resumes paused holdTimer.
+        val prRepo = PersonalRecordRepository(databaseRepo = repository)
+        val workoutRepo = com.bearbones.kumalift.data.repository.WorkoutRepository(
+            prRepository = prRepo,
+            databaseRepo = repository,
+            loggingSettingsProvider = {
+                com.bearbones.kumalift.domain.model.LoggingSettings(
+                    prefillSource = com.bearbones.kumalift.domain.model.PrefillSource.NONE
+                )
+            }
+        )
+        val routine = RoutineBlueprint(
+            id = "r_audit_prefill",
+            title = "Upper",
+            splitCategory = "Upper / Lower",
+            muscleFocus = "Chest",
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = bench,
+                    targetSets = 1,
+                    targetReps = 8,
+                    setConfigs = listOf(RoutineSetConfig(setNumber = 1, targetReps = 8, targetWeightKg = 80.0))
+                )
+            )
+        )
+        workoutRepo.startWorkoutFromRoutine(routine)
+        val startedSet = workoutRepo.activeWorkout.value!!.exercises.single().sets.single()
+        assertNull(startedSet.previousWeightKg, "PrefillSource.NONE from settings must suppress previous values")
+
+        // Replace reps exercise with TIME exercise -> converts set to durationSeconds & null reps
+        val activeWeId = workoutRepo.activeWorkout.value!!.exercises.single().id
+        workoutRepo.replaceExerciseInActiveWorkout(activeWeId, plank)
+        val convertedSet = workoutRepo.activeWorkout.value!!.exercises.single().sets.single()
+        assertNull(convertedSet.reps)
+        assertTrue((convertedSet.durationSeconds ?: 0) > 0)
+
+        // Pause workout while holdTimer running -> holdTimer pauses; resumeWorkout -> holdTimer resumes
+        workoutRepo.startHoldCountdown(activeWeId, convertedSet.id, durationSeconds = 45)
+        workoutRepo.pauseWorkout()
+        assertTrue(workoutRepo.holdTimerState.value.isPaused, "pauseWorkout must pause active holdTimer")
+        workoutRepo.resumeWorkout()
+        assertFalse(workoutRepo.holdTimerState.value.isPaused, "resumeWorkout must resume paused holdTimer")
+        workoutRepo.cancelHoldCountdown()
+        workoutRepo.cancelWorkout()
+    }
 }

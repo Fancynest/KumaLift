@@ -59,9 +59,9 @@ object KumaWidgetDataLoader {
         val activeWorkout = db.loadActiveWorkout(settings.logging.staleWorkoutHours)
         val personalRecords = db.getAllPersonalRecords()
 
-        val timerState = RestTimerCoordinator.activeRestTimer?.state?.value
-        val isRestActive = timerState?.isRunning == true
-        val restRemaining = timerState?.remainingSeconds ?: 0
+        val timerState = RestTimerCoordinator.rehydrateIfNeeded().state.value
+        val isRestActive = timerState.isRunning
+        val restRemaining = timerState.remainingSeconds
 
         val snapshot = WorkoutWidgetSnapshotCalculator.calculate(
             activeWorkout = activeWorkout,
@@ -74,7 +74,8 @@ object KumaWidgetDataLoader {
             strings = strings,
             nowEpochMs = currentEpochMillis(),
             isRestTimerActive = isRestActive,
-            restRemainingSeconds = restRemaining
+            restRemainingSeconds = restRemaining,
+            exerciseEquipmentLookup = { id -> exerciseById[id]?.equipment }
         )
 
         val palette = resolvePalette(context, settings)

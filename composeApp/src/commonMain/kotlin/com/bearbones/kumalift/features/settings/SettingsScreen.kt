@@ -386,6 +386,7 @@ private fun SettingsMainMenu(
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -611,6 +612,7 @@ private fun ProfileSettingsPage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
 
     var nameInput by rememberSaveable(settings.profile.name) { mutableStateOf(settings.profile.name) }
     var bioInput by rememberSaveable(settings.profile.bio) { mutableStateOf(settings.profile.bio) }
@@ -1114,6 +1116,7 @@ private fun ChangeUsernamePage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
     var usernameInput by remember { mutableStateOf(settings.profile.username) }
 
     Box(
@@ -1202,6 +1205,7 @@ private fun NotificationSettingsPage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
     val workoutReminderManager = rememberWorkoutReminderManager()
     var showCustomTimeDialog by remember { mutableStateOf(false) }
     var hasPostNotificationPermission by remember {
@@ -2406,6 +2410,7 @@ private fun WorkoutSettingsPage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -2446,8 +2451,16 @@ private fun WorkoutSettingsPage(
                                         fontWeight = FontWeight.Medium
                                     )
                                 )
+                                val sec = settings.logging.restTimerDefaultSec
+                                val mins = sec / 60
+                                val rem = sec % 60
+                                val restSummary = when {
+                                    rem == 0 && mins > 0 -> "$mins ${s.minAbbrev}"
+                                    mins == 0 -> s.secondsShort(rem)
+                                    else -> "$mins${s.minAbbrev} ${s.secondsShort(rem)}"
+                                }
                                 Text(
-                                    text = "${settings.logging.restTimerDefaultSec / 60}${s.minAbbrev} ${s.secondsShort(settings.logging.restTimerDefaultSec % 60)}",
+                                    text = restSummary,
                                     maxLines = 1,
                                     softWrap = false,
                                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -2688,7 +2701,9 @@ private fun WorkoutSettingsPage(
                                                 settingsRepository.update {
                                                     it.copy(calculations = it.calculations.copy(oneRepMaxFormula = formula))
                                                 }
-                                                workoutRepository?.recomputeDerivedStats()
+                                                coroutineScope.launch(Dispatchers.Default) {
+                                                    workoutRepository?.recomputeDerivedStats()
+                                                }
                                             }
                                             .padding(horizontal = 4.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
@@ -2738,7 +2753,9 @@ private fun WorkoutSettingsPage(
                                                     settingsRepository.update {
                                                         it.copy(calculations = it.calculations.copy(maxRepsForEstimate = maxReps))
                                                     }
-                                                    workoutRepository?.recomputeDerivedStats()
+                                                    coroutineScope.launch(Dispatchers.Default) {
+                                                        workoutRepository?.recomputeDerivedStats()
+                                                    }
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                                         ) {
@@ -2769,7 +2786,9 @@ private fun WorkoutSettingsPage(
                                     settingsRepository.update {
                                         it.copy(calculations = it.calculations.copy(includeWarmupInVolume = chk))
                                     }
-                                    workoutRepository?.recomputeDerivedStats()
+                                    coroutineScope.launch(Dispatchers.Default) {
+                                        workoutRepository?.recomputeDerivedStats()
+                                    }
                                 }
                             )
                         }
@@ -2831,6 +2850,7 @@ private fun UnitsSettingsPage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -2954,6 +2974,7 @@ private fun LanguageSettingsPage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -3039,6 +3060,7 @@ private fun ThemeSettingsPage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -3178,6 +3200,7 @@ private fun WidgetAppearanceSettingsPage(
     val settings by settingsRepository.settings.collectAsState()
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
     val selectedStyle = settings.appearance.widgetGlassStyle
     val isClear = selectedStyle == com.bearbones.kumalift.domain.model.WidgetGlassStyle.CLEAR
 
@@ -3489,7 +3512,11 @@ private fun ExportImportDataPage(
                     }
                     val epoch = synced.dataBackup.lastBackupEpochMs ?: currentEpochMillis()
                     val fileSuffix = synced.dataBackup.lastBackupFileName?.let { " ($it)" } ?: ""
-                    duplicateBackupInfo = formatEpochToDateString(epoch) + fileSuffix
+                    duplicateBackupInfo = formatEpochToDateString(
+                        epochMs = epoch,
+                        language = settings.appearance.language,
+                        pref = settings.units.dateFormat
+                    ) + fileSuffix
                     showDuplicateBackupDialog = true
                 } else {
                     onProceed()
@@ -3537,7 +3564,12 @@ private fun ExportImportDataPage(
                     if (unpackResult?.isSuccess == true) {
                         pendingImportContent = unpackResult.getOrNull()
                     } else {
-                        statusMessage = s.failedToRestoreBackup
+                        val err = unpackResult?.exceptionOrNull()
+                        statusMessage = when (err) {
+                            is com.bearbones.kumalift.core.backup.BackupException -> err.errorCode.localizedMessage(s)
+                            is UnsupportedOperationException -> s.backupErrorUnsupportedFormat
+                            else -> s.failedToRestoreBackup
+                        }
                     }
                 }
             }
@@ -3848,7 +3880,12 @@ private fun ExportImportDataPage(
                             if (unpackResult?.isSuccess == true) {
                                 pendingImportContent = unpackResult.getOrNull()
                             } else {
-                                statusMessage = BackupErrorCode.WRONG_PASSWORD_OR_CORRUPTED.localizedMessage(s)
+                                val err = unpackResult?.exceptionOrNull()
+                                statusMessage = when (err) {
+                                    is com.bearbones.kumalift.core.backup.BackupException -> err.errorCode.localizedMessage(s)
+                                    is UnsupportedOperationException -> s.backupErrorUnsupportedFormat
+                                    else -> BackupErrorCode.WRONG_PASSWORD_OR_CORRUPTED.localizedMessage(s)
+                                }
                             }
                         }
                     },
@@ -3912,14 +3949,18 @@ private fun ExportImportDataPage(
                         exportPasswordInput = ""
                         if (pass.isNotEmpty() && backupManager != null) {
                             coroutineScope.launch {
-                                val encryptedBytes = withContext(Dispatchers.Default) {
-                                    backupManager.exportPackage(settings, pass)
+                                try {
+                                    val encryptedBytes = withContext(Dispatchers.Default) {
+                                        backupManager.exportPackage(settings, pass)
+                                    }
+                                    val now = currentEpochMillis()
+                                    val fileName = "KumaLift_Encrypted_$now.kumalift"
+                                    pendingExportHash = backupManager.computeContentHash(settings)
+                                    pendingExportFileName = fileName
+                                    exportBytesLauncher(fileName, "application/octet-stream", encryptedBytes)
+                                } catch (_: UnsupportedOperationException) {
+                                    statusMessage = s.backupErrorUnsupportedFormat
                                 }
-                                val now = currentEpochMillis()
-                                val fileName = "KumaLift_Encrypted_$now.kumalift"
-                                pendingExportHash = backupManager.computeContentHash(settings)
-                                pendingExportFileName = fileName
-                                exportBytesLauncher(fileName, "application/octet-stream", encryptedBytes)
                             }
                         }
                     },
@@ -4350,7 +4391,11 @@ private fun ExportImportDataPage(
                                                         if (result.skippedDuplicate) {
                                                             val epoch = syncedDb?.lastBackupEpochMs ?: settings.dataBackup.lastBackupEpochMs ?: currentEpochMillis()
                                                             val fileSuffix = result.fileName?.let { " ($it)" } ?: ""
-                                                            duplicateBackupInfo = formatEpochToDateString(epoch) + fileSuffix
+                                                            duplicateBackupInfo = formatEpochToDateString(
+                                                                epochMs = epoch,
+                                                                language = settings.appearance.language,
+                                                                pref = settings.units.dateFormat
+                                                            ) + fileSuffix
                                                             showDuplicateBackupDialog = true
                                                         } else {
                                                             statusMessage = s.autoBackupStatusOk(result.fileName ?: "")
@@ -4384,6 +4429,9 @@ private fun ExportImportDataPage(
 
                                 Text(
                                     text = s.lastBackupTitle,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = colors.textSecondary,
                                         fontWeight = FontWeight.Medium
@@ -4393,12 +4441,20 @@ private fun ExportImportDataPage(
                                     text = when {
                                         lastEpoch == null -> s.never
                                         lastSuccess == true -> s.autoBackupStatusOk(
-                                            formatEpochToDateString(lastEpoch) + (lastFileName?.let { " ($it)" } ?: "")
+                                            formatEpochToDateString(
+                                                epochMs = lastEpoch,
+                                                language = settings.appearance.language,
+                                                pref = settings.units.dateFormat
+                                            ) + (lastFileName?.let { " ($it)" } ?: "")
                                         )
                                         lastSuccess == false -> s.autoBackupStatusFailed(
                                             settings.dataBackup.localizedError(s) ?: s.backupErrorFolderInaccessible
                                         )
-                                        else -> formatEpochToDateString(lastEpoch)
+                                        else -> formatEpochToDateString(
+                                            epochMs = lastEpoch,
+                                            language = settings.appearance.language,
+                                            pref = settings.units.dateFormat
+                                        )
                                     },
                                     modifier = Modifier.weight(1f),
                                     textAlign = TextAlign.End,
@@ -4678,6 +4734,9 @@ private fun ExportImportDataPage(
                             ) {
                                 Text(
                                     text = s.storageUsedTitle,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                                 )
                                 Text(
@@ -4811,6 +4870,7 @@ private fun AboutSettingsPage(
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier

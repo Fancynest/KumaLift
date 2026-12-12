@@ -5,6 +5,7 @@ import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.FirstDayOfWeek
 import com.bearbones.kumalift.domain.model.MuscleGroup
+import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.WeeklyAdherenceCalculator
 import com.bearbones.kumalift.domain.model.Workout
@@ -39,26 +40,65 @@ object VolumeCalculator {
         SetType.NORMAL -> true
     }
 
-    fun effectiveSetVolumeKg(
+    fun effectiveImplementCount(equipment: Equipment, implementCount: Int = 1): Int =
+        if (equipment.allowsMultipleImplements) implementCount.coerceIn(1, 2) else 1
+
+    fun effectiveSetLoadKg(
         equipment: Equipment,
         setWeightKg: Double,
-        reps: Int?,
-        calcSettings: CalculationSettings,
-        userBodyweightKg: Double?
+        implementCount: Int = 1,
+        calcSettings: CalculationSettings = CalculationSettings(),
+        userBodyweightKg: Double? = null
     ): Double {
-        if (!setWeightKg.isFinite() || setWeightKg < 0.0 || reps == null || reps <= 0) return 0.0
+        if (!setWeightKg.isFinite() || setWeightKg < 0.0) return 0.0
         val useBodyweight = equipment == Equipment.BODYWEIGHT &&
             calcSettings.bodyweightVolumeMode == BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED &&
             userBodyweightKg != null &&
             userBodyweightKg.isFinite() &&
             userBodyweightKg > 0.0
-        val effectiveWeight = if (useBodyweight) userBodyweightKg!! + setWeightKg else setWeightKg
+        return if (useBodyweight) {
+            userBodyweightKg!! + setWeightKg
+        } else {
+            setWeightKg * effectiveImplementCount(equipment, implementCount)
+        }
+    }
+
+    fun effectiveSetVolumeKg(
+        equipment: Equipment,
+        setWeightKg: Double,
+        reps: Int?,
+        calcSettings: CalculationSettings,
+        userBodyweightKg: Double?,
+        implementCount: Int = 1
+    ): Double {
+        if (reps == null || reps <= 0) return 0.0
+        val effectiveWeight = effectiveSetLoadKg(
+            equipment = equipment,
+            setWeightKg = setWeightKg,
+            implementCount = implementCount,
+            calcSettings = calcSettings,
+            userBodyweightKg = userBodyweightKg
+        )
         return effectiveWeight * reps
     }
 
+    fun effectiveSetVolumeKg(
+        set: SetLog,
+        equipment: Equipment,
+        calcSettings: CalculationSettings = CalculationSettings(),
+        userBodyweightKg: Double? = null
+    ): Double = effectiveSetVolumeKg(
+        equipment = equipment,
+        setWeightKg = set.weightKg,
+        reps = set.reps,
+        calcSettings = calcSettings,
+        userBodyweightKg = userBodyweightKg,
+        implementCount = set.implementCount
+    )
+
     /**
      * Calculates volume with respect to user's calculation settings
-     * (warm-up inclusion, drop set inclusion, bodyweight volume mode).
+     * (warm-up inclusion, drop set inclusion, bodyweight volume mode) and implement count.
      */
     fun calculateWorkoutVolumeKg(
         workout: Workout,
@@ -68,7 +108,7 @@ object VolumeCalculator {
         return workout.exercises.sumOf { we ->
             we.sets.filter { it.isCompleted && !it.isTimedSet }.sumOf { set ->
                 if (!isSetIncluded(set.setType, calcSettings)) 0.0
-                else effectiveSetVolumeKg(we.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
+                else effectiveSetVolumeKg(set, we.exercise.equipment, calcSettings, userBodyweightKg)
             }
         }
     }
@@ -118,7 +158,7 @@ object VolumeCalculator {
         for (workoutExercise in workout.exercises) {
             val volume = workoutExercise.sets.filter { it.isCompleted && !it.isTimedSet }.sumOf { set ->
                 if (!isSetIncluded(set.setType, calcSettings)) 0.0
-                else effectiveSetVolumeKg(workoutExercise.exercise.equipment, set.weightKg, set.reps, calcSettings, userBodyweightKg)
+                else effectiveSetVolumeKg(set, workoutExercise.exercise.equipment, calcSettings, userBodyweightKg)
             }
             if (volume > 0) {
                 val primary = workoutExercise.exercise.primaryMuscle

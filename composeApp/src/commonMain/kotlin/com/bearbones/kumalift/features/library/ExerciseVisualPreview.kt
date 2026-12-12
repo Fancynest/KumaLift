@@ -161,7 +161,7 @@ fun ExerciseVisualAnimation(
             KumaAnimatedIcon(
                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = if (isPlaying) s.pauseAnimationDesc else s.playAnimationDesc,
-                tint = LocalKumaColors.current.onAccentFill,
+                tint = DarkColors.canvas,
                 modifier = Modifier.size(18.dp)
             )
         }

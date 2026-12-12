@@ -81,16 +81,17 @@ object RestTimerCoordinator {
      * timers resume cleanly instead of leaving orphan system alarms armed.
      */
     fun rehydrateIfNeeded(): RestTimer {
-        val snapshot = synchronized(rehydrateLock) {
-            if (rehydrateAttempted) return@synchronized null
-            rehydrateAttempted = true
-            readPersistedRestTimer()
+        return synchronized(rehydrateLock) {
+            val current = activeRestTimer ?: sharedTimer
+            if (!rehydrateAttempted) {
+                rehydrateAttempted = true
+                val snapshot = readPersistedRestTimer()
+                if (snapshot != null && current.state.value.status == TimerStatus.IDLE) {
+                    rehydrateFromSnapshot(snapshot)
+                }
+            }
+            activeRestTimer ?: sharedTimer
         }
-        val current = activeRestTimer ?: sharedTimer
-        if (snapshot != null && current.state.value.status == TimerStatus.IDLE) {
-            rehydrateFromSnapshot(snapshot)
-        }
-        return activeRestTimer ?: sharedTimer
     }
 
     internal fun markPersistedTimerHandled() {
@@ -153,27 +154,27 @@ object RestTimerCoordinator {
     }
 
     fun addSeconds(seconds: Int) {
-        activeRestTimer?.addSeconds(seconds)
+        (activeRestTimer ?: rehydrateIfNeeded()).addSeconds(seconds)
     }
 
     fun pause() {
-        activeRestTimer?.pause()
+        (activeRestTimer ?: rehydrateIfNeeded()).pause()
     }
 
     fun resume() {
-        activeRestTimer?.resume()
+        (activeRestTimer ?: rehydrateIfNeeded()).resume()
     }
 
     fun skip() {
-        activeRestTimer?.stop()
+        (activeRestTimer ?: rehydrateIfNeeded()).stop()
     }
 
     fun dismiss() {
-        activeRestTimer?.dismiss()
+        (activeRestTimer ?: rehydrateIfNeeded()).dismiss()
     }
 
     fun onAlarmExpired() {
-        activeRestTimer?.onAlarmExpired()
+        (activeRestTimer ?: rehydrateIfNeeded()).onAlarmExpired()
     }
 }
 

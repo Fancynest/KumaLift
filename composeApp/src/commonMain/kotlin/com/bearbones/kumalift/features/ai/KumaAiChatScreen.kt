@@ -167,6 +167,7 @@ import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.util.NumberFormatUtils
+import com.bearbones.kumalift.core.util.formatShortEpochDate
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.domain.ai.AiActionProposal
 import com.bearbones.kumalift.domain.ai.AiChatMessage
@@ -338,6 +339,8 @@ fun KumaAiChatScreen(
                     threads = threads,
                     currentThreadId = currentThreadId,
                     isTemporaryChat = isTemporaryChat,
+                    dateFormatPreference = settings.units.dateFormat,
+                    language = settings.appearance.language,
                     onNewChat = {
                         editingMessageId = null
                         composerText = ""
@@ -1154,6 +1157,8 @@ private fun AiHistorySidebarContent(
     threads: List<AiChatThread>,
     currentThreadId: String?,
     isTemporaryChat: Boolean,
+    dateFormatPreference: com.bearbones.kumalift.domain.model.DateFormatPreference,
+    language: AppLanguage,
     onNewChat: () -> Unit,
     onToggleTemporary: (Boolean) -> Unit,
     onSelectThread: (String) -> Unit,
@@ -1276,10 +1281,14 @@ private fun AiHistorySidebarContent(
             ) {
                 items(threads, key = { it.id }) { thread ->
                     val isSelected = !isTemporaryChat && thread.id == currentThreadId
-                    val dateLabel = remember(thread.updatedAtEpochMs) {
+                    val dateLabel = remember(thread.updatedAtEpochMs, dateFormatPreference, language) {
                         if (thread.updatedAtEpochMs > 0L) {
-                            Instant.fromEpochMilliseconds(thread.updatedAtEpochMs)
-                                .toLocalDateTime(tz).date.toString()
+                            formatShortEpochDate(
+                                epochMs = thread.updatedAtEpochMs,
+                                pref = dateFormatPreference,
+                                language = language,
+                                timeZone = tz
+                            )
                         } else ""
                     }
                     HairlineRow(

@@ -27,7 +27,8 @@ data class SharedSetSpec(
     val targetReps: Int? = 8,
     val targetWeightKg: Double? = null,
     val restTimerSeconds: Int? = null,
-    val targetDurationSeconds: Int? = null
+    val targetDurationSeconds: Int? = null,
+    val targetImplementCount: Int = 1
 )
 
 @Serializable
@@ -43,7 +44,9 @@ data class SharedExerciseSpec(
     val restTimerSeconds: Int = 90,
     val pinnedNote: String = "",
     val setConfigs: List<SharedSetSpec> = emptyList(),
-    val targetDurationSeconds: Int? = null
+    val targetDurationSeconds: Int? = null,
+    val loggingType: ExerciseLoggingType = ExerciseLoggingType.REPS,
+    val targetImplementCount: Int = 1
 )
 
 @Serializable
@@ -318,22 +321,27 @@ object WorkoutPlanShareCodec {
                     scheduledDays = r.scheduledDays.filter { it in 1..7 }.distinct(),
                     instructions = r.instructions.trim().take(500),
                     exercises = r.exercises.filter { it.name.isNotBlank() }.take(40).map { ex ->
+                        val isTimedEx = ex.loggingType == ExerciseLoggingType.TIME || ex.targetDurationSeconds != null
                         ex.copy(
                             name = ex.name.trim().take(80),
                             targetSets = ex.targetSets.coerceIn(1, 15),
-                            targetReps = if (ex.targetDurationSeconds != null) null else ex.targetReps?.coerceIn(1, 100) ?: 8,
-                            targetDurationSeconds = ex.targetDurationSeconds?.coerceIn(1, 3600),
+                            targetReps = if (isTimedEx) null else ex.targetReps?.coerceIn(1, 100) ?: 8,
+                            targetDurationSeconds = if (isTimedEx) (ex.targetDurationSeconds ?: 45).coerceIn(1, 3600) else null,
                             targetWeightKg = ex.targetWeightKg?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 },
                             restTimerSeconds = ex.restTimerSeconds.coerceIn(15, 600),
                             pinnedNote = ex.pinnedNote.trim().take(300),
+                            targetImplementCount = ex.targetImplementCount.coerceIn(1, 2),
                             setConfigs = ex.setConfigs.take(15).mapIndexed { i, sc ->
-                                val dur = sc.targetDurationSeconds?.coerceIn(1, 3600)
+                                val dur = if (isTimedEx || sc.targetDurationSeconds != null) {
+                                    (sc.targetDurationSeconds ?: ex.targetDurationSeconds ?: 45).coerceIn(1, 3600)
+                                } else null
                                 sc.copy(
                                     setNumber = i + 1,
                                     targetReps = if (dur != null) null else sc.targetReps?.coerceIn(1, 100) ?: 8,
                                     targetDurationSeconds = dur,
                                     targetWeightKg = sc.targetWeightKg?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 },
-                                    restTimerSeconds = sc.restTimerSeconds?.coerceIn(15, 600)
+                                    restTimerSeconds = sc.restTimerSeconds?.coerceIn(15, 600),
+                                    targetImplementCount = sc.targetImplementCount.coerceIn(1, 2)
                                 )
                             }
                         )
@@ -377,13 +385,16 @@ object WorkoutPlanShareCodec {
                     targetWeightKg = cfg.targetWeightKg,
                     restTimerSeconds = cfg.restTimerSeconds,
                     pinnedNote = cfg.exercise.pinnedNote,
+                    loggingType = cfg.exercise.loggingType,
+                    targetImplementCount = cfg.targetImplementCount.coerceIn(1, 2),
                     setConfigs = cfg.setConfigs.map { s ->
                         SharedSetSpec(
                             setNumber = s.setNumber,
                             targetReps = s.targetReps,
                             targetWeightKg = s.targetWeightKg,
                             restTimerSeconds = s.restTimerSeconds,
-                            targetDurationSeconds = s.targetDurationSeconds
+                            targetDurationSeconds = s.targetDurationSeconds,
+                            targetImplementCount = s.targetImplementCount.coerceIn(1, 2)
                         )
                     }
                 )
@@ -445,7 +456,8 @@ object WorkoutPlanShareImporter {
                         targetReps = sc.targetReps,
                         targetWeightKg = sc.targetWeightKg,
                         restTimerSeconds = sc.restTimerSeconds ?: exSpec.restTimerSeconds,
-                        targetDurationSeconds = sc.targetDurationSeconds
+                        targetDurationSeconds = sc.targetDurationSeconds,
+                        targetImplementCount = if (resolvedEx.allowsMultipleImplements) sc.targetImplementCount.coerceIn(1, 2) else 1
                     )
                 }
                 RoutineExerciseConfig(
@@ -455,7 +467,8 @@ object WorkoutPlanShareImporter {
                     targetWeightKg = exSpec.targetWeightKg,
                     restTimerSeconds = exSpec.restTimerSeconds,
                     setConfigs = setConfigs,
-                    targetDurationSeconds = exSpec.targetDurationSeconds
+                    targetDurationSeconds = exSpec.targetDurationSeconds,
+                    targetImplementCount = if (resolvedEx.allowsMultipleImplements) exSpec.targetImplementCount.coerceIn(1, 2) else 1
                 )
             }
             val newId = IdGenerator.routineId(routineSpec.title)
@@ -498,11 +511,17 @@ object WorkoutPlanShareImporter {
             currentList.firstOrNull { it.id == id }?.let { return it }
         }
         currentList.firstOrNull { it.name.equals(spec.name, ignoreCase = true) }?.let { return it }
+        val effectiveLoggingType = if (spec.targetDurationSeconds != null && spec.loggingType == ExerciseLoggingType.REPS) {
+            ExerciseLoggingType.TIME
+        } else {
+            spec.loggingType
+        }
         return exerciseRepository.addCustomExercise(
             name = spec.name,
             primaryMuscle = spec.primaryMuscle,
             equipment = spec.equipment,
-            movementType = spec.movementType
+            movementType = spec.movementType,
+            loggingType = effectiveLoggingType
         ).let { created ->
             if (spec.pinnedNote.isNotBlank()) {
                 exerciseRepository.updatePinnedNote(created.id, spec.pinnedNote)

@@ -705,7 +705,7 @@ fun RoutinesScreen(
                                 showCreateRoutineScreen = true
                             },
                             onDeleteRoutine = { r ->
-                                routineToDelete = r
+                                routineRepository.deleteRoutine(r.id)
                                 selectedRoutineForDetailId = null
                             },
                             onShareRoutine = { r ->
@@ -718,21 +718,33 @@ fun RoutinesScreen(
                     val userSettingsState = settingsRepository?.settings?.collectAsState()
                     val currentWeightUnit = userSettingsState?.value?.units?.weightUnit ?: com.bearbones.kumalift.domain.model.WeightUnit.KG
                     val currentLanguage = userSettingsState?.value?.appearance?.language ?: com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
+                    val currentIntensityScale = userSettingsState?.value?.logging?.intensityScale ?: com.bearbones.kumalift.domain.model.IntensityScale.RPE
+                    val currentImplementOverrides = userSettingsState?.value?.logging?.implementCountOverrides ?: emptyMap()
+                    var cachedEditRoutine by remember { mutableStateOf<RoutineBlueprint?>(null) }
+                    if (showCreateRoutineScreen) {
+                        cachedEditRoutine = routineBeingEdited
+                    }
+                    val effectiveRoutineToEdit = if (showCreateRoutineScreen) routineBeingEdited else cachedEditRoutine
                     CreateRoutineScreen(
                         exerciseRepository = exerciseRepository,
-                        routineToEdit = routineBeingEdited,
+                        routineToEdit = effectiveRoutineToEdit,
                         currentProgramId = activeProgram.id,
                         weightUnit = currentWeightUnit,
                         language = currentLanguage,
+                        intensityScale = currentIntensityScale,
                         previousSetsProvider = { exerciseId ->
                             workoutRepository.getPreviousCompletedSetsForExercise(exerciseId)
+                        },
+                        implementCountOverrides = currentImplementOverrides,
+                        onImplementCountOverride = { exId, count ->
+                            settingsRepository?.setExerciseImplementCount(exId, count)
                         },
                         onNavigateBack = {
                             showCreateRoutineScreen = false
                             routineBeingEditedId = null
                         },
                         onSaveRoutine = { updatedOrNewRoutine ->
-                            if (routineBeingEdited != null) {
+                            if (effectiveRoutineToEdit != null) {
                                 routineRepository.updateRoutine(updatedOrNewRoutine)
                             } else {
                                 routineRepository.addRoutine(updatedOrNewRoutine)

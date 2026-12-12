@@ -143,3 +143,37 @@ val BackupFrequency.label: String
     @Composable
     @ReadOnlyComposable
     get() = label(LocalStrings.current)
+
+/**
+ * Returns the localized implement tag (`"1 DB"`, `"2 KB"`, etc.) when the exercise supports
+ * multiple implements, or `null` for non-multi-implement equipment.
+ */
+fun formatPrImplementTag(
+    equipment: Equipment?,
+    implementCount: Int,
+    strings: AppStrings,
+    fallbackExerciseName: String = ""
+): String? {
+    val safeImpl = implementCount.coerceIn(1, 2)
+    val resolvedEquipment = equipment ?: if (safeImpl > 1) {
+        if (fallbackExerciseName.contains("kettlebell", ignoreCase = true)) {
+            Equipment.KETTLEBELL
+        } else {
+            Equipment.DUMBBELL
+        }
+    } else {
+        null
+    }
+    if (resolvedEquipment?.allowsMultipleImplements != true) return null
+    return strings.implementCountChip(safeImpl, resolvedEquipment == Equipment.KETTLEBELL)
+}
+
+fun formatPrImplementSuffix(
+    equipment: Equipment?,
+    implementCount: Int,
+    strings: AppStrings,
+    fallbackExerciseName: String = ""
+): String {
+    val tag = formatPrImplementTag(equipment, implementCount, strings, fallbackExerciseName) ?: return ""
+    return " ($tag)"
+}

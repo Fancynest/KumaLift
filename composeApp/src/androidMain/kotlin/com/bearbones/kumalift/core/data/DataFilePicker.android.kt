@@ -461,8 +461,11 @@ actual fun rememberAudioPickerLauncher(
 actual fun deleteCustomAudioFile(filePath: String?) {
     if (filePath.isNullOrBlank()) return
     try {
+        val context = com.bearbones.kumalift.core.timer.AndroidAppProvider.appContext ?: return
+        val allowedRoot = File(context.filesDir, "custom_sounds").canonicalPath + File.separator
         val file = File(filePath)
-        if (file.exists()) {
+        val canonical = file.canonicalPath
+        if (canonical.startsWith(allowedRoot) && file.exists()) {
             file.delete()
         }
     } catch (_: Throwable) {}

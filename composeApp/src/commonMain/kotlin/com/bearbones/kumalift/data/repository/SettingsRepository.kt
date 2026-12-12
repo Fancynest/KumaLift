@@ -50,4 +50,15 @@ class SettingsRepository(
     fun resetProfile() {
         update { it.copy(profile = ProfileSettings()) }
     }
+
+    fun setExerciseImplementCount(exerciseId: String, implementCount: Int) {
+        val normalized = implementCount.coerceIn(1, 2)
+        update { current ->
+            current.copy(
+                logging = current.logging.copy(
+                    implementCountOverrides = current.logging.implementCountOverrides + (exerciseId to normalized)
+                )
+            )
+        }
+    }
 }

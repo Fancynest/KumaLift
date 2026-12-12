@@ -839,8 +839,8 @@ fun BigStat(
             text = label.uppercase(),
             modifier = Modifier.fillMaxWidth(),
             textAlign = labelAlign,
-            maxLines = 2,
-            minFontSize = 8.sp,
+            maxLines = if (label.trim().any { it.isWhitespace() }) 2 else 1,
+            minFontSize = 5.sp,
             preventMidWordBreak = true,
             style = KumaTheme.typography.sectionLabel.copy(
                 color = labelColor,

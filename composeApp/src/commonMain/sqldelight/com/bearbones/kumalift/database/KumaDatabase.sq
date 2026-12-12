@@ -55,8 +55,8 @@ insertSet:
 INSERT OR REPLACE INTO sets (
     id, workoutExerciseId, workoutId, setNumber, setType,
     weightKg, reps, isCompleted, rpe, rir, targetWeightKg, targetReps,
-    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr, durationSeconds
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    previousWeightKg, previousReps, heartRateBpm, completedAtEpochMs, isPr, durationSeconds, implementCount
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteSetsByWorkoutId:
 DELETE FROM sets WHERE workoutId = ?;
@@ -79,8 +79,8 @@ SELECT * FROM personal_records WHERE exerciseId = ? ORDER BY weightKg DESC;
 
 insertPr:
 INSERT OR REPLACE INTO personal_records (
-    id, exerciseId, exerciseName, weightKg, reps, estimated1RmKg, dateAchievedEpochMs, deltaWeightKg, prTier, sourceSetId, durationSeconds
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, exerciseId, exerciseName, weightKg, reps, estimated1RmKg, dateAchievedEpochMs, deltaWeightKg, prTier, sourceSetId, durationSeconds, implementCount
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deletePr:
 DELETE FROM personal_records WHERE id = ?;
@@ -169,8 +169,8 @@ SELECT * FROM routine_exercises ORDER BY orderIndex ASC;
 
 insertRoutineExercise:
 INSERT OR REPLACE INTO routine_exercises (
-    id, routineId, exerciseId, orderIndex, targetSets, targetReps, targetWeightKg, restTimerSeconds, setConfigsJson, targetDurationSeconds
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, routineId, exerciseId, orderIndex, targetSets, targetReps, targetWeightKg, restTimerSeconds, setConfigsJson, targetDurationSeconds, targetImplementCount
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteRoutineExercises:
 DELETE FROM routine_exercises WHERE routineId = ?;

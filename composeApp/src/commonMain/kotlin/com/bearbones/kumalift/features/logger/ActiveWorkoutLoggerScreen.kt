@@ -198,6 +198,7 @@ fun ActiveWorkoutLoggerScreen(
 
     val connectedBleDevice by BleHeartRateManager.connectedDevice.collectAsState()
     val currentBleBpm by BleHeartRateManager.currentHeartRateBpm.collectAsState()
+    val workout = activeWorkout
 
     // T10: Handle back navigation in active workout logger
     KumaBackHandler(enabled = true) {
@@ -209,14 +210,12 @@ fun ActiveWorkoutLoggerScreen(
             showCancelWorkoutDialog = false
         } else if (showLeaveLoggerDialog) {
             showLeaveLoggerDialog = false
-        } else if (settings.logging.confirmFinish) {
+        } else if (workout != null && settings.logging.confirmFinish) {
             showLeaveLoggerDialog = true
         } else {
             onNavigateBack()
         }
     }
-
-    val workout = activeWorkout
 
     LaunchedEffect(settings) {
         RestTimerCoordinator.userSettingsProvider = { settings }
@@ -831,6 +830,9 @@ fun ActiveWorkoutLoggerScreen(
                                 onUpdateSet = { setId, weight, reps ->
                                     workoutRepository.updateSet(we.id, setId, weight, reps)
                                 },
+                                onUpdateSetImplementCount = { setId, count ->
+                                    workoutRepository.updateSetImplementCount(we.id, setId, count)
+                                },
                                 onUpdateSetDuration = { setId, sec ->
                                     workoutRepository.updateSetDuration(we.id, setId, sec)
                                 },
@@ -1275,6 +1277,7 @@ fun ExerciseLoggingCard(
     holdTimerState: com.bearbones.kumalift.core.timer.HoldCountdownState = com.bearbones.kumalift.core.timer.HoldCountdownState(),
     onToggleSet: (String) -> Unit,
     onUpdateSet: (String, Double, Int?) -> Unit,
+    onUpdateSetImplementCount: (String, Int) -> Unit = { _, _ -> },
     onUpdateSetDuration: (String, Int) -> Unit = { _, _ -> },
     onUpdateSetType: (String, SetType) -> Unit,
     onUpdateSetRpe: (String, Double?) -> Unit,
@@ -1352,8 +1355,11 @@ fun ExerciseLoggingCard(
         ExerciseRestTimerDialog(
             exerciseName = workoutExercise.exercise.name,
             initialExerciseSeconds = workoutExercise.restTimerSeconds,
-            sets = workoutExercise.sets.map { Triple(it.id, it.setNumber, it.reps ?: 0) },
+            sets = workoutExercise.sets.map {
+                Triple(it.id, it.setNumber, if (isTimed) (it.durationSeconds ?: it.targetDurationSeconds ?: 45) else (it.reps ?: 0))
+            },
             initialSetTimers = workoutExercise.sets.associate { it.id to (it.restTimerSeconds ?: workoutExercise.restTimerSeconds) },
+            isTimedExercise = isTimed,
             onDismiss = { showRestTimerModal = false },
             onConfirm = { exerciseSec, perSetTimers ->
                 onUpdateAllSetsRestTimers(exerciseSec, perSetTimers)
@@ -1385,6 +1391,9 @@ fun ExerciseLoggingCard(
     val setsToAnalyze = if (previousSessionSets.isNotEmpty()) previousSessionSets else workoutExercise.sets
 
     val progressionAdvice = remember(
+        exercise.id,
+        exercise.loggingType,
+        exercise.movementType,
         setsToAnalyze,
         currentTopWeight,
         settings.profile.goal,
@@ -1408,7 +1417,7 @@ fun ExerciseLoggingCard(
         backgroundColor = KumaColors.SurfaceContainerLow,
         cornerRadius = 18.dp
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(KumaTheme.metrics.cardPadding)) {
             // Superset Group Header (if part of superset)
             if (workoutExercise.supersetGroupId != null) {
                 Row(
@@ -1479,6 +1488,30 @@ fun ExerciseLoggingCard(
                             .clickable(onClick = onViewExercise)
                             .padding(vertical = 2.dp)
                     )
+                    val derivedTotalCaption = if (exercise.allowsMultipleImplements) {
+                        val repSet = workoutExercise.sets.lastOrNull { it.implementCount > 1 && it.weightKg > 0.0 }
+                        repSet?.let {
+                            formatDerivedTotalLoadCaption(
+                                equipment = exercise.equipment,
+                                perImplementWeightKg = it.weightKg,
+                                implementCount = it.implementCount,
+                                weightUnit = settings.units.weightUnit,
+                                language = settings.appearance.language,
+                                strings = s
+                            )
+                        }
+                    } else null
+                    if (derivedTotalCaption != null) {
+                        KumaFitText(
+                            text = derivedTotalCaption,
+                            maxLines = 1,
+                            minFontSize = 9.5.sp,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = LocalKumaColors.current.textSecondary,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
                 }
 
                 ExerciseOptionsMenuButton(
@@ -1674,9 +1707,9 @@ fun ExerciseLoggingCard(
 
             // Set Matrix Header with adaptive widths & typography
             val matrixMetrics = KumaTheme.metrics
-            val rowPadH = if (matrixMetrics.isUltraCompact) 6.dp else 10.dp
-            val setColWidth = if (matrixMetrics.isUltraCompact) 30.dp else 36.dp
-            val checkColWidth = if (matrixMetrics.isUltraCompact) 40.dp else 48.dp
+            val rowPadH = if (matrixMetrics.isUltraCompact) 4.dp else 10.dp
+            val setColWidth = if (matrixMetrics.isUltraCompact) 28.dp else 36.dp
+            val checkColWidth = if (matrixMetrics.isUltraCompact) 42.dp else 48.dp
             val colPadH = if (matrixMetrics.isUltraCompact) 2.dp else 4.dp
             Row(
                 modifier = Modifier
@@ -1687,7 +1720,7 @@ fun ExerciseLoggingCard(
                 KumaFitText(
                     text = s.setColumnHeader,
                     maxLines = 1,
-                    minFontSize = 8.sp,
+                    minFontSize = 6.5.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
@@ -1697,26 +1730,26 @@ fun ExerciseLoggingCard(
                     KumaFitText(
                         text = s.prevColumnHeader,
                         maxLines = 1,
-                        minFontSize = 8.sp,
+                        minFontSize = 6.5.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1.1f).padding(horizontal = 1.dp)
+                        modifier = Modifier.weight(if (matrixMetrics.isUltraCompact) 0.95f else 1.1f).padding(horizontal = 1.dp)
                     )
                 }
                 KumaFitText(
                     text = if (settings.units.weightUnit == WeightUnit.LB) s.unitLb.uppercase() else s.unitKg.uppercase(),
                     maxLines = 1,
-                    minFontSize = 8.sp,
+                    minFontSize = 6.5.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1.2f).padding(horizontal = colPadH)
+                    modifier = Modifier.weight(if (matrixMetrics.isUltraCompact) 1.4f else 1.25f).padding(horizontal = colPadH)
                 )
                 KumaFitText(
                     text = if (isTimed) s.timeColumnHeader else s.repsColumnHeader,
                     maxLines = 1,
-                    minFontSize = 8.sp,
+                    minFontSize = 6.5.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
@@ -1726,17 +1759,17 @@ fun ExerciseLoggingCard(
                     KumaFitText(
                         text = if (settings.logging.intensityScale == IntensityScale.RIR) "RIR" else "RPE",
                         maxLines = 1,
-                        minFontSize = 8.sp,
+                        minFontSize = 6.5.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                         color = KumaColors.TextMuted,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(0.9f).padding(horizontal = colPadH)
+                        modifier = Modifier.weight(if (matrixMetrics.isUltraCompact) 0.85f else 0.9f).padding(horizontal = colPadH)
                     )
                 }
                 KumaFitText(
                     text = s.checkColumnHeader,
                     maxLines = 1,
-                    minFontSize = 8.sp,
+                    minFontSize = 5.sp,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
                     color = KumaColors.TextMuted,
                     textAlign = TextAlign.Center,
@@ -1761,6 +1794,7 @@ fun ExerciseLoggingCard(
                         if (isHoldingThisSet) onFinishHoldEarly() else onToggleSet(set.id)
                     },
                     onWeightChange = { newWeight -> onUpdateSet(set.id, newWeight, set.reps) },
+                    onImplementCountChange = { newCount -> onUpdateSetImplementCount(set.id, newCount) },
                     onRepsChange = { newReps -> onUpdateSet(set.id, set.weightKg, newReps) },
                     onDurationChange = { newSec -> onUpdateSetDuration(set.id, newSec) },
                     onStartHoldCountdown = { sec -> onStartHoldCountdown(set.id, sec) },
@@ -2048,6 +2082,7 @@ fun SetRowItem(
     holdTargetSec: Int? = null,
     onToggle: () -> Unit,
     onWeightChange: (Double) -> Unit,
+    onImplementCountChange: (Int) -> Unit = {},
     onRepsChange: (Int) -> Unit,
     onDurationChange: (Int) -> Unit = {},
     onStartHoldCountdown: (Int) -> Unit = {},
@@ -2114,6 +2149,9 @@ fun SetRowItem(
             initialWeight = displayWeight,
             unit = unit,
             showPlateCalculatorButton = settings.logging.plateCalculatorEnabled,
+            equipment = exercise.equipment,
+            implementCount = set.implementCount,
+            language = settings.appearance.language,
             onDismiss = { showWeightDialog = false },
             onConfirm = { newWeight ->
                 val newStorageKg = UnitConverters.toStorageWeightKg(newWeight, unit)
@@ -2152,9 +2190,9 @@ fun SetRowItem(
     }
 
     val rowMetrics = KumaTheme.metrics
-    val rowPadH = if (rowMetrics.isUltraCompact) 6.dp else 10.dp
-    val setColWidth = if (rowMetrics.isUltraCompact) 30.dp else 36.dp
-    val checkColWidth = if (rowMetrics.isUltraCompact) 40.dp else 48.dp
+    val rowPadH = if (rowMetrics.isUltraCompact) 4.dp else 10.dp
+    val setColWidth = if (rowMetrics.isUltraCompact) 28.dp else 36.dp
+    val checkColWidth = if (rowMetrics.isUltraCompact) 42.dp else 48.dp
     val colPadH = if (rowMetrics.isUltraCompact) 2.dp else 4.dp
 
     Row(
@@ -2179,7 +2217,7 @@ fun SetRowItem(
         if (settings.logging.showPreviousColumn) {
             Box(
                 modifier = Modifier
-                    .weight(1.1f)
+                    .weight(if (rowMetrics.isUltraCompact) 0.95f else 1.1f)
                     .padding(horizontal = 2.dp)
                     .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
@@ -2188,41 +2226,27 @@ fun SetRowItem(
                     .padding(horizontal = 2.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val prevText = if (isTimed) {
-                    val prevDur = set.previousDurationSeconds
-                    if (prevDur != null && prevDur > 0) {
-                        val durLabel = formatHoldDurationCompact(prevDur)
-                        val prevW = set.previousWeightKg
-                        if (prevW != null && prevW > 0.0) {
-                            val prevDisp = NumberFormatUtils.formatDecimal(
-                                UnitConverters.toDisplayWeight(prevW, settings.units.weightUnit),
-                                settings.appearance.language,
-                                decimals = 2,
-                                trimTrailingZeros = true
-                            )
-                            "$prevDisp × $durLabel"
-                        } else {
-                            durLabel
-                        }
-                    } else "-"
-                } else if (set.previousWeightKg != null && set.previousReps != null) {
-                    val prevDisp = NumberFormatUtils.formatDecimal(
-                        UnitConverters.toDisplayWeight(set.previousWeightKg, settings.units.weightUnit),
-                        settings.appearance.language,
-                        decimals = 2,
-                        trimTrailingZeros = true
-                    )
-                    "$prevDisp × ${set.previousReps}"
-                } else "-"
+                val prevText = formatPreviousSetDisplay(
+                    previousWeightKg = set.previousWeightKg,
+                    previousReps = set.previousReps,
+                    previousDurationSeconds = set.previousDurationSeconds,
+                    previousImplementCount = set.previousImplementCount,
+                    currentImplementCount = set.implementCount,
+                    exercise = exercise,
+                    weightUnit = settings.units.weightUnit,
+                    language = settings.appearance.language,
+                    strings = s,
+                    emptyFallback = "-"
+                )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     KumaFitText(
                         text = prevText,
                         modifier = Modifier.fillMaxWidth(),
-                        maxLines = 1,
-                        minFontSize = 8.sp,
+                        maxLines = 2,
+                        minFontSize = 7.5.sp,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = if (prevText == "-") KumaColors.TextMuted else KumaColors.TextWhite,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = if (prevText == "-") FontWeight.Normal else FontWeight.SemiBold
                         ),
                         textAlign = TextAlign.Center
@@ -2250,34 +2274,48 @@ fun SetRowItem(
             }
         }
 
-        // Weight input box (opens custom decimal weight dialog)
-        Box(
+        // Weight input box + optional 1 DB / 2 DB selector
+        Column(
             modifier = Modifier
-                .weight(1.2f)
-                .padding(horizontal = colPadH)
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(KumaColors.SurfaceContainerHigh)
-                .clickable { showWeightDialog = true }
-                .padding(horizontal = 2.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
+                .weight(if (rowMetrics.isUltraCompact) 1.4f else 1.2f)
+                .padding(horizontal = colPadH),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            KumaFitText(
-                text = NumberFormatUtils.formatDecimal(
-                    displayWeight,
-                    settings.appearance.language,
-                    decimals = 2,
-                    trimTrailingZeros = true
-                ),
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                minFontSize = 9.5.sp,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = KumaColors.TextWhite
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (exercise.allowsMultipleImplements) 38.dp else 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KumaColors.SurfaceContainerHigh)
+                    .clickable { showWeightDialog = true }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                KumaFitText(
+                    text = NumberFormatUtils.formatDecimal(
+                        displayWeight,
+                        settings.appearance.language,
+                        decimals = 2,
+                        trimTrailingZeros = true
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    minFontSize = 9.5.sp,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = KumaColors.TextWhite
+                    )
                 )
-            )
+            }
+            if (exercise.allowsMultipleImplements) {
+                ImplementCountToggle(
+                    equipment = exercise.equipment,
+                    selectedCount = set.implementCount,
+                    onSelectCount = onImplementCountChange
+                )
+            }
         }
 
         // Reps or TIME (Hold Target + Stopwatch / Manual Fallback) input box
@@ -2467,7 +2505,7 @@ fun SetRowItem(
 
             Box(
                 modifier = Modifier
-                    .weight(0.9f)
+                    .weight(if (rowMetrics.isUltraCompact) 0.85f else 0.9f)
                     .padding(horizontal = colPadH)
                     .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))

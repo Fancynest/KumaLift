@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.domain.share
 
 import com.bearbones.kumalift.core.localization.AppStrings
+import com.bearbones.kumalift.core.localization.formatPrImplementSuffix
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
@@ -230,30 +231,31 @@ object WorkoutShareStatsBuilder {
 
         val topSetEntry = workout.exercises
             .mapNotNull { we -> we.topSet?.let { top -> we to top } }
-            .maxWithOrNull(compareBy({ it.second.weightKg }, { it.second.durationSeconds ?: 0 }, { it.second.reps ?: 0 }))
-        fun formatSetPerformance(set: com.bearbones.kumalift.domain.model.SetLog): String {
+            .maxWithOrNull(compareBy({ it.second.weightKg }, { it.second.implementCount }, { it.second.durationSeconds ?: 0 }, { it.second.reps ?: 0 }))
+        fun formatSetPerformance(exercise: com.bearbones.kumalift.domain.model.Exercise, set: com.bearbones.kumalift.domain.model.SetLog): String {
             val wDisp = NumberFormatUtils.formatDecimal(
                 UnitConverters.toDisplayWeight(set.weightKg, weightUnit),
                 language,
                 decimals = 1,
                 trimTrailingZeros = true
             )
+            val implSuffix = formatPrImplementSuffix(exercise.equipment, set.implementCount, s, exercise.name)
             val dur = set.durationSeconds
             val reps = set.reps ?: 0
             return when {
-                dur != null && dur > 0 && set.weightKg > 0.0 -> "$wDisp$unitStr · ${s.secondsShort(dur)}"
+                dur != null && dur > 0 && set.weightKg > 0.0 -> "$wDisp$unitStr$implSuffix · ${s.secondsShort(dur)}"
                 dur != null && dur > 0 -> s.secondsShort(dur)
                 set.weightKg <= 0.0 -> "$reps ${s.repsAbbrev}"
-                else -> "$wDisp$unitStr × $reps"
+                else -> "$wDisp$unitStr$implSuffix × $reps"
             }
         }
         val topSetText = topSetEntry?.let { (we, set) ->
-            "${we.exercise.name} ${formatSetPerformance(set)}"
+            "${we.exercise.name} ${formatSetPerformance(we.exercise, set)}"
         } ?: "—"
 
         val prHighlightText = if (prSets.isNotEmpty()) {
             prSets.take(2).joinToString(", ") { (we, set) ->
-                "${we.exercise.name} ${formatSetPerformance(set)}"
+                "${we.exercise.name} ${formatSetPerformance(we.exercise, set)}"
             }
         } else {
             "—"

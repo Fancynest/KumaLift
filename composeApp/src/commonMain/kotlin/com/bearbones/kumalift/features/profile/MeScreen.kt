@@ -420,9 +420,12 @@ fun MeScreen(
                             AnalyticsMetric.VOLUME -> s.profileVolumeChartSubtitle
                             AnalyticsMetric.REPS -> s.profileRepsChartSubtitle
                         }
+                        val chartWorkouts = remember(completedWorkouts) {
+                            completedWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
+                        }
                         val heroTxt = if (completedWorkouts.isEmpty()) "—" else when (currentMetric) {
                             AnalyticsMetric.DURATION -> {
-                                val avgMins = completedWorkouts
+                                val avgMins = chartWorkouts
                                     .map { (it.durationSeconds / 60).coerceAtLeast(1) }
                                     .average()
                                     .toInt()
@@ -1256,6 +1259,15 @@ private fun EditProfileModal(
                 Button(
                     onClick = {
                         settingsRepository.update { current ->
+                            val trimmedBirthday = birthdayInput.trim()
+                            val resolvedBirthYear = com.bearbones.kumalift.domain.model.StrengthLevelEvaluator.extractBirthYear(
+                                birthday = trimmedBirthday,
+                                explicitBirthYear = if (trimmedBirthday == current.profile.birthday.trim()) {
+                                    current.profile.birthYear
+                                } else {
+                                    null
+                                }
+                            )
                             current.copy(
                                 profile = current.profile.copy(
                                     avatarUri = avatarUriState,
@@ -1263,7 +1275,8 @@ private fun EditProfileModal(
                                     username = usernameInput.trim().lowercase().replace(" ", "_"),
                                     bio = bioInput.trim(),
                                     sex = selectedSex,
-                                    birthday = birthdayInput.trim()
+                                    birthday = trimmedBirthday,
+                                    birthYear = resolvedBirthYear
                                 )
                             )
                         }
@@ -1370,6 +1383,9 @@ private fun EditProfileModal(
             ) {
                 Text(
                     text = s.sexFieldLabel,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = colors.textPrimary
                     )

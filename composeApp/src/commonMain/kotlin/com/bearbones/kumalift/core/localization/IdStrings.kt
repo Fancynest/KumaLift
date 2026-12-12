@@ -123,11 +123,17 @@ object IdStrings : AppStrings {
     override val saveNoteButton = "Simpan Catatan"
     override val instructionsHeader = "INSTRUKSI GERAKAN"
     override fun howToLogDialogTitle(equipment: String) = "Cara Mencatat Beban $equipment"
-    override fun howToLogDialogBody(equipment: String) = when (equipment.lowercase()) {
-        "barbell" -> "Pada latihan barbell, catat total beban kumulatif termasuk berat barbell standar (20 kg / 45 lb) ditambah total piringan beban pada kedua sisi."
-        "dumbbell" -> "Pada latihan dumbbell, catat berat satu dumbbell per tangan, bukan penjumlahan kedua tangan."
-        "bodyweight", "berat tubuh" -> "Pada latihan berat tubuh, masukkan 0 jika tanpa beban tambahan, atau catat beban ekstra yang ditambahkan (misal: weighted dip belt, rompi beban)."
-        "cable" -> "Pada latihan cable, catat beban pin yang dipilih pada tumpukan beban."
+    override fun howToLogDialogBody(equipment: String) = when (equipment.lowercase().trim()) {
+        "barbell", "barbel", "olympic barbel", "ez barbel" ->
+            "Pada latihan barbel, catat total beban kumulatif termasuk berat barbel standar (20 kg / 45 lb) ditambah total piringan beban pada kedua sisi."
+        "dumbbell", "dumbel" ->
+            "Pada latihan dumbel, catat berat satu dumbel per tangan, bukan penjumlahan kedua tangan."
+        "kettlebell", "ketelbel" ->
+            "Pada latihan kettlebell, catat berat satu kettlebell per tangan dan pilih 1 KB atau 2 KB sesuai jumlah yang dipakai."
+        "bodyweight", "berat tubuh" ->
+            "Pada latihan berat tubuh, masukkan 0 jika tanpa beban tambahan, atau catat beban ekstra yang ditambahkan (misal: sabuk pemberat / rompi beban)."
+        "cable", "kabel" ->
+            "Pada latihan kabel, catat beban pin yang dipilih pada tumpukan beban."
         else -> "Catat beban kerja yang dipilih pada mesin atau alat yang digunakan."
     }
     override val strengthLevelTitle = "Tingkat Kekuatan"
@@ -519,7 +525,7 @@ object IdStrings : AppStrings {
     override val noMeasuresRecorded = "Belum ada catatan ukuran"
     override val editWeightTitle = "Ubah Beban"
     override val editRepsTitle = "Ubah Repetisi"
-    override val enterValidWeightHint = "Masukkan beban (0.1 - 999.9)"
+    override val enterValidWeightHint = "Masukkan beban (0,1 - 999,9)"
     override fun enterValidHeightHint(isInches: Boolean) =
         if (isInches) "Masukkan tinggi (20 - 110 inci)" else "Masukkan tinggi (50 - 280 cm)"
     override val enterValidRepsHint = "Masukkan repetisi (1 - 999)"
@@ -1200,7 +1206,7 @@ object IdStrings : AppStrings {
     override val aiStopDesc = "Hentikan proses"
     override val aiAttachMediaDesc = "Lampirkan foto"
     override val aiCameraDesc = "Ambil foto"
-    override val aiGalleryDesc = "Import gambar"
+    override val aiGalleryDesc = "Impor gambar"
     override val aiRemoveAttachmentDesc = "Hapus lampiran foto"
     override val aiQuickChipRoutine = "Buat rutin"
     override val aiQuickChipProgress = "Evaluasi progres"
@@ -1242,7 +1248,7 @@ object IdStrings : AppStrings {
     override val aiStepReadingRoutines = "Membaca rutin & program aktif"
     override val aiStepReadingSchedule = "Memeriksa jadwal latihan"
     override val aiStepReadingProgress = "Mengecek riwayat latihan & pemulihan"
-    override val aiStepReadingExercises = "Mencari gerakan di Library"
+    override val aiStepReadingExercises = "Mencari gerakan di Perpustakaan"
     override val aiStepStagingDraft = "Menyiapkan draft untuk ditinjau (belum disimpan)"
     override val aiStepPreparingNutrition = "Menyiapkan ringkasan gizi"
     override val aiStepCallingGemini = "Berpikir dengan Gemini..."
@@ -1524,7 +1530,7 @@ object IdStrings : AppStrings {
     override val aiStepGeneratingImage = "Membuat gambar"
     override val aiStepReadingProgressPhotos = "Mengecek foto progres"
     override val aiOpenLinkDesc = "Buka tautan web"
-    override val qrPayloadTooLargeError = "Pilihan terlalu besar untuk satu QR code. Pilih Rutin Tunggal atau lebih sedikit gerakan."
+    override val qrPayloadTooLargeError = "Pilihan terlalu besar untuk satu QR code. Pilih Satu Rutinitas atau lebih sedikit gerakan."
     override val shareItemSizeLabel = "Ukuran"
     override val shareItemTitleLabel = "Judul Latihan"
     override val shareItemWatermarkLabel = "Badge KumaLift"
@@ -1672,4 +1678,10 @@ object IdStrings : AppStrings {
     override fun holdStopDoneAction(elapsedText: String) = "Stop & Selesai ($elapsedText)"
     override val holdTargetReachedBadge = "Target tercapai"
     override fun durationRecordSummary(sec: Int, tier: String, date: String) = "$sec dtk · $tier · $date"
+    override fun implementCountChip(count: Int, isKettlebell: Boolean) =
+        if (isKettlebell) "$count KB" else "$count DB"
+    override fun implementCountChoiceDesc(count: Int, equipmentLabel: String) =
+        "Pakai $count $equipmentLabel"
+    override fun totalLoadCaption(formattedTotalWeight: String) =
+        "(Total beban: $formattedTotalWeight)"
 }

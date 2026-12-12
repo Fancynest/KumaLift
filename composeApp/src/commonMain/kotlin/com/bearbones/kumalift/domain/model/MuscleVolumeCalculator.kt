@@ -36,9 +36,8 @@ object MuscleVolumeCalculator {
                     .filterNot { it.isTimedSet }
                     .sumOf {
                         VolumeCalculator.effectiveSetVolumeKg(
+                            set = it,
                             equipment = we.exercise.equipment,
-                            setWeightKg = it.weightKg,
-                            reps = it.reps,
                             calcSettings = calcSettings,
                             userBodyweightKg = userBodyweightKg
                         )

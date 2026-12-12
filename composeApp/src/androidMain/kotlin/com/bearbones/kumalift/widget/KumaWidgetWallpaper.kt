@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.widget
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.WallpaperManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -33,6 +34,8 @@ object KumaWidgetWallpaper {
         }
     }
 
+    // Checked against READ_EXTERNAL_STORAGE on <= API 32 and wrapped in try/catch for API 33+ wallpaper restrictions
+    @SuppressLint("MissingPermission")
     fun load(context: Context): Backdrop? = try {
         if (!hasWallpaperAccess(context)) {
             null

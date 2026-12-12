@@ -44,7 +44,9 @@ data class RoutineSetConfig(
     val restTimerSeconds: Int? = null,
     val setType: SetType = SetType.NORMAL,
     val targetDurationSeconds: Int? = null,
-    val previousDurationSeconds: Int? = null
+    val previousDurationSeconds: Int? = null,
+    val targetImplementCount: Int = 1,
+    val previousImplementCount: Int? = null
 ) {
     val hasValidTargetInvariant: Boolean
         get() = (targetReps != null) xor (targetDurationSeconds != null)
@@ -59,7 +61,8 @@ data class RoutineExerciseConfig(
     val restTimerSeconds: Int = 90,
     val supersetGroupId: String? = null,
     val setConfigs: List<RoutineSetConfig> = emptyList(),
-    val targetDurationSeconds: Int? = null
+    val targetDurationSeconds: Int? = null,
+    val targetImplementCount: Int = 1
 ) {
     val effectiveSets: List<RoutineSetConfig>
         get() {
@@ -92,7 +95,8 @@ data class RoutineExerciseConfig(
                     previousReps = null,
                     previousPerformance = null,
                     restTimerSeconds = restTimerSeconds,
-                    targetDurationSeconds = fallbackDur
+                    targetDurationSeconds = fallbackDur,
+                    targetImplementCount = targetImplementCount.coerceAtLeast(1)
                 )
             }
         }

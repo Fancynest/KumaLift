@@ -74,17 +74,22 @@ import com.bearbones.kumalift.core.designsystem.buildDistinctChartDateLabels
 import com.bearbones.kumalift.core.designsystem.formatCompactChartValue
 import com.bearbones.kumalift.core.designsystem.formatIntegerChartValue
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
+import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
+import com.bearbones.kumalift.core.localization.formatPrImplementSuffix
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
 import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.core.util.currentEpochMillis
+import com.bearbones.kumalift.data.local.ExerciseDataset
+import com.bearbones.kumalift.data.repository.ExerciseRepository
 import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.SettingsRepository
 import com.bearbones.kumalift.data.repository.WorkoutRepository
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.DateFormatPreference
+import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer
 import com.bearbones.kumalift.domain.model.MuscleVolumeCalculator
 import com.bearbones.kumalift.domain.model.PersonalRecord
@@ -97,8 +102,15 @@ fun ProgressAnalyticsScreen(
     personalRecordRepository: PersonalRecordRepository,
     settingsRepository: SettingsRepository? = null,
     workoutRepository: WorkoutRepository? = null,
+    exerciseRepository: ExerciseRepository? = null,
     listState: LazyListState = rememberLazyListState()
 ) {
+    val resolvePrEquipment: (PersonalRecord) -> Equipment? = remember(exerciseRepository) {
+        { pr ->
+            exerciseRepository?.getExerciseById(pr.exerciseId)?.equipment
+                ?: ExerciseDataset.allExercises.firstOrNull { it.id == pr.exerciseId }?.equipment
+        }
+    }
     val settings = settingsRepository?.settings?.collectAsState()?.value
     val colors = LocalKumaColors.current
     val reducedMotion = LocalKumaReducedMotion.current
@@ -220,7 +232,12 @@ fun ProgressAnalyticsScreen(
                             }
                         } else {
                             val exercisePrs = activePrPool
-                                .filter { it.exerciseId == topPr.exerciseId }
+                                .filter {
+                                    it.exerciseId == topPr.exerciseId &&
+                                        it.isTimedPr == topPr.isTimedPr &&
+                                        it.isBodyweightRepsPr == topPr.isBodyweightRepsPr &&
+                                        (topPr.isBodyweightRepsPr || it.implementCount.coerceIn(1, 2) == topPr.implementCount.coerceIn(1, 2))
+                                }
                                 .sortedBy { it.dateAchievedEpochMs }
                                 .takeLast(6)
                             val heroNumberText = when {
@@ -240,11 +257,17 @@ fun ProgressAnalyticsScreen(
                                 UnitConverters.toDisplayWeight(topPr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0, weightUnit),
                                 language
                             )
+                            val topPrImplSuffix = formatPrImplementSuffix(
+                                equipment = resolvePrEquipment(topPr),
+                                implementCount = topPr.implementCount,
+                                strings = s,
+                                fallbackExerciseName = topPr.exerciseName
+                            )
                             val actualLiftSummary = when {
-                                topPr.isTimedPr && topPr.weightKg > 0.0 -> "$actualWeightText $unitStr · ${s.secondsShort(topPr.durationSeconds ?: 0)}"
+                                topPr.isTimedPr && topPr.weightKg > 0.0 -> "$actualWeightText $unitStr$topPrImplSuffix · ${s.secondsShort(topPr.durationSeconds ?: 0)}"
                                 topPr.isTimedPr -> s.secondsShort(topPr.durationSeconds ?: 0)
                                 topPr.isBodyweightRepsPr -> "${topPr.reps} ${s.repsAbbrev}"
-                                else -> "$actualWeightText $unitStr × ${topPr.reps} ${s.repsAbbrev}"
+                                else -> "$actualWeightText $unitStr$topPrImplSuffix × ${topPr.reps} ${s.repsAbbrev}"
                             }
 
                             var selectedPrIdx by remember(exercisePrs) {
@@ -308,11 +331,7 @@ fun ProgressAnalyticsScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         KumaFitText(
-                                            text = if (topPr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(topPr.prTier)) {
-                                                s.bestDurationPrLabel
-                                            } else {
-                                                topPr.prTier.ifBlank { s.prBadge }
-                                            },
+                                            text = localizedPrTierLabel(topPr.prTier, s),
                                             maxLines = 1,
                                             minFontSize = 10.sp,
                                             textAlign = TextAlign.End,
@@ -359,15 +378,22 @@ fun ProgressAnalyticsScreen(
                                             pr.weightKg.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
                                             weightUnit
                                         )
+                                        val prImplSuffix = formatPrImplementSuffix(
+                                            equipment = resolvePrEquipment(pr),
+                                            implementCount = pr.implementCount,
+                                            strings = s,
+                                            fallbackExerciseName = pr.exerciseName
+                                        )
                                         val detail = when {
                                             pr.isTimedPr -> {
-                                                val tierLabel = if (com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)) {
-                                                    s.bestDurationPrLabel
-                                                } else pr.prTier
-                                                "${xLabels[idx]} · ${s.secondsShort(pr.durationSeconds ?: 0)} · $tierLabel"
+                                                val tierLabel = localizedPrTierLabel(pr.prTier, s)
+                                                val weightedHoldPrefix = if (pr.weightKg > 0.0) {
+                                                    "${formatMetricDecimal(weightDisplay, language)} $unitStr$prImplSuffix · "
+                                                } else ""
+                                                "${xLabels[idx]} · $weightedHoldPrefix${s.secondsShort(pr.durationSeconds ?: 0)} · $tierLabel"
                                             }
-                                            pr.isBodyweightRepsPr -> "${xLabels[idx]} · ${pr.reps} ${s.repsAbbrev} · ${pr.prTier}"
-                                            else -> "${xLabels[idx]} · ${formatMetricDecimal(weightDisplay, language)} $unitStr × ${pr.reps} ${s.repsAbbrev} · ${s.estimatedOneRmLabel}: $valueLabel $unitStr"
+                                            pr.isBodyweightRepsPr -> "${xLabels[idx]} · ${pr.reps} ${s.repsAbbrev} · ${localizedPrTierLabel(pr.prTier, s)}"
+                                            else -> "${xLabels[idx]} · ${formatMetricDecimal(weightDisplay, language)} $unitStr$prImplSuffix × ${pr.reps} ${s.repsAbbrev} · ${s.estimatedOneRmLabel}: $valueLabel $unitStr"
                                         }
                                         OneRmPlotPoint(
                                             valueDisplay = pointValue,
@@ -460,11 +486,16 @@ fun ProgressAnalyticsScreen(
                                 weeklyBuckets.mapIndexed { idx, bucket ->
                                     val displayVol = weeklyVolDisplays.getOrElse(idx) { 0.0 }
                                     val fullVol = formatIntegerChartValue(displayVol, language)
+                                    val sessionWord = if (bucket.sessionCount == 1 && s.tabWorkouts.equals("Workouts", ignoreCase = true)) {
+                                        "workout"
+                                    } else {
+                                        s.tabWorkouts.lowercase()
+                                    }
                                     KumaSessionBarItem(
                                         valueDisplay = displayVol,
                                         compactValueLabel = formatCompactChartValue(displayVol, language),
                                         xLabel = xLabels[idx],
-                                        detailSummary = "${xLabels[idx]} · ${bucket.sessionCount} ${s.tabWorkouts.lowercase()} · $fullVol $unitStr"
+                                        detailSummary = "${xLabels[idx]} · ${bucket.sessionCount} $sessionWord · $fullVol $unitStr"
                                     )
                                 }
                             }
@@ -562,7 +593,8 @@ fun ProgressAnalyticsScreen(
                             GroupedPersonalRecordsSection(
                                 groups = groupedPrs,
                                 weightUnit = weightUnit,
-                                language = language
+                                language = language,
+                                resolvePrEquipment = resolvePrEquipment
                             )
                         }
                     }
@@ -804,8 +836,17 @@ private fun OneRepMaxLineChart(
 }
 
 private fun effectiveOneRmKg(pr: PersonalRecord): Double {
+    if (pr.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(pr.prTier)) return 0.0
     val raw = if (pr.estimated1RmKg > 0.0) pr.estimated1RmKg else pr.weightKg
     return raw.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+}
+
+private fun localizedPrTierLabel(tier: String, s: AppStrings): String = when {
+    com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(tier) -> s.bestDurationPrLabel
+    tier == "Max Reps PR" -> s.maxRepsPrLabel
+    tier == "e1RM PR" -> s.estimatedOneRmLabel
+    tier == "Set Vol PR" -> s.bestSetVolumeTab
+    else -> tier.ifBlank { s.prBadge }
 }
 
 private fun formatMetricDecimal(value: Double, language: AppLanguage): String =
@@ -815,7 +856,8 @@ private fun formatMetricDecimal(value: Double, language: AppLanguage): String =
 private fun GroupedPersonalRecordsSection(
     groups: List<PrExerciseGroup>,
     weightUnit: WeightUnit,
-    language: AppLanguage
+    language: AppLanguage,
+    resolvePrEquipment: (PersonalRecord) -> Equipment? = { null }
 ) {
     val expandedState = remember { mutableStateMapOf<String, Boolean>() }
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -828,7 +870,8 @@ private fun GroupedPersonalRecordsSection(
                 isExpanded = isExpanded,
                 onToggleExpand = { expandedState[key] = !isExpanded },
                 weightUnit = weightUnit,
-                language = language
+                language = language,
+                resolvePrEquipment = resolvePrEquipment
             )
         }
     }
@@ -840,7 +883,8 @@ private fun GroupedPersonalRecordRow(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     weightUnit: WeightUnit,
-    language: AppLanguage
+    language: AppLanguage,
+    resolvePrEquipment: (PersonalRecord) -> Equipment? = { null }
 ) {
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
@@ -917,18 +961,22 @@ private fun GroupedPersonalRecordRow(
                             s = s
                         )
                         val leftText = if (record.isTimedPr) {
-                            val tierLabel = if (com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(record.prTier)) {
-                                s.bestDurationPrLabel
-                            } else record.prTier
+                            val tierLabel = localizedPrTierLabel(record.prTier, s)
                             s.durationRecordSummary(record.durationSeconds ?: 0, tierLabel, dateText)
                         } else {
-                            s.repRecordSummary(record.reps, record.prTier, dateText)
+                            s.repRecordSummary(record.reps, localizedPrTierLabel(record.prTier, s), dateText)
                         }
+                        val recordImplSuffix = formatPrImplementSuffix(
+                            equipment = resolvePrEquipment(record),
+                            implementCount = record.implementCount,
+                            strings = s,
+                            fallbackExerciseName = record.exerciseName
+                        )
                         val rightText = when {
-                            record.isTimedPr && record.weightKg > 0.0 -> "$weightFormatted $unitLabel · ${s.secondsShort(record.durationSeconds ?: 0)}"
+                            record.isTimedPr && record.weightKg > 0.0 -> "$weightFormatted $unitLabel$recordImplSuffix · ${s.secondsShort(record.durationSeconds ?: 0)}"
                             record.isTimedPr -> s.secondsShort(record.durationSeconds ?: 0)
                             record.isBodyweightRepsPr -> "${record.reps} ${s.repsAbbrev}"
-                            else -> "$weightFormatted $unitLabel"
+                            else -> "$weightFormatted $unitLabel$recordImplSuffix"
                         }
                         HairlineRow(
                             minHeight = 52.dp,

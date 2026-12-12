@@ -99,6 +99,7 @@ import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
 import com.bearbones.kumalift.core.media.ExerciseThumbnailMedia
+import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
 import com.bearbones.kumalift.core.util.formatHoldDurationCompact
 import com.bearbones.kumalift.data.local.ExerciseDataset
@@ -120,6 +121,7 @@ import com.bearbones.kumalift.features.logger.CustomRestTimerDialog
 import com.bearbones.kumalift.features.logger.DurationInputDialog
 import com.bearbones.kumalift.features.logger.ExerciseOptionsMenuButton
 import com.bearbones.kumalift.features.logger.ExerciseRestTimerDialog
+import com.bearbones.kumalift.features.logger.ImplementCountToggle
 import com.bearbones.kumalift.features.logger.PlateCalculatorDialog
 import com.bearbones.kumalift.features.logger.PrevInputDialog
 import com.bearbones.kumalift.features.logger.RepsInputDialog
@@ -127,6 +129,8 @@ import com.bearbones.kumalift.features.logger.RpePickerDialog
 import com.bearbones.kumalift.features.logger.SetTypeBadgeSelector
 import com.bearbones.kumalift.features.logger.SmartAlternativeDialog
 import com.bearbones.kumalift.features.logger.WeightInputDialog
+import com.bearbones.kumalift.features.logger.formatDerivedTotalLoadCaption
+import com.bearbones.kumalift.features.logger.formatPreviousSetDisplay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,7 +140,10 @@ fun CreateRoutineScreen(
     currentProgramId: String = com.bearbones.kumalift.domain.model.DEFAULT_PROGRAM_ID,
     weightUnit: WeightUnit = WeightUnit.KG,
     language: AppLanguage = AppLanguage.SYSTEM,
+    intensityScale: com.bearbones.kumalift.domain.model.IntensityScale = com.bearbones.kumalift.domain.model.IntensityScale.RPE,
     previousSetsProvider: (String) -> List<SetLog> = { emptyList() },
+    implementCountOverrides: Map<String, Int> = emptyMap(),
+    onImplementCountOverride: ((String, Int) -> Unit)? = null,
     onNavigateBack: () -> Unit,
     onSaveRoutine: (RoutineBlueprint) -> Unit
 ) {
@@ -802,7 +809,9 @@ fun CreateRoutineScreen(
                             },
                             unit = weightUnit,
                             language = language,
+                            intensityScale = intensityScale,
                             previousSessionSets = previousSetsProvider(config.exercise.id),
+                            onImplementCountOverride = onImplementCountOverride,
                             onConfigChange = { updatedConfig ->
                                 selectedConfigs[index] = updatedConfig
                             },
@@ -851,11 +860,13 @@ fun CreateRoutineScreen(
                 onAddExercise = { ex ->
                     if (!selectedConfigs.any { it.exercise.id == ex.id }) {
                         val isTimedEx = ex.isIsometricTimed()
+                        val defaultImpl = ex.defaultImplementCount(implementCountOverrides[ex.id])
                         val initialSets = (1..3).map { setNum ->
                             RoutineSetConfig(
                                 setNumber = setNum,
                                 targetReps = if (isTimedEx) null else 8,
-                                targetDurationSeconds = if (isTimedEx) 45 else null
+                                targetDurationSeconds = if (isTimedEx) 45 else null,
+                                targetImplementCount = defaultImpl
                             )
                         }
                         selectedConfigs.add(
@@ -865,7 +876,8 @@ fun CreateRoutineScreen(
                                 targetReps = if (isTimedEx) null else 8,
                                 targetDurationSeconds = if (isTimedEx) 45 else null,
                                 restTimerSeconds = 90,
-                                setConfigs = initialSets
+                                setConfigs = initialSets,
+                                targetImplementCount = defaultImpl
                             )
                         )
                     }
@@ -889,7 +901,9 @@ private fun SelectedExerciseRow(
     onDragCancel: () -> Unit,
     unit: WeightUnit = WeightUnit.KG,
     language: AppLanguage = AppLanguage.SYSTEM,
+    intensityScale: com.bearbones.kumalift.domain.model.IntensityScale = com.bearbones.kumalift.domain.model.IntensityScale.RPE,
     previousSessionSets: List<SetLog> = emptyList(),
+    onImplementCountOverride: ((String, Int) -> Unit)? = null,
     onConfigChange: (RoutineExerciseConfig) -> Unit,
     onSupersetChange: (String?) -> Unit,
     onRemove: () -> Unit
@@ -917,8 +931,11 @@ private fun SelectedExerciseRow(
         nextRestTimerSec: Int = config.restTimerSeconds
     ) {
         val workingSet = nextSets.firstOrNull { it.setType != SetType.WARMUP } ?: nextSets.firstOrNull()
-        val workingWeight = nextSets.firstOrNull { it.setType != SetType.WARMUP && (it.targetWeightKg ?: 0.0) > 0.0 }?.targetWeightKg
-            ?: nextSets.firstOrNull { (it.targetWeightKg ?: 0.0) > 0.0 }?.targetWeightKg
+        val workingWeight = nextSets.firstOrNull { it.setType != SetType.WARMUP && it.targetWeightKg != null }?.targetWeightKg
+            ?: nextSets.firstOrNull { it.targetWeightKg != null }?.targetWeightKg
+        val workingImpl = if (exercise.allowsMultipleImplements) {
+            (workingSet?.targetImplementCount ?: config.targetImplementCount).coerceIn(1, 2)
+        } else 1
         onConfigChange(
             config.copy(
                 targetSets = nextSets.size,
@@ -926,7 +943,8 @@ private fun SelectedExerciseRow(
                 targetWeightKg = workingWeight,
                 restTimerSeconds = nextRestTimerSec,
                 setConfigs = nextSets,
-                targetDurationSeconds = if (isTimed) (workingSet?.targetDurationSeconds ?: config.targetDurationSeconds ?: 45) else null
+                targetDurationSeconds = if (isTimed) (workingSet?.targetDurationSeconds ?: config.targetDurationSeconds ?: 45) else null,
+                targetImplementCount = workingImpl
             )
         )
     }
@@ -950,7 +968,34 @@ private fun SelectedExerciseRow(
             currentExercise = exercise,
             allExercises = ExerciseDataset.allExercises,
             onSelectAlternative = { newEx ->
-                onConfigChange(config.copy(exercise = newEx))
+                val newIsTimed = newEx.isIsometricTimed()
+                val newImpl = if (newEx.allowsMultipleImplements) {
+                    config.targetImplementCount.coerceIn(1, 2)
+                } else 1
+                val convertedSets = effectiveSets.map { sCfg ->
+                    if (newIsTimed) {
+                        sCfg.copy(
+                            targetReps = null,
+                            targetDurationSeconds = sCfg.targetDurationSeconds ?: config.targetDurationSeconds ?: 45,
+                            targetImplementCount = newImpl
+                        )
+                    } else {
+                        sCfg.copy(
+                            targetReps = sCfg.targetReps ?: config.targetReps ?: 8,
+                            targetDurationSeconds = null,
+                            targetImplementCount = newImpl
+                        )
+                    }
+                }
+                onConfigChange(
+                    config.copy(
+                        exercise = newEx,
+                        targetReps = if (newIsTimed) null else (config.targetReps ?: 8),
+                        targetDurationSeconds = if (newIsTimed) (config.targetDurationSeconds ?: 45) else null,
+                        targetImplementCount = newImpl,
+                        setConfigs = convertedSets
+                    )
+                )
                 showAlternativesModal = false
             },
             onDismiss = { showAlternativesModal = false }
@@ -991,6 +1036,9 @@ private fun SelectedExerciseRow(
         WeightInputDialog(
             initialWeight = displayWeight,
             unit = unit,
+            equipment = exercise.equipment,
+            implementCount = targetSet.targetImplementCount,
+            language = language,
             onDismiss = {
                 showWeightDialogForSet = false
                 activeDialogSetIndex = null
@@ -999,7 +1047,7 @@ private fun SelectedExerciseRow(
                 val newStorageKg = UnitConverters.toStorageWeightKg(newWeight, unit)
                 val sets = effectiveSets.toMutableList()
                 sets[activeDialogSetIndex!!] = sets[activeDialogSetIndex!!].copy(
-                    targetWeightKg = if (newStorageKg > 0.0) newStorageKg else null
+                    targetWeightKg = if (newStorageKg > 0.0 || (newStorageKg == 0.0 && exercise.equipment == com.bearbones.kumalift.domain.model.Equipment.BODYWEIGHT)) newStorageKg else null
                 )
                 updateWithSets(sets)
                 showWeightDialogForSet = false
@@ -1054,6 +1102,7 @@ private fun SelectedExerciseRow(
         val targetSet = effectiveSets[activeDialogSetIndex!!]
         RpePickerDialog(
             initialRpe = targetSet.targetRpe,
+            intensityScale = intensityScale,
             onDismiss = {
                 showRpeDialogForSet = false
                 activeDialogSetIndex = null
@@ -1119,7 +1168,14 @@ private fun SelectedExerciseRow(
         ExerciseRestTimerDialog(
             exerciseName = config.exercise.name,
             initialExerciseSeconds = config.restTimerSeconds,
-            sets = effectiveSets.map { Triple(it.setNumber.toString(), it.setNumber, it.targetReps ?: 0) },
+            sets = effectiveSets.map {
+                Triple(
+                    it.setNumber.toString(),
+                    it.setNumber,
+                    if (isTimed) (it.targetDurationSeconds ?: config.targetDurationSeconds ?: 45) else (it.targetReps ?: 0)
+                )
+            },
+            isTimedExercise = isTimed,
             initialSetTimers = effectiveSets.associate { it.setNumber.toString() to (it.restTimerSeconds ?: config.restTimerSeconds) },
             onDismiss = { showCustomRestTimerDialog = false },
             onConfirm = { exerciseSec, perSetTimers ->
@@ -1284,6 +1340,30 @@ private fun SelectedExerciseRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val derivedTotalCaption = if (exercise.allowsMultipleImplements) {
+                            val repCfg = effectiveSets.lastOrNull { it.targetImplementCount > 1 && (it.targetWeightKg ?: 0.0) > 0.0 }
+                            repCfg?.targetWeightKg?.let { wKg ->
+                                formatDerivedTotalLoadCaption(
+                                    equipment = exercise.equipment,
+                                    perImplementWeightKg = wKg,
+                                    implementCount = repCfg.targetImplementCount,
+                                    weightUnit = unit,
+                                    language = language,
+                                    strings = s
+                                )
+                            }
+                        } else null
+                        if (derivedTotalCaption != null) {
+                            KumaFitText(
+                                text = derivedTotalCaption,
+                                maxLines = 1,
+                                minFontSize = 9.5.sp,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.textSecondary,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(4.dp))
@@ -1326,22 +1406,25 @@ private fun SelectedExerciseRow(
                         ExerciseOptionsMenuButton(
                             isSupersetGrouped = config.supersetGroupId != null,
                             onAddWarmupSets = {
-                                val warmupConfigs = WarmupSetCalculator
-                                    .generateWarmupSetsForExercise(exercise, currentTopWeight)
-                                    .map { wu ->
-                                        RoutineSetConfig(
-                                            setNumber = wu.setNumber,
-                                            targetReps = wu.reps,
-                                            targetWeightKg = wu.weightKg,
-                                            setType = SetType.WARMUP
-                                        )
+                                if (!isTimed) {
+                                    val warmupConfigs = WarmupSetCalculator
+                                        .generateWarmupSetsForExercise(exercise, currentTopWeight, implementCount = config.targetImplementCount)
+                                        .map { wu ->
+                                            RoutineSetConfig(
+                                                setNumber = wu.setNumber,
+                                                targetReps = wu.reps,
+                                                targetWeightKg = wu.weightKg,
+                                                setType = SetType.WARMUP,
+                                                targetImplementCount = config.targetImplementCount
+                                            )
+                                        }
+                                    val existingNonWarmup = effectiveSets.filterNot { it.setType == SetType.WARMUP }
+                                    val combined = (warmupConfigs + existingNonWarmup).mapIndexed { idx, sc ->
+                                        sc.copy(setNumber = idx + 1)
                                     }
-                                val existingNonWarmup = effectiveSets.filterNot { it.setType == SetType.WARMUP }
-                                val combined = (warmupConfigs + existingNonWarmup).mapIndexed { idx, sc ->
-                                    sc.copy(setNumber = idx + 1)
-                                }
-                                if (combined.isNotEmpty()) {
-                                    updateWithSets(combined)
+                                    if (combined.isNotEmpty()) {
+                                        updateWithSets(combined)
+                                    }
                                 }
                             },
                             onReplaceExercise = { showAlternativesModal = true },
@@ -1426,7 +1509,7 @@ private fun SelectedExerciseRow(
                         modifier = Modifier.weight(1.0f).padding(horizontal = 2.dp)
                     )
                     KumaFitText(
-                        text = s.rpeColumnHeader,
+                        text = if (intensityScale == com.bearbones.kumalift.domain.model.IntensityScale.RIR) "RIR" else s.rpeColumnHeader,
                         maxLines = 1,
                         minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
@@ -1442,31 +1525,32 @@ private fun SelectedExerciseRow(
                 // Set Rows
                 effectiveSets.forEachIndexed { sIndex, setCfg ->
                     val historySet = previousSessionSets.getOrNull(sIndex) ?: previousSessionSets.lastOrNull()
-                    val prevDisplay = if (isTimed) {
-                        val prevDur = setCfg.previousDurationSeconds ?: historySet?.durationSeconds?.takeIf { it > 0 }
-                        val prevWeight = setCfg.previousWeightKg
-                            ?: if (setCfg.previousDurationSeconds == null && historySet?.durationSeconds != null) historySet.weightKg.takeIf { it > 0.0 } else null
-                        if (prevDur != null && prevDur > 0) {
-                            val durLabel = formatHoldDurationCompact(prevDur)
-                            if (prevWeight != null && prevWeight > 0.0) {
-                                val dispW = UnitConverters.toDisplayWeight(prevWeight, unit)
-                                "$dispW × $durLabel"
-                            } else durLabel
-                        } else setCfg.previousPerformance ?: "—"
-                    } else {
-                        val prevReps = setCfg.previousReps ?: historySet?.reps?.takeIf { it > 0 }
-                        val prevWeight = setCfg.previousWeightKg
-                            ?: if (setCfg.previousReps == null && (historySet?.reps ?: 0) > 0) historySet?.weightKg?.takeIf { it > 0.0 } else null
-                        if (prevReps != null && prevReps > 0) {
-                            if (prevWeight != null && prevWeight > 0.0) {
-                                val dispW = UnitConverters.toDisplayWeight(prevWeight, unit)
-                                "$dispW × $prevReps"
-                            } else "$prevReps"
-                        } else setCfg.previousPerformance ?: "—"
+                    val resolvedPrevDur = if (isTimed) {
+                        setCfg.previousDurationSeconds ?: historySet?.durationSeconds?.takeIf { it > 0 }
+                    } else null
+                    val resolvedPrevReps = if (isTimed) null else {
+                        setCfg.previousReps ?: historySet?.reps?.takeIf { it > 0 }
                     }
+                    val resolvedPrevWeight = setCfg.previousWeightKg ?: if (
+                        (isTimed && setCfg.previousDurationSeconds == null && historySet?.durationSeconds != null) ||
+                        (!isTimed && setCfg.previousReps == null && (historySet?.reps ?: 0) > 0)
+                    ) historySet?.weightKg?.takeIf { it > 0.0 } else null
+                    val resolvedPrevImpl = setCfg.previousImplementCount ?: historySet?.implementCount
+                    val prevDisplay = formatPreviousSetDisplay(
+                        previousWeightKg = resolvedPrevWeight,
+                        previousReps = resolvedPrevReps,
+                        previousDurationSeconds = resolvedPrevDur,
+                        previousImplementCount = resolvedPrevImpl,
+                        currentImplementCount = setCfg.targetImplementCount,
+                        exercise = exercise,
+                        weightUnit = unit,
+                        language = language,
+                        strings = s,
+                        emptyFallback = setCfg.previousPerformance ?: "—"
+                    )
 
-                    val weightDisplay = if (setCfg.targetWeightKg != null && setCfg.targetWeightKg > 0.0) {
-                        UnitConverters.toDisplayWeight(setCfg.targetWeightKg, unit).toString().removeSuffix(".0")
+                    val weightDisplay = if (setCfg.targetWeightKg != null && (setCfg.targetWeightKg > 0.0 || exercise.equipment == com.bearbones.kumalift.domain.model.Equipment.BODYWEIGHT)) {
+                        NumberFormatUtils.formatDecimal(UnitConverters.toDisplayWeight(setCfg.targetWeightKg, unit), language)
                     } else "—"
 
                     val rpeDisplay = if (setCfg.targetRpe != null) {
@@ -1519,37 +1603,57 @@ private fun SelectedExerciseRow(
                                     color = if (prevDisplay == "—") KumaColors.TextMuted else colors.textPrimary
                                 ),
                                 textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                minFontSize = 8.sp
+                                maxLines = 2,
+                                minFontSize = 7.5.sp
                             )
                         }
 
-                        // KG Cell
-                        Box(
+                        // KG Cell + optional 1 DB / 2 DB selector
+                        Column(
                             modifier = Modifier
                                 .weight(1.1f)
-                                .padding(horizontal = 2.dp)
-                                .heightIn(min = 38.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(KumaColors.SurfaceContainer)
-                                .clickable {
-                                    activeDialogSetIndex = sIndex
-                                    showWeightDialogForSet = true
-                                }
-                                .padding(horizontal = 2.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(horizontal = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            KumaFitText(
-                                text = weightDisplay,
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                minFontSize = 9.5.sp,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (weightDisplay == "—") KumaColors.TextMuted else colors.textPrimary
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = if (exercise.allowsMultipleImplements) 34.dp else 38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(KumaColors.SurfaceContainer)
+                                    .clickable {
+                                        activeDialogSetIndex = sIndex
+                                        showWeightDialogForSet = true
+                                    }
+                                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                KumaFitText(
+                                    text = weightDisplay,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    minFontSize = 9.5.sp,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (weightDisplay == "—") KumaColors.TextMuted else colors.textPrimary
+                                    )
                                 )
-                            )
+                            }
+                            if (exercise.allowsMultipleImplements) {
+                                ImplementCountToggle(
+                                    equipment = exercise.equipment,
+                                    selectedCount = setCfg.targetImplementCount,
+                                    onSelectCount = { newCount ->
+                                        val updated = effectiveSets.mapIndexed { idx, cfg ->
+                                            if (idx >= sIndex) cfg.copy(targetImplementCount = newCount) else cfg
+                                        }
+                                        updateWithSets(updated)
+                                        onImplementCountOverride?.invoke(exercise.id, newCount)
+                                    }
+                                )
+                            }
                         }
 
                         // REPS or Isometric Duration (SEC) Cell
@@ -1680,7 +1784,10 @@ private fun SelectedExerciseRow(
                                     restTimerSeconds = lastSet?.restTimerSeconds ?: config.restTimerSeconds,
                                     setType = SetType.NORMAL,
                                     targetDurationSeconds = if (isTimed) (lastSet?.targetDurationSeconds ?: config.targetDurationSeconds ?: 45) else null,
-                                    previousDurationSeconds = if (isTimed) lastSet?.previousDurationSeconds else null
+                                    previousDurationSeconds = if (isTimed) lastSet?.previousDurationSeconds else null,
+                                    targetImplementCount = if (exercise.allowsMultipleImplements) {
+                                        (lastSet?.targetImplementCount ?: config.targetImplementCount).coerceIn(1, 2)
+                                    } else 1
                                 )
                                 val updatedSets = effectiveSets + newSet
                                 updateWithSets(updatedSets)

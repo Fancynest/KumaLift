@@ -115,6 +115,10 @@ fun ExerciseLibraryScreen(
     }
     var isCreatingExercise by rememberSaveable { mutableStateOf(false) }
     var editingExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cachedEditExerciseId by remember { mutableStateOf<String?>(null) }
+    if (editingExerciseId != null) {
+        cachedEditExerciseId = editingExerciseId
+    }
     val allExercises by exerciseRepository.exercises.collectAsState()
     val activeWorkout by (workoutRepository?.activeWorkout ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
 
@@ -206,7 +210,8 @@ fun ExerciseLibraryScreen(
                     )
                 }
                 LibraryOverlayTarget.EDIT -> {
-                    val existing = allExercises.find { it.id == editingExerciseId }
+                    val targetEditId = editingExerciseId ?: cachedEditExerciseId
+                    val existing = allExercises.find { it.id == targetEditId }
                     if (existing != null) {
                         CreateExerciseScreen(
                             initialExercise = existing,

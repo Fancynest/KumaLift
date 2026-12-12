@@ -26,6 +26,10 @@ enum class Equipment(val code: String) {
     BAND("BD"),
     KETTLEBELL("KB"),
     OTHER("OT");
+
+    /** True only for free-weight implements plausibly used singly or as a pair (DB / KB). */
+    val allowsMultipleImplements: Boolean
+        get() = this == DUMBBELL || this == KETTLEBELL
 }
 
 @Serializable
@@ -87,7 +91,68 @@ data class Exercise(
      */
     fun isIsometricTimed(): Boolean = effectiveLoggingType() == ExerciseLoggingType.TIME
 
+    /**
+     * True when the exercise allows switching between 1 or 2 implements per set (DB / KB).
+     */
+    val allowsMultipleImplements: Boolean
+        get() = equipment.allowsMultipleImplements
+
+    /**
+     * Resolves pre-fill implement count (1 or 2) from explicit per-exercise override or sensible default.
+     * Exercises with [allowsMultipleImplements] == false always resolve to 1.
+     */
+    fun defaultImplementCount(lastUsedOverride: Int? = null): Int {
+        if (!allowsMultipleImplements) return 1
+        lastUsedOverride?.let { return it.coerceIn(1, 2) }
+        return resolveDefaultImplementCount(name = name, equipment = equipment)
+    }
+
     companion object {
+        // ponytail: name heuristic for initial pre-fill; per-exercise user override wins and future equipment-profile counts can plug in here.
+        private val SINGLE_DUMBBELL_MARKERS = listOf(
+            "one arm",
+            "one-arm",
+            "single arm",
+            "single-arm",
+            "one hand",
+            "one-hand",
+            "single hand",
+            "single-hand",
+            "single extension",
+            "concentration curl",
+            "goblet",
+            "suitcase",
+            "pullover",
+            "side bend",
+            "wood chop",
+            "woodchop",
+            "turkish get up",
+            "contralateral",
+            "on a dumbbell"
+        )
+
+        private val DUAL_KETTLEBELL_MARKERS = listOf(
+            "double",
+            "two arm",
+            "two-arm",
+            "seesaw",
+            "alternating"
+        )
+
+        fun resolveDefaultImplementCount(name: String, equipment: Equipment): Int {
+            if (!equipment.allowsMultipleImplements) return 1
+            val normalized = name.trim().lowercase()
+            return when (equipment) {
+                Equipment.DUMBBELL -> {
+                    if (SINGLE_DUMBBELL_MARKERS.any { normalized.contains(it) }) 1 else 2
+                }
+                Equipment.KETTLEBELL -> {
+                    if (DUAL_KETTLEBELL_MARKERS.any { normalized.contains(it) }) 2 else 1
+                }
+                else -> 1
+            }
+        }
+
         fun resolveLoggingType(
             exerciseId: String,
             declaredType: ExerciseLoggingType = ExerciseLoggingType.REPS,

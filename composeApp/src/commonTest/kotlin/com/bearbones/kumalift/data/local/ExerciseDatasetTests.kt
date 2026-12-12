@@ -159,4 +159,46 @@ class ExerciseDatasetTests {
             )
         }
     }
+
+    @Test
+    fun testAllowsMultipleImplementsAndDefaultImplementCounts() {
+        val byId = ExerciseDataset.allExercises.associateBy { it.id }
+
+        // Scope check across full 1,324-exercise dataset: only DUMBBELL & KETTLEBELL allow 1 vs 2
+        for (ex in ExerciseDataset.allExercises) {
+            val expectedScope = ex.equipment == Equipment.DUMBBELL || ex.equipment == Equipment.KETTLEBELL
+            assertEquals(expectedScope, ex.allowsMultipleImplements, "Scope mismatch for ${ex.id} (${ex.name})")
+            if (!expectedScope) {
+                assertEquals(1, ex.defaultImplementCount())
+                assertEquals(1, ex.defaultImplementCount(lastUsedOverride = 2))
+            }
+        }
+
+        // Bilateral & lower-body dumbbell defaults = 2 (user can always override to 1 DB per set/session)
+        listOf("0289", "0405", "0410", "1459").forEach { id ->
+            assertEquals(2, byId.getValue(id).defaultImplementCount(), "Expected pair default for $id")
+        }
+        val syntheticRdl = com.bearbones.kumalift.domain.model.Exercise(
+            id = "custom_sl_rdl",
+            name = "Dumbbell Single Leg RDL",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.DUMBBELL
+        )
+        assertEquals(2, syntheticRdl.defaultImplementCount())
+        assertEquals(1, syntheticRdl.defaultImplementCount(lastUsedOverride = 1))
+
+        // Unilateral arm & single-dumbbell defaults = 1
+        listOf("0292", "1760", "0297", "0375", "0407").forEach { id ->
+            assertEquals(1, byId.getValue(id).defaultImplementCount(), "Expected single default for $id")
+        }
+        val syntheticSuitcase = syntheticRdl.copy(id = "custom_suitcase", name = "Dumbbell Suitcase Carry")
+        assertEquals(1, syntheticSuitcase.defaultImplementCount())
+
+        // Kettlebell defaults = 1 unless explicitly double / two-arm / alternating / seesaw
+        assertEquals(1, byId.getValue("0549").defaultImplementCount(), "Kettlebell Swing -> 1")
+        assertEquals(1, byId.getValue("0534").defaultImplementCount(), "Kettlebell Goblet Squat -> 1")
+        assertEquals(2, byId.getValue("0528").defaultImplementCount(), "Kettlebell Double Push Press -> 2")
+        assertEquals(2, byId.getValue("1345").defaultImplementCount(), "Kettlebell Two Arm Row -> 2")
+        assertEquals(2, byId.getValue("0534").defaultImplementCount(lastUsedOverride = 2))
+    }
 }

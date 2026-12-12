@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -63,6 +64,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
@@ -161,7 +163,10 @@ private object AppGraphCache {
             staleWorkoutHours = deps.settingsRepository.settings.value.logging.staleWorkoutHours,
             healthSettingsProvider = { deps.settingsRepository.settings.value.health },
             smartwatchSettingsProvider = { deps.settingsRepository.settings.value.smartwatch },
-            bodyweightKgProvider = { deps.settingsRepository.settings.value.profile.bodyweightKg }
+            bodyweightKgProvider = { deps.settingsRepository.settings.value.profile.bodyweightKg },
+            onUpdateExerciseImplementCount = { exerciseId, count ->
+                deps.settingsRepository.setExerciseImplementCount(exerciseId, count)
+            }
         )
         val geminiClient = GeminiApiClient()
         val executor = KumaAiToolExecutor(
@@ -486,10 +491,21 @@ private fun AppContent(graph: AppGraph) {
                     var navbarDragSlot by remember { mutableStateOf<Float?>(null) }
                     var warmBeyondPageCount by remember { mutableIntStateOf(0) }
                     var isProgrammaticScroll by remember { mutableStateOf(false) }
+                    var programmaticScrollSlot by remember { mutableStateOf<Float?>(null) }
 
                     LaunchedEffect(Unit) {
-                        delay(650)
-                        warmBeyondPageCount = 1
+                        delay(550)
+                        for (count in 1..Tab.entries.lastIndex) {
+                            snapshotFlow {
+                                pagerState.isScrollInProgress ||
+                                    isProgrammaticScroll ||
+                                    navbarDragSlot != null
+                            }.first { busy -> !busy }
+                            warmBeyondPageCount = count
+                            if (count < Tab.entries.lastIndex) {
+                                delay(180)
+                            }
+                        }
                     }
 
                     LaunchedEffect(pagerState) {
@@ -507,23 +523,54 @@ private fun AppContent(graph: AppGraph) {
                     LaunchedEffect(navigator.selectedTab, navbarDragSlot == null) {
                         if (navbarDragSlot != null) return@LaunchedEffect
                         val targetPage = navigator.selectedTab.ordinal
-                        if (pagerState.currentPage != targetPage ||
-                            abs(pagerState.currentPageOffsetFraction) > 0.005f
-                        ) {
+                        val maxSlot = Tab.entries.lastIndex.toFloat()
+                        val startSlot = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, maxSlot)
+                        val distance = abs(targetPage.toFloat() - startSlot)
+                        if (pagerState.currentPage != targetPage || distance > 0.005f) {
                             isProgrammaticScroll = true
                             try {
-                                if (reducedMotion) {
+                                val pageStridePx = (
+                                    pagerState.layoutInfo.pageSize +
+                                        pagerState.layoutInfo.pageSpacing
+                                    )
+                                if (reducedMotion || pageStridePx <= 0 || distance <= 0.005f) {
                                     pagerState.scrollToPage(targetPage)
                                 } else {
-                                    pagerState.animateScrollToPage(
-                                        page = targetPage,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.92f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
+                                    programmaticScrollSlot = startSlot
+                                    val anim = Animatable(startSlot)
+                                    var completedCleanly = false
+                                    pagerState.scroll {
+                                        anim.animateTo(
+                                            targetValue = targetPage.toFloat(),
+                                            animationSpec = tween(
+                                                durationMillis = KumaMotion.tabGlideDurationMillis(distance),
+                                                easing = KumaMotion.EaseOutQuint
+                                            )
+                                        ) {
+                                            programmaticScrollSlot = value
+                                            val liveSlot = (
+                                                pagerState.currentPage +
+                                                    pagerState.currentPageOffsetFraction
+                                                ).coerceIn(0f, maxSlot)
+                                            val deltaPx = (value - liveSlot) * pageStridePx
+                                            if (abs(deltaPx) > 0.05f) {
+                                                scrollBy(deltaPx)
+                                            }
+                                        }
+                                        completedCleanly = true
+                                    }
+                                    if (completedCleanly &&
+                                        (
+                                            pagerState.currentPage != targetPage ||
+                                                abs(pagerState.currentPageOffsetFraction) > 0.001f
+                                            )
+                                    ) {
+                                        pagerState.scrollToPage(targetPage)
+                                    }
                                 }
                             } finally {
+                                programmaticScrollSlot = null
                                 isProgrammaticScroll = false
                             }
                         }
@@ -632,6 +679,7 @@ private fun AppContent(graph: AppGraph) {
                                             personalRecordRepository = personalRecordRepository,
                                             settingsRepository = settingsRepository,
                                             workoutRepository = workoutRepository,
+                                            exerciseRepository = exerciseRepository,
                                             listState = progressListState
                                         )
                                         Tab.ME -> MeScreen(
@@ -667,14 +715,12 @@ private fun AppContent(graph: AppGraph) {
                             }
                             val pagerFloat = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                                 .coerceIn(0f, Tab.entries.lastIndex.toFloat())
-                            val externalProgress = if (
-                                navbarDragSlot == null &&
+                            val externalProgress = when {
+                                navbarDragSlot != null -> null
+                                programmaticScrollSlot != null -> programmaticScrollSlot
                                 !isProgrammaticScroll &&
-                                (pagerState.isScrollInProgress || abs(pagerFloat - navigator.selectedTab.ordinal) > 0.01f)
-                            ) {
-                                pagerFloat
-                            } else {
-                                null
+                                    (pagerState.isScrollInProgress || abs(pagerFloat - navigator.selectedTab.ordinal) > 0.01f) -> pagerFloat
+                                else -> null
                             }
                             GlassNavBar(
                                 items = listOf(

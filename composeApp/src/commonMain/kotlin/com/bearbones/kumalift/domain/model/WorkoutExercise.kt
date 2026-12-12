@@ -18,9 +18,18 @@ data class WorkoutExercise(
         get() = sets.size
 
     val totalVolumeKg: Double
-        get() = sets.filter { it.isCompleted && it.setType != SetType.WARMUP }.sumOf { it.volume }
+        get() = sets
+            .filter { it.isCompleted && !it.isTimedSet && it.setType != SetType.WARMUP }
+            .sumOf {
+                com.bearbones.kumalift.core.util.VolumeCalculator.effectiveSetVolumeKg(
+                    set = it,
+                    equipment = exercise.equipment,
+                    calcSettings = CalculationSettings(),
+                    userBodyweightKg = null
+                )
+            }
 
     val topSet: SetLog?
         get() = sets.filter { it.isCompleted && it.setType != SetType.WARMUP }
-            .maxWithOrNull(compareBy({ it.weightKg }, { it.durationSeconds ?: 0 }, { it.reps ?: 0 }))
+            .maxWithOrNull(compareBy({ it.weightKg }, { it.implementCount }, { it.durationSeconds ?: 0 }, { it.reps ?: 0 }))
 }

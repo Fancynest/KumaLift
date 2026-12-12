@@ -942,7 +942,7 @@ private fun ElapsedDurationView(
     isPaused: Boolean,
     textColorArgb: Int
 ) {
-    if (isPaused) {
+    if (isPaused || elapsedMs > SystemClock.elapsedRealtime()) {
         Text(
             text = formatElapsedClock(elapsedMs),
             style = TextStyle(
@@ -953,7 +953,7 @@ private fun ElapsedDurationView(
             maxLines = 1
         )
     } else {
-        val baseElapsedRealtime = (SystemClock.elapsedRealtime() - elapsedMs).coerceAtLeast(0L)
+        val baseElapsedRealtime = SystemClock.elapsedRealtime() - elapsedMs
         val rv = RemoteViews(context.packageName, R.layout.widget_chronometer).apply {
             setChronometer(R.id.widget_chronometer, baseElapsedRealtime, null, true)
             setTextColor(R.id.widget_chronometer, textColorArgb)

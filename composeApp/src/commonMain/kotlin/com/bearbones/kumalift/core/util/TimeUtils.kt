@@ -33,7 +33,11 @@ fun formatShortEpochDate(
     }
 }
 
-fun formatEpochToDateString(epochMs: Long, language: AppLanguage = AppLanguage.SYSTEM): String {
+fun formatEpochToDateString(
+    epochMs: Long,
+    language: AppLanguage = AppLanguage.SYSTEM,
+    pref: DateFormatPreference = DateFormatPreference.SYSTEM
+): String {
     val instant = Instant.fromEpochMilliseconds(epochMs)
     val tz = TimeZone.currentSystemDefault()
     val ldt = instant.toLocalDateTime(tz)
@@ -43,11 +47,13 @@ fun formatEpochToDateString(epochMs: Long, language: AppLanguage = AppLanguage.S
     val month = ldt.monthNumber.toString().padStart(2, '0')
     val year = ldt.year
     val followsEnglish = resolveIsEnglish(language)
-    return if (followsEnglish) {
-        "$year-$month-$day $hour:$minute"
-    } else {
-        "$day/$month/$year $hour:$minute"
+    val datePart = when (pref) {
+        DateFormatPreference.DMY -> "$day/$month/$year"
+        DateFormatPreference.MDY -> "$month/$day/$year"
+        DateFormatPreference.YMD -> "$year-$month-$day"
+        DateFormatPreference.SYSTEM -> if (followsEnglish) "$year-$month-$day" else "$day/$month/$year"
     }
+    return "$datePart $hour:$minute"
 }
 
 fun millisUntilNextLocalMidnight(

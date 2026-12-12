@@ -64,7 +64,10 @@ import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -75,9 +78,16 @@ import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
+import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
+import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
+import com.bearbones.kumalift.core.util.VolumeCalculator
+import com.bearbones.kumalift.core.util.formatHoldDurationCompact
+import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.Equipment
+import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.IntensityScale
 import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.WeightUnit
@@ -88,6 +98,9 @@ fun WeightInputDialog(
     initialWeight: Double,
     unit: WeightUnit,
     showPlateCalculatorButton: Boolean = true,
+    equipment: Equipment? = null,
+    implementCount: Int = 1,
+    language: AppLanguage = AppLanguage.SYSTEM,
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
@@ -177,7 +190,25 @@ fun WeightInputDialog(
                         if (errorMessage != null) {
                             Text(errorMessage!!, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.ErrorRed))
                         } else {
-                            Text(s.enterValidWeightHint, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted))
+                            val parsedLive = NumberFormatUtils.parseDecimalInput(textValue)?.takeIf { it.isFinite() && it > 0.0 }
+                            val derivedCaption = if (equipment != null && parsedLive != null) {
+                                formatDerivedTotalLoadCaption(
+                                    equipment = equipment,
+                                    perImplementWeightKg = UnitConverters.toStorageWeightKg(parsedLive, unit),
+                                    implementCount = implementCount,
+                                    weightUnit = unit,
+                                    language = language,
+                                    strings = s
+                                )
+                            } else null
+                            if (derivedCaption != null) {
+                                Text(
+                                    text = "${s.enterValidWeightHint} · $derivedCaption",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = colors.accentText)
+                                )
+                            } else {
+                                Text(s.enterValidWeightHint, style = MaterialTheme.typography.bodySmall.copy(color = KumaColors.TextMuted))
+                            }
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
@@ -203,7 +234,7 @@ fun WeightInputDialog(
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
                                     val current = NumberFormatUtils.parseDecimalInput(textValue) ?: 0.0
-                                    val updated = maxOf(0.0, current + delta)
+                                    val updated = kotlin.math.round(maxOf(0.0, current + delta) * 100.0) / 100.0
                                     textValue = if (updated == updated.toLong().toDouble()) updated.toLong().toString() else updated.toString()
                                 }
                                 .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -653,7 +684,7 @@ fun RpePickerDialog(
         title = {
             Column {
                 Text(
-                    text = s.selectRpeTitle,
+                    text = if (isRir) s.selectRpeTitle.replace("RPE", "RIR") else s.selectRpeTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
@@ -661,7 +692,7 @@ fun RpePickerDialog(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = s.rpeScaleHint,
+                    text = if (isRir) "0–9 RIR" else s.rpeScaleHint,
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = colors.textSecondary
                     )
@@ -775,11 +806,22 @@ fun RpePickerDialog(
                     onClick = {
                         val parsed = NumberFormatUtils.parseDecimalInput(textValue)
                         val finalRpe = when {
-                            parsed != null && isRir -> (10.0 - parsed).coerceIn(1.0, 10.0)
-                            parsed != null -> parsed.coerceIn(1.0, 10.0)
+                            parsed != null && isRir && parsed in 0.0..9.0 -> (10.0 - parsed).coerceIn(1.0, 10.0)
+                            parsed != null && !isRir && parsed in 1.0..10.0 -> parsed
                             else -> selectedRpe?.coerceIn(1.0, 10.0)
                         }
-                        onConfirm(finalRpe)
+                        if (finalRpe != null) {
+                            onConfirm(finalRpe)
+                        }
+                    },
+                    enabled = run {
+                        val parsed = NumberFormatUtils.parseDecimalInput(textValue)
+                        if (textValue.isNotBlank()) {
+                            if (isRir) parsed != null && parsed in 0.0..9.0
+                            else parsed != null && parsed in 1.0..10.0
+                        } else {
+                            selectedRpe != null
+                        }
                     },
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -888,7 +930,7 @@ fun PrevInputDialog(
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable {
                                     val current = NumberFormatUtils.parseDecimalInput(weightText) ?: 0.0
-                                    val updated = maxOf(0.0, current + delta)
+                                    val updated = kotlin.math.round(maxOf(0.0, current + delta) * 100.0) / 100.0
                                     weightText = if (updated == updated.toLong().toDouble()) updated.toLong().toString() else updated.toString()
                                 }
                                 .padding(vertical = 6.dp),
@@ -1217,8 +1259,9 @@ fun CustomRestTimerDialog(
 fun ExerciseRestTimerDialog(
     exerciseName: String,
     initialExerciseSeconds: Int,
-    sets: List<Triple<String, Int, Int>>, // id, setNumber, reps
+    sets: List<Triple<String, Int, Int>>, // id, setNumber, reps or durationSec
     initialSetTimers: Map<String, Int?> = emptyMap(),
+    isTimedExercise: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (exerciseSeconds: Int, perSetTimers: Map<String, Int?>) -> Unit
 ) {
@@ -1444,7 +1487,11 @@ fun ExerciseRestTimerDialog(
                                             )
                                         }
                                         Text(
-                                            text = s.setRepsTimerLabel(setNum, reps),
+                                            text = if (isTimedExercise) {
+                                                "${s.setColumnHeader.lowercase().replaceFirstChar { it.uppercase() }} $setNum (${formatHoldDurationCompact(reps.coerceAtLeast(1))})"
+                                            } else {
+                                                s.setRepsTimerLabel(setNum, reps)
+                                            },
                                             maxLines = 2,
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.bodySmall.copy(
@@ -1862,4 +1909,153 @@ fun SetTypeBadgeSelector(
             )
         }
     }
+}
+
+/**
+ * Compact 1-vs-2 implement selector (e.g. 1 DB / 2 DB or 1 KB / 2 KB) rendered directly below
+ * the KG cell only when [Exercise.allowsMultipleImplements] is true.
+ */
+@Composable
+fun ImplementCountToggle(
+    equipment: Equipment,
+    selectedCount: Int,
+    onSelectCount: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalStrings.current
+    val colors = LocalKumaColors.current
+    val isKettlebell = equipment == Equipment.KETTLEBELL
+    val equipName = equipment.label(s)
+    val effectiveSelected = selectedCount.coerceIn(1, 2)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(KumaColors.SurfaceContainerLowest)
+            .border(1.dp, KumaColors.BorderDefault.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+            .padding(1.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf(1, 2).forEach { count ->
+            val isSelected = effectiveSelected == count
+            val chipText = s.implementCountChip(count, isKettlebell)
+            val a11yLabel = s.implementCountChoiceDesc(count, equipName)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (isSelected) colors.accentFill.copy(alpha = 0.22f) else Color.Transparent)
+                    .clickable {
+                        if (!isSelected) onSelectCount(count)
+                    }
+                    .padding(horizontal = 0.dp, vertical = 2.dp)
+                    .semantics {
+                        contentDescription = a11yLabel
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                KumaFitText(
+                    text = chipText,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    minFontSize = 4.sp,
+                    allowTighterTracking = true,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) colors.accentText else KumaColors.TextMuted,
+                        fontFeatureSettings = "tnum",
+                        letterSpacing = 0.sp,
+                        lineHeight = 9.5.sp
+                    )
+                )
+            }
+        }
+    }
+}
+
+fun formatPreviousSetDisplay(
+    previousWeightKg: Double?,
+    previousReps: Int?,
+    previousDurationSeconds: Int?,
+    previousImplementCount: Int?,
+    currentImplementCount: Int,
+    exercise: Exercise,
+    weightUnit: WeightUnit,
+    language: AppLanguage,
+    strings: AppStrings,
+    emptyFallback: String = "-"
+): String {
+    val base = if (exercise.isIsometricTimed()) {
+        val dur = previousDurationSeconds?.takeIf { it > 0 } ?: return emptyFallback
+        val durLabel = formatHoldDurationCompact(dur)
+        val w = previousWeightKg?.takeIf { it > 0.0 }
+        if (w != null) {
+            val prevDisp = NumberFormatUtils.formatDecimal(
+                UnitConverters.toDisplayWeight(w, weightUnit),
+                language,
+                decimals = 2,
+                trimTrailingZeros = true
+            )
+            "$prevDisp × $durLabel"
+        } else durLabel
+    } else {
+        val reps = previousReps?.takeIf { it > 0 } ?: return emptyFallback
+        val w = previousWeightKg?.takeIf { it > 0.0 }
+        if (w != null) {
+            val prevDisp = NumberFormatUtils.formatDecimal(
+                UnitConverters.toDisplayWeight(w, weightUnit),
+                language,
+                decimals = 2,
+                trimTrailingZeros = true
+            )
+            "$prevDisp × $reps"
+        } else "$reps"
+    }
+
+    val prevImpl = previousImplementCount?.takeIf { it in 1..2 }
+    val showImplTag = exercise.allowsMultipleImplements &&
+        prevImpl != null &&
+        (previousWeightKg ?: 0.0) > 0.0 &&
+        (prevImpl != currentImplementCount || prevImpl != exercise.defaultImplementCount())
+    return if (showImplTag) {
+        val chip = strings.implementCountChip(prevImpl, exercise.equipment == Equipment.KETTLEBELL)
+        "$base\n($chip)"
+    } else {
+        base
+    }
+}
+
+fun formatDerivedTotalLoadCaption(
+    equipment: Equipment,
+    perImplementWeightKg: Double,
+    implementCount: Int,
+    weightUnit: WeightUnit,
+    language: AppLanguage,
+    strings: AppStrings
+): String? {
+    val effectiveCount = VolumeCalculator.effectiveImplementCount(equipment, implementCount)
+    if (!equipment.allowsMultipleImplements || effectiveCount <= 1) return null
+    if (!perImplementWeightKg.isFinite() || perImplementWeightKg <= 0.0) return null
+    val totalKg = VolumeCalculator.effectiveSetLoadKg(
+        equipment = equipment,
+        setWeightKg = perImplementWeightKg,
+        implementCount = effectiveCount
+    )
+    val displayTotal = UnitConverters.toDisplayWeight(totalKg, weightUnit)
+    val rawFormatted = NumberFormatUtils.formatDecimal(
+        value = displayTotal,
+        language = language,
+        decimals = 2,
+        trimTrailingZeros = true
+    )
+    val cleanNumber = if (rawFormatted.contains('.') || rawFormatted.contains(',')) {
+        rawFormatted.trimEnd('0').trimEnd('.', ',')
+    } else rawFormatted
+    val unitLabel = if (weightUnit == WeightUnit.LB) strings.unitLb else strings.unitKg
+    return strings.totalLoadCaption("$cleanNumber $unitLabel")
 }

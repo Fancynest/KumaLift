@@ -2,6 +2,12 @@ package com.bearbones.kumalift.domain.model
 
 import kotlinx.serialization.Serializable
 
+/**
+ * Personal record for an exercise measured in per-implement [weightKg] (matches barbell & single-hand
+ * dumbbell conventions). For multi-implement equipment (`DUMBBELL`, `KETTLEBELL`), PRs are tracked
+ * separately per [implementCount] (`1` vs `2`) so hitting e.g. `15.9 kg (1 DB)` and
+ * `15.9 kg (2 DB)` are preserved as distinct PR lines and never silently conflate or overwrite.
+ */
 @Serializable
 data class PersonalRecord(
     val exerciseId: String,
@@ -14,7 +20,8 @@ data class PersonalRecord(
     val prTier: String = "3RM PR",
     val dateAchievedEpochMs: Long = 0L,
     val sourceSetId: String? = null,
-    val durationSeconds: Int? = null
+    val durationSeconds: Int? = null,
+    val implementCount: Int = 1
 ) {
     val isTimedPr: Boolean
         get() = (durationSeconds ?: 0) > 0

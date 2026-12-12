@@ -58,6 +58,8 @@ import com.bearbones.kumalift.features.analytics.AnatomyBodyHighlighter
 @Composable
 fun MuscleRecoveryCard(
     completedWorkouts: List<Workout>,
+    calcSettings: com.bearbones.kumalift.domain.model.CalculationSettings = com.bearbones.kumalift.domain.model.CalculationSettings(),
+    userBodyweightKg: Double? = null,
     modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
@@ -66,8 +68,12 @@ fun MuscleRecoveryCard(
     val recoveryStates = remember(completedWorkouts) {
         MuscleRecoveryTracker.calculateRecovery(completedWorkouts)
     }
-    val volumeStats = remember(completedWorkouts) {
-        MuscleVolumeCalculator.calculateWeeklyVolume(completedWorkouts)
+    val volumeStats = remember(completedWorkouts, calcSettings, userBodyweightKg) {
+        MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = completedWorkouts,
+            calcSettings = calcSettings,
+            userBodyweightKg = userBodyweightKg
+        )
     }
 
     var showDetailDialog by remember { mutableStateOf(false) }

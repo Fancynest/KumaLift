@@ -60,6 +60,7 @@ object FitnessHistoryOrganizer {
                     .map { (bucketWeightKg, bucketRecords) ->
                         val chronological = bucketRecords.sortedWith(
                             compareByDescending<PersonalRecord> { it.dateAchievedEpochMs }
+                                .thenByDescending { it.implementCount }
                                 .thenByDescending { it.reps }
                         )
                         PrWeightGroup(
@@ -68,13 +69,14 @@ object FitnessHistoryOrganizer {
                         )
                     }
 
+                val repsOnlyPrs = exercisePrs.filter { !it.isTimedPr && !PersonalRecord.isTimedPrTier(it.prTier) }
                 PrExerciseGroup(
                     exerciseId = newest.exerciseId,
                     exerciseName = newest.exerciseName,
-                    bestOneRmKg = exercisePrs.maxOfOrNull {
+                    bestOneRmKg = repsOnlyPrs.maxOfOrNull {
                         if (it.estimated1RmKg > 0.0) it.estimated1RmKg else it.weightKg
                     } ?: 0.0,
-                    bestWeightKg = exercisePrs.maxOfOrNull { it.weightKg } ?: 0.0,
+                    bestWeightKg = repsOnlyPrs.maxOfOrNull { it.weightKg } ?: 0.0,
                     totalAchievements = exercisePrs.size,
                     latestEpochMs = exercisePrs.maxOfOrNull { it.dateAchievedEpochMs } ?: 0L,
                     weightGroups = weightGroups

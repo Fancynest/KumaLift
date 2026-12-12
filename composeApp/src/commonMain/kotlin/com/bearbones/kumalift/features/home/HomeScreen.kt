@@ -780,7 +780,11 @@ fun HomeScreen(
 
             // 5. Muscle Recovery horizontal 8dp bars
             item {
-                MuscleRecoveryCard(completedWorkouts = completedWorkouts)
+                MuscleRecoveryCard(
+                    completedWorkouts = completedWorkouts,
+                    calcSettings = settings.calculations,
+                    userBodyweightKg = settings.profile.bodyweightKg
+                )
             }
 
             // 6. Three Action Rows (Daily readiness, Kuma AI, Mesocycle) - NO cards

@@ -1535,4 +1535,7 @@ interface AppStrings {
     fun holdStopDoneAction(elapsedText: String): String
     val holdTargetReachedBadge: String
     fun durationRecordSummary(sec: Int, tier: String, date: String): String
+    fun implementCountChip(count: Int, isKettlebell: Boolean): String
+    fun implementCountChoiceDesc(count: Int, equipmentLabel: String): String
+    fun totalLoadCaption(formattedTotalWeight: String): String
 }

@@ -27,6 +27,7 @@ import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.BackupFrequency
 import com.bearbones.kumalift.domain.model.UserSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,11 +50,11 @@ object AutoBackupRunner {
         onDataBackupMetadataUpdated?.invoke(updatedDataBackup)
     }
 
-    fun executeBackup(
+    suspend fun executeBackup(
         context: Context,
         databaseRepo: KumaDatabaseRepository,
         settings: UserSettings
-    ): AutoBackupExecutionResult {
+    ): AutoBackupExecutionResult = DataBackupManager.backupMutex.withLock {
         val dataBackup = settings.dataBackup
         val folderUriStr = dataBackup.autoBackupFolderUri
         if (folderUriStr.isNullOrBlank()) {
@@ -91,21 +92,26 @@ object AutoBackupRunner {
             return AutoBackupExecutionResult(false, null, code.name, code)
         }
 
-        return try {
-            val backupManager = DataBackupManager(databaseRepo)
-            if (backupManager.isSameDataBackedUpToday(settings)) {
+        return@withLock try {
+            val backupManager = DataBackupManager(
+                databaseRepo = databaseRepo,
+                soundFileExists = { path ->
+                    com.bearbones.kumalift.core.sound.PlatformSoundPlayer.customSoundFileExists(path)
+                }
+            )
+            val (contentHash, packageBytes) = backupManager.preparePackageAndHash(settings, useKeystoreEncryption = true)
+            if (backupManager.isHashBackedUpToday(settings, contentHash)) {
+                val effectiveMeta = backupManager.resolveLatestBackupMetadata(settings).dataBackup
                 KumaLogger.i(TAG, "Auto-backup skipped: identical data already backed up today")
-                return AutoBackupExecutionResult(
+                return@withLock AutoBackupExecutionResult(
                     success = true,
-                    fileName = settings.dataBackup.lastBackupFileName,
+                    fileName = effectiveMeta.lastBackupFileName,
                     errorMessage = null,
                     errorCode = null,
-                    contentHash = settings.dataBackup.lastBackupContentHash,
+                    contentHash = contentHash,
                     skippedDuplicate = true
                 )
             }
-            val contentHash = backupManager.computeContentHash(settings)
-            val packageBytes = backupManager.exportPackage(settings, useKeystoreEncryption = true)
 
             val sdf = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
             val timestampStr = sdf.format(Date())

@@ -1,0 +1,5 @@
+-- Migration v4 -> v5:
+-- Additive snapshot columns on workout_exercises so secondary muscles, sub-muscle, and equipment detail survive app restart
+ALTER TABLE workout_exercises ADD COLUMN secondaryMuscles TEXT NOT NULL DEFAULT '';
+ALTER TABLE workout_exercises ADD COLUMN subMuscle TEXT NOT NULL DEFAULT '';
+ALTER TABLE workout_exercises ADD COLUMN equipmentDetail TEXT NOT NULL DEFAULT '';

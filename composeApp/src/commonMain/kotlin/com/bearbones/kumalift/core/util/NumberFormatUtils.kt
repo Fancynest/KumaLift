@@ -3,6 +3,7 @@ package com.bearbones.kumalift.core.util
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.WeightUnit
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 object NumberFormatUtils {
@@ -91,6 +92,22 @@ object NumberFormatUtils {
             }
         }
         return "$sign$sb"
+    }
+
+    /**
+     * Formats volume with locale separators below [compactThreshold] and compact "k" notation at or above it.
+     */
+    fun formatCompactVolume(
+        displayVolume: Long,
+        language: AppLanguage = AppLanguage.EN,
+        compactThreshold: Long = 10_000L
+    ): String {
+        return if (displayVolume >= compactThreshold) {
+            val thousands = (displayVolume / 100.0).roundToInt() / 10.0
+            "${formatDecimal(thousands, language, decimals = 1, trimTrailingZeros = true)}k"
+        } else {
+            formatIntegerWithSeparators(displayVolume, language)
+        }
     }
 
     /**

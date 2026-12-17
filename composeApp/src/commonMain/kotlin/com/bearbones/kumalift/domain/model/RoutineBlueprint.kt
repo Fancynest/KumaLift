@@ -64,6 +64,14 @@ data class RoutineExerciseConfig(
     val targetDurationSeconds: Int? = null,
     val targetImplementCount: Int = 1
 ) {
+    /** Returns shared rest duration in seconds across all sets, or null when set rest durations differ. */
+    fun resolveUniformRestSeconds(): Int? {
+        val durations = effectiveSets
+            .map { (it.restTimerSeconds ?: restTimerSeconds).coerceAtLeast(1) }
+            .distinct()
+        return if (durations.size == 1) durations.single() else null
+    }
+
     val effectiveSets: List<RoutineSetConfig>
         get() {
             val isTimed = exercise.effectiveLoggingType() == ExerciseLoggingType.TIME

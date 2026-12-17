@@ -9,7 +9,10 @@ data class WorkoutExercise(
     val sets: List<SetLog> = emptyList(),
     val notes: String = "",
     val restTimerSeconds: Int = 90,
-    val supersetGroupId: String? = null
+    val supersetGroupId: String? = null,
+    val isDeferred: Boolean = false,
+    val replacedFromExercise: Exercise? = null,
+    val replacedFromSets: List<SetLog>? = null
 ) {
     val completedSetsCount: Int
         get() = sets.count { it.isCompleted }

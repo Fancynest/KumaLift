@@ -4,6 +4,7 @@ import com.bearbones.kumalift.domain.model.AppearanceSettings
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.DataBackupSettings
 import com.bearbones.kumalift.domain.model.EquipmentSettings
+import com.bearbones.kumalift.domain.model.GymEquipmentProfile
 import com.bearbones.kumalift.domain.model.HealthSettings
 import com.bearbones.kumalift.domain.model.SmartwatchSettings
 import com.bearbones.kumalift.domain.model.LoggingSettings
@@ -59,6 +60,59 @@ class SettingsRepository(
                     implementCountOverrides = current.logging.implementCountOverrides + (exerciseId to normalized)
                 )
             )
+        }
+    }
+
+    fun updateEquipment(transform: (EquipmentSettings) -> EquipmentSettings) {
+        update { current ->
+            current.copy(equipment = transform(current.equipment))
+        }
+    }
+
+    fun selectEquipmentProfile(profileId: String) {
+        updateEquipment { eq ->
+            val resolved = eq.resolvedProfiles()
+            if (resolved.none { it.id == profileId }) eq
+            else eq.withProfilesUpdated(resolved, nextActiveProfileId = profileId)
+        }
+    }
+
+    fun updateActiveEquipmentProfile(transform: (GymEquipmentProfile) -> GymEquipmentProfile) {
+        updateEquipment { eq -> eq.withActiveProfileUpdated(transform) }
+    }
+
+    fun addAndActivateEquipmentProfile(profile: GymEquipmentProfile) {
+        updateEquipment { eq ->
+            val existing = eq.resolvedProfiles()
+            val cleanName = profile.name.trim().ifBlank { GymEquipmentProfile.DEFAULT_PROFILE_NAME }
+            val unique = profile.copy(name = cleanName)
+            val updated = existing.filterNot { it.id == unique.id } + unique
+            eq.withProfilesUpdated(updated, nextActiveProfileId = unique.id)
+        }
+    }
+
+    fun renameEquipmentProfile(profileId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        updateEquipment { eq ->
+            val updated = eq.resolvedProfiles().map { p ->
+                if (p.id == profileId) p.copy(name = trimmed) else p
+            }
+            eq.withProfilesUpdated(updated)
+        }
+    }
+
+    fun deleteEquipmentProfile(profileId: String) {
+        updateEquipment { eq ->
+            val resolved = eq.resolvedProfiles()
+            if (resolved.size <= 1) return@updateEquipment eq
+            val remaining = resolved.filterNot { it.id == profileId }
+            val nextActive = if (eq.effectiveActiveProfile().id == profileId) {
+                remaining.first().id
+            } else {
+                eq.activeProfileId
+            }
+            eq.withProfilesUpdated(remaining, nextActiveProfileId = nextActive)
         }
     }
 }

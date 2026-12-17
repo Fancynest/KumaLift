@@ -89,14 +89,135 @@ enum class IntensityScale {
 data class BarEquipment(
     val id: String,
     val name: String,
-    val weightKg: Double
-)
+    val weightKg: Double,
+    val weightLb: Double? = null
+) {
+    fun displayWeight(unit: WeightUnit): Double = when (unit) {
+        WeightUnit.KG -> weightKg
+        WeightUnit.LB -> weightLb ?: when (id) {
+            "olympic" -> 45.0
+            "women" -> 35.0
+            "ez" -> 25.0
+            else -> ((weightKg * 2.20462262185 * 2.0).toInt() / 2.0).coerceAtLeast(1.0)
+        }
+    }
+}
 
 @Serializable
 data class PlateItem(
     val weight: Double,
-    val enabled: Boolean
-)
+    val enabled: Boolean,
+    val maxPairs: Int? = null
+) {
+    val effectiveMaxPairs: Int?
+        get() = if (!enabled) 0 else maxPairs?.coerceAtLeast(0)
+}
+
+@Serializable
+enum class DumbbellStyle {
+    FIXED,
+    LOADABLE,
+    BOTH
+}
+
+@Serializable
+data class GymEquipmentProfile(
+    val id: String,
+    val name: String,
+    val availableEquipment: Set<Equipment> = Equipment.entries.toSet(),
+    val dumbbellStyle: DumbbellStyle = DumbbellStyle.FIXED,
+    val dumbbellHandleKg: Double = 2.0,
+    val dumbbellHandleLb: Double = 5.0,
+    val dumbbellCount: Int = 2,
+    val kettlebellCount: Int = 2,
+    val bars: List<BarEquipment> = defaultStandardBars(),
+    val defaultBarId: String = "olympic",
+    val platesKg: List<PlateItem> = defaultMetricPlates(),
+    val platesLb: List<PlateItem> = defaultImperialPlates()
+) {
+    val hasBarbell: Boolean
+        get() = Equipment.BARBELL in availableEquipment
+
+    val hasDumbbell: Boolean
+        get() = Equipment.DUMBBELL in availableEquipment
+
+    val hasKettlebell: Boolean
+        get() = Equipment.KETTLEBELL in availableEquipment
+
+    val hasLoadableDumbbell: Boolean
+        get() = hasDumbbell && dumbbellStyle != DumbbellStyle.FIXED
+
+    val needsPlateInventory: Boolean
+        get() = hasBarbell || hasLoadableDumbbell
+
+    fun handleWeight(unit: WeightUnit): Double = when (unit) {
+        WeightUnit.KG -> dumbbellHandleKg.coerceIn(0.25, 30.0)
+        WeightUnit.LB -> dumbbellHandleLb.coerceIn(0.5, 65.0)
+    }
+
+    fun platesForUnit(unit: WeightUnit): List<PlateItem> = when (unit) {
+        WeightUnit.KG -> platesKg
+        WeightUnit.LB -> platesLb
+    }
+
+    fun maxImplementCountFor(equipment: Equipment): Int = when (equipment) {
+        Equipment.DUMBBELL -> dumbbellCount.coerceIn(1, 2)
+        Equipment.KETTLEBELL -> kettlebellCount.coerceIn(1, 2)
+        else -> 1
+    }
+
+    fun calculatorImplements(unit: WeightUnit): List<BarEquipment> = buildList {
+        if (hasBarbell) {
+            addAll(bars.ifEmpty { defaultStandardBars() })
+        }
+        if (hasLoadableDumbbell) {
+            add(
+                BarEquipment(
+                    id = LOADABLE_DUMBBELL_BAR_ID,
+                    name = LOADABLE_DUMBBELL_DEFAULT_NAME,
+                    weightKg = dumbbellHandleKg,
+                    weightLb = dumbbellHandleLb
+                )
+            )
+        }
+        if (isEmpty()) {
+            addAll(bars.ifEmpty { defaultStandardBars() })
+        }
+    }
+
+    companion object {
+        const val DEFAULT_PROFILE_ID = "default_gym"
+        const val DEFAULT_PROFILE_NAME = "Full Gym"
+        const val LOADABLE_DUMBBELL_BAR_ID = "db_handle"
+        const val LOADABLE_DUMBBELL_DEFAULT_NAME = "DB Handle"
+
+        fun defaultStandardBars(): List<BarEquipment> = listOf(
+            BarEquipment("olympic", "Olympic Bar", 20.0, 45.0),
+            BarEquipment("women", "Women's Bar", 15.0, 35.0),
+            BarEquipment("ez", "EZ Bar", 10.0, 25.0)
+        )
+
+        fun defaultMetricPlates(stockPairs: Map<Double, Int?> = emptyMap()): List<PlateItem> =
+            listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25, 0.5).map { w ->
+                val pairs = stockPairs[w]
+                PlateItem(
+                    weight = w,
+                    enabled = pairs != 0,
+                    maxPairs = pairs
+                )
+            }
+
+        fun defaultImperialPlates(stockPairs: Map<Double, Int?> = emptyMap()): List<PlateItem> =
+            listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5, 1.25).map { w ->
+                val pairs = stockPairs[w]
+                PlateItem(
+                    weight = w,
+                    enabled = pairs != 0,
+                    maxPairs = pairs
+                )
+            }
+    }
+}
 
 @Serializable
 enum class SoundProfile {
@@ -271,33 +392,69 @@ data class LoggingSettings(
 
 @Serializable
 data class EquipmentSettings(
-    val bars: List<BarEquipment> = listOf(
-        BarEquipment("olympic", "Olympic Bar", 20.0),
-        BarEquipment("women", "Women's Bar", 15.0),
-        BarEquipment("ez", "EZ Bar", 10.0)
-    ),
+    val bars: List<BarEquipment> = GymEquipmentProfile.defaultStandardBars(),
     val defaultBarId: String = "olympic",
-    val platesKg: List<PlateItem> = listOf(
-        PlateItem(25.0, true),
-        PlateItem(20.0, true),
-        PlateItem(15.0, true),
-        PlateItem(10.0, true),
-        PlateItem(5.0, true),
-        PlateItem(2.5, true),
-        PlateItem(1.25, true),
-        PlateItem(0.5, true)
-    ),
-    val platesLb: List<PlateItem> = listOf(
-        PlateItem(45.0, true),
-        PlateItem(35.0, true),
-        PlateItem(25.0, true),
-        PlateItem(10.0, true),
-        PlateItem(5.0, true),
-        PlateItem(2.5, true)
-    ),
+    val platesKg: List<PlateItem> = GymEquipmentProfile.defaultMetricPlates(),
+    val platesLb: List<PlateItem> = GymEquipmentProfile.defaultImperialPlates(),
     val showPlateCalculator: Boolean = true,
-    val plateCalculatorRoundingKg: Boolean = true
-)
+    val plateCalculatorRoundingKg: Boolean = true,
+    val profiles: List<GymEquipmentProfile> = emptyList(),
+    val activeProfileId: String? = null
+) {
+    fun resolvedProfiles(): List<GymEquipmentProfile> =
+        if (profiles.isNotEmpty()) {
+            profiles
+        } else {
+            listOf(
+                GymEquipmentProfile(
+                    id = GymEquipmentProfile.DEFAULT_PROFILE_ID,
+                    name = GymEquipmentProfile.DEFAULT_PROFILE_NAME,
+                    bars = bars.ifEmpty { GymEquipmentProfile.defaultStandardBars() },
+                    defaultBarId = defaultBarId,
+                    platesKg = platesKg.ifEmpty { GymEquipmentProfile.defaultMetricPlates() },
+                    platesLb = platesLb.ifEmpty { GymEquipmentProfile.defaultImperialPlates() }
+                )
+            )
+        }
+
+    fun effectiveActiveProfile(): GymEquipmentProfile {
+        val list = resolvedProfiles()
+        return list.firstOrNull { it.id == activeProfileId } ?: list.first()
+    }
+
+    fun withProfilesUpdated(
+        updatedProfiles: List<GymEquipmentProfile>,
+        nextActiveProfileId: String? = activeProfileId
+    ): EquipmentSettings {
+        val safeList = updatedProfiles.ifEmpty { resolvedProfiles() }
+        val active = safeList.firstOrNull { it.id == nextActiveProfileId } ?: safeList.first()
+        return copy(
+            profiles = safeList,
+            activeProfileId = active.id,
+            bars = active.bars.ifEmpty { GymEquipmentProfile.defaultStandardBars() },
+            defaultBarId = active.defaultBarId,
+            platesKg = active.platesKg,
+            platesLb = active.platesLb
+        )
+    }
+
+    fun withActiveProfileUpdated(transform: (GymEquipmentProfile) -> GymEquipmentProfile): EquipmentSettings {
+        val list = resolvedProfiles()
+        val currentActive = effectiveActiveProfile()
+        val transformed = transform(currentActive)
+        val normalized = transformed.copy(
+            availableEquipment = transformed.availableEquipment.ifEmpty { setOf(Equipment.BODYWEIGHT) },
+            dumbbellCount = transformed.dumbbellCount.coerceIn(1, 2),
+            kettlebellCount = transformed.kettlebellCount.coerceIn(1, 2),
+            bars = transformed.bars.ifEmpty { GymEquipmentProfile.defaultStandardBars() },
+            defaultBarId = transformed.bars.firstOrNull { it.id == transformed.defaultBarId }?.id
+                ?: transformed.bars.firstOrNull()?.id
+                ?: "olympic"
+        )
+        val nextList = list.map { if (it.id == currentActive.id) normalized else it }
+        return withProfilesUpdated(nextList, normalized.id)
+    }
+}
 
 @Serializable
 data class NotificationSettings(

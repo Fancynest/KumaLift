@@ -1,5 +1,6 @@
 ﻿package com.bearbones.kumalift.data.local
 
+import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.IdStrings
 import com.bearbones.kumalift.domain.model.Exercise
@@ -24,8 +25,7 @@ object ExerciseDataset {
             val json = readExercisesJson().trim().removePrefix("\uFEFF")
             jsonParser.decodeFromString<List<Exercise>>(json)
         } catch (e: Throwable) {
-            println("ERROR loading exercises.json: ${e.message}")
-            e.printStackTrace()
+            KumaLogger.e("ExerciseDataset", "Failed loading exercises.json: ${e.message}", e)
             emptyList()
         }
     }
@@ -43,8 +43,7 @@ object ExerciseDataset {
                 payload.exercises
             }
         } catch (e: Throwable) {
-            println("ERROR loading exercises_id.json: ${e.message}")
-            e.printStackTrace()
+            KumaLogger.e("ExerciseDataset", "Failed loading exercises_id.json: ${e.message}", e)
             emptyMap()
         }
     }

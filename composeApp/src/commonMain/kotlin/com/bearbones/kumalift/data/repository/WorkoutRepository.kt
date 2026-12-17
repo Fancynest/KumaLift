@@ -15,6 +15,7 @@ import com.bearbones.kumalift.data.local.SeedData
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.DateFormatPreference
 import com.bearbones.kumalift.domain.model.Equipment
+import com.bearbones.kumalift.domain.model.EquipmentSettings
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.ExerciseLoggingType
 import com.bearbones.kumalift.domain.model.LoggingSettings
@@ -78,10 +79,20 @@ class ExerciseRepository(
             val nameLower = exercise.name.lowercase()
             val equipLower = exercise.equipment.name.lowercase().replace('_', ' ')
             val equipDetailLower = exercise.equipmentDetail.lowercase()
+            val subMuscleLower = exercise.subMuscle.lowercase()
+            val secDetailsLower = exercise.secondaryMuscleDetails.lowercase()
+            val descLower = exercise.description.lowercase()
             val matchesQuery = cleanQuery.isBlank() ||
                 nameLower.contains(cleanQuery) ||
+                subMuscleLower.contains(cleanQuery) ||
+                secDetailsLower.contains(cleanQuery) ||
+                descLower.contains(cleanQuery) ||
                 (queryTokens.isNotEmpty() && queryTokens.all { token ->
-                    nameLower.contains(token) || equipLower.contains(token) || equipDetailLower.contains(token)
+                    nameLower.contains(token) ||
+                        equipLower.contains(token) ||
+                        equipDetailLower.contains(token) ||
+                        subMuscleLower.contains(token) ||
+                        secDetailsLower.contains(token)
                 })
             val matchesMuscle = muscleGroup == null || muscleGroup == MuscleGroup.FULL_BODY ||
                     exercise.primaryMuscle == muscleGroup || exercise.secondaryMuscles.contains(muscleGroup)
@@ -97,20 +108,32 @@ class ExerciseRepository(
         secondaryMuscles: List<MuscleGroup> = emptyList(),
         movementType: MovementType = MovementType.COMPOUND,
         isIsometric: Boolean = false,
-        loggingType: ExerciseLoggingType = if (isIsometric) ExerciseLoggingType.TIME else ExerciseLoggingType.REPS
+        loggingType: ExerciseLoggingType = if (isIsometric) ExerciseLoggingType.TIME else ExerciseLoggingType.REPS,
+        subMuscle: String = "",
+        secondaryMuscleDetails: String = "",
+        equipmentDetail: String = "",
+        description: String = "",
+        instructionSteps: List<String> = emptyList(),
+        mediaPath: String? = null
     ): Exercise {
         val cleanId = IdGenerator.customExerciseId(name)
         val isTime = loggingType == ExerciseLoggingType.TIME
+        val cleanMedia = mediaPath?.trim()?.takeIf { it.isNotBlank() }
         val newEx = Exercise(
             id = cleanId,
-            name = name,
+            name = name.trim(),
             primaryMuscle = primaryMuscle,
+            subMuscle = subMuscle.trim(),
             secondaryMuscles = secondaryMuscles,
-            secondaryMuscleDetails = "",
+            secondaryMuscleDetails = secondaryMuscleDetails.trim(),
             equipment = equipment,
-            equipmentDetail = "",
+            equipmentDetail = equipmentDetail.trim(),
             movementType = movementType,
+            description = description.trim(),
+            instructionSteps = instructionSteps.map { it.trim() }.filter { it.isNotBlank() },
             defaultIncrementKg = 2.5,
+            gifUrl = cleanMedia,
+            thumbnailUrl = cleanMedia,
             loggingType = loggingType,
             isIsometric = isTime
         )
@@ -136,16 +159,31 @@ class ExerciseRepository(
         equipment: Equipment,
         secondaryMuscles: List<MuscleGroup> = emptyList(),
         movementType: MovementType = MovementType.COMPOUND,
-        loggingType: ExerciseLoggingType = ExerciseLoggingType.REPS
+        loggingType: ExerciseLoggingType = ExerciseLoggingType.REPS,
+        subMuscle: String = "",
+        secondaryMuscleDetails: String = "",
+        equipmentDetail: String = "",
+        description: String = "",
+        instructionSteps: List<String> = emptyList(),
+        mediaPath: String? = null
     ): Exercise? {
+        if (!exerciseId.startsWith("custom_")) return null
         val existing = _exercises.value.find { it.id == exerciseId } ?: return null
         val isTime = loggingType == ExerciseLoggingType.TIME
+        val cleanMedia = mediaPath?.trim()?.takeIf { it.isNotBlank() }
         val updated = existing.copy(
             name = name.trim().ifBlank { existing.name },
             primaryMuscle = primaryMuscle,
+            subMuscle = subMuscle.trim(),
             secondaryMuscles = secondaryMuscles,
+            secondaryMuscleDetails = secondaryMuscleDetails.trim(),
             equipment = equipment,
+            equipmentDetail = equipmentDetail.trim(),
             movementType = movementType,
+            description = description.trim(),
+            instructionSteps = instructionSteps.map { it.trim() }.filter { it.isNotBlank() },
+            gifUrl = cleanMedia,
+            thumbnailUrl = cleanMedia,
             loggingType = loggingType,
             isIsometric = isTime
         )
@@ -156,6 +194,20 @@ class ExerciseRepository(
         databaseRepo?.saveCustomExercise(updated)
         onSaveCustom?.invoke(customOnly)
         return updated
+    }
+
+    /**
+     * Deletes a user-created custom exercise from the Personal Exercise Library.
+     * Built-in dataset exercises cannot be deleted.
+     */
+    fun deleteCustomExercise(exerciseId: String): Exercise? {
+        if (!exerciseId.startsWith("custom_")) return null
+        val existing = _exercises.value.find { it.id == exerciseId } ?: return null
+        _exercises.update { list -> list.filterNot { it.id == exerciseId } }
+        databaseRepo?.deleteCustomExercise(exerciseId)
+        com.bearbones.kumalift.core.media.PlatformExerciseMediaStorage.deleteMediaFile(existing.gifUrl)
+        onSaveCustom?.invoke(_exercises.value.filter { it.id.startsWith("custom_") })
+        return existing
     }
 
     fun updatePinnedNote(exerciseId: String, note: String) {
@@ -244,7 +296,8 @@ class PersonalRecordRepository(
     private val dateFormatProvider: () -> DateFormatPreference = { DateFormatPreference.SYSTEM },
     private val languageProvider: () -> com.bearbones.kumalift.domain.model.AppLanguage = {
         com.bearbones.kumalift.domain.model.AppLanguage.SYSTEM
-    }
+    },
+    private val bodyweightKgProvider: () -> Double? = { null }
 ) {
     private val _prs = MutableStateFlow(
         sanitizeInitialPrs(initialPrs, calculationSettingsProvider(), databaseRepo)
@@ -286,7 +339,9 @@ class PersonalRecordRepository(
                     .groupBy { it.implementCount.coerceIn(1, 2) }
                     .values
                     .flatMap { bucket ->
+                        val maxE1 = bucket.maxOf { it.estimated1RmKg }
                         val weightBest = bucket.maxWithOrNull(compareBy({ it.weightKg }, { it.reps }))
+                            ?.let { wb -> if (maxE1 > wb.estimated1RmKg) wb.copy(estimated1RmKg = maxE1) else wb }
                         val setVolBest = bucket.filter { it.prTier == "Set Vol PR" }
                             .maxByOrNull { it.weightKg * it.implementCount.coerceIn(1, 2) * it.reps }
                         listOfNotNull(weightBest, setVolBest).distinct()
@@ -415,7 +470,7 @@ class PersonalRecordRepository(
             setWeightKg = weightKg,
             reps = reps,
             calcSettings = calcSettings,
-            userBodyweightKg = null,
+            userBodyweightKg = bodyweightKgProvider(),
             implementCount = effectiveImpl
         )
 
@@ -448,7 +503,7 @@ class PersonalRecordRepository(
                     setWeightKg = it.weightKg,
                     reps = it.reps,
                     calcSettings = calcSettings,
-                    userBodyweightKg = null,
+                    userBodyweightKg = bodyweightKgProvider(),
                     implementCount = it.implementCount
                 )
             } ?: 0.0,
@@ -527,6 +582,16 @@ class PersonalRecordRepository(
 
             val singleBestList = if (!calcSettings.repRangePrs) {
                 val existingSetVolPr = repsPrs.firstOrNull { it.prTier == "Set Vol PR" }
+                    ?: repsPrs.maxByOrNull {
+                        com.bearbones.kumalift.core.util.VolumeCalculator.effectiveSetVolumeKg(
+                            equipment = exercise.equipment,
+                            setWeightKg = it.weightKg,
+                            reps = it.reps,
+                            calcSettings = calcSettings,
+                            userBodyweightKg = bodyweightKgProvider(),
+                            implementCount = it.implementCount
+                        )
+                    }?.copy(prTier = "Set Vol PR")
                 val setVolPr = when {
                     !hasSetVolumeMetric -> null
                     isSetVolumePr -> newPr.copy(prTier = "Set Vol PR")
@@ -698,7 +763,7 @@ class PersonalRecordRepository(
                         set = set,
                         equipment = we.exercise.equipment,
                         calcSettings = calcSettings,
-                        userBodyweightKg = null
+                        userBodyweightKg = bodyweightKgProvider()
                     )
 
                     val isWeightPr = hasWeightMetric && (set.weightKg > state.maxWeight)
@@ -854,23 +919,38 @@ class WorkoutRepository(
         com.bearbones.kumalift.domain.model.SmartwatchSettings()
     },
     private val bodyweightKgProvider: () -> Double? = { null },
-    private val onUpdateExerciseImplementCount: ((String, Int) -> Unit)? = null
+    private val onUpdateExerciseImplementCount: ((String, Int) -> Unit)? = null,
+    private val equipmentSettingsProvider: () -> EquipmentSettings = { EquipmentSettings() }
 ) {
     private val inMemoryImplementOverrides = mutableMapOf<String, Int>()
 
     private fun resolvedStaleWorkoutHours(): Int =
         (staleWorkoutHoursProvider?.invoke() ?: staleWorkoutHours).coerceAtLeast(1)
 
+    private fun resolveProfileImplementCap(exercise: Exercise): Int =
+        if (!exercise.allowsMultipleImplements) {
+            1
+        } else {
+            equipmentSettingsProvider().effectiveActiveProfile().maxImplementCountFor(exercise.equipment).coerceIn(1, 2)
+        }
+
+    private fun clampImplementCountForProfile(exercise: Exercise, requestedCount: Int): Int =
+        requestedCount.coerceIn(1, resolveProfileImplementCap(exercise))
+
     private fun resolveDefaultImplementCountForExercise(exercise: Exercise): Int {
         if (!exercise.allowsMultipleImplements) return 1
+        val profileMaxCount = resolveProfileImplementCap(exercise)
         val saved = inMemoryImplementOverrides[exercise.id]
             ?: loggingSettingsProvider().implementCountOverrides[exercise.id]
-        return exercise.defaultImplementCount(saved)
+        return exercise.defaultImplementCount(
+            lastUsedOverride = saved,
+            profileMaxImplementCount = profileMaxCount
+        )
     }
 
     private fun rememberExerciseImplementCount(exercise: Exercise, implementCount: Int): Int {
         if (!exercise.allowsMultipleImplements) return 1
-        val normalized = implementCount.coerceIn(1, 2)
+        val normalized = clampImplementCountForProfile(exercise, implementCount)
         inMemoryImplementOverrides[exercise.id] = normalized
         onUpdateExerciseImplementCount?.invoke(exercise.id, normalized)
         return normalized
@@ -979,11 +1059,21 @@ class WorkoutRepository(
         _activeWorkout.value = db.loadActiveWorkout(resolvedStaleWorkoutHours())
     }
 
+    private fun findTargetExercise(
+        exercises: List<WorkoutExercise>,
+        workoutExerciseId: String
+    ): WorkoutExercise? =
+        exercises.find { it.id == workoutExerciseId }
+            ?: exercises.find { it.exercise.id == workoutExerciseId }
+
+    private fun prioritizeActiveExercises(exercises: List<WorkoutExercise>): List<WorkoutExercise> =
+        exercises.filterNot { it.isDeferred } + exercises.filter { it.isDeferred }
+
     private fun handleSmartwatchEvent(event: com.bearbones.kumalift.domain.model.SmartwatchSyncEvent) {
         when (event.action) {
             com.bearbones.kumalift.domain.model.SmartwatchSyncEvent.ACTION_COMPLETE_SET -> {
                 val current = _activeWorkout.value ?: return
-                for (exercise in current.exercises) {
+                for (exercise in prioritizeActiveExercises(current.exercises)) {
                     val nextSet = exercise.sets.firstOrNull { !it.isCompleted }
                     if (nextSet != null) {
                         toggleSetCompletion(
@@ -1012,8 +1102,9 @@ class WorkoutRepository(
 
     private fun syncActiveWorkoutToSmartwatch(workout: Workout) {
         if (!smartwatchSettingsProvider().companionEnabled) return
-        val currentExercise = workout.exercises.firstOrNull { we -> we.sets.any { !it.isCompleted } }
-            ?: workout.exercises.lastOrNull() ?: return
+        val prioritized = prioritizeActiveExercises(workout.exercises)
+        val currentExercise = prioritized.firstOrNull { we -> we.sets.any { !it.isCompleted } }
+            ?: prioritized.lastOrNull() ?: return
         val currentSetIndex = currentExercise.sets.indexOfFirst { !it.isCompleted }.takeIf { it >= 0 }
             ?: (currentExercise.sets.size - 1).coerceAtLeast(0)
         val currentSet = currentExercise.sets.getOrNull(currentSetIndex)
@@ -1039,6 +1130,56 @@ class WorkoutRepository(
             elapsedWorkoutSeconds = elapsedSec
         )
         SmartwatchCompanionManager.sendActiveWorkoutUpdate(payload)
+    }
+
+    fun refreshActiveExerciseMetadata(updatedExercise: Exercise) {
+        val current = _activeWorkout.value ?: return
+        if (current.exercises.none { it.exercise.id == updatedExercise.id }) return
+        _activeWorkout.update { active ->
+            active?.copy(
+                exercises = active.exercises.map { we ->
+                    if (we.exercise.id == updatedExercise.id) {
+                        val hasCompleted = we.sets.any { it.isCompleted }
+                        val preservedLogging = if (hasCompleted) we.exercise.loggingType else updatedExercise.effectiveLoggingType()
+                        val preservedIsIso = if (hasCompleted) we.exercise.isIsometric else updatedExercise.isIsometricTimed()
+                        val targetIsTimed = !hasCompleted && updatedExercise.isIsometricTimed()
+                        val migratedSets = if (!hasCompleted && we.exercise.isIsometricTimed() != targetIsTimed) {
+                            we.sets.map { s ->
+                                if (targetIsTimed) {
+                                    s.copy(
+                                        reps = null,
+                                        targetReps = null,
+                                        previousReps = null,
+                                        durationSeconds = s.durationSeconds?.takeIf { it > 0 } ?: 45,
+                                        targetDurationSeconds = s.targetDurationSeconds?.takeIf { it > 0 } ?: 45
+                                    )
+                                } else {
+                                    s.copy(
+                                        reps = s.reps?.takeIf { it > 0 } ?: 10,
+                                        targetReps = s.targetReps?.takeIf { it > 0 } ?: 10,
+                                        durationSeconds = null,
+                                        targetDurationSeconds = null,
+                                        previousDurationSeconds = null
+                                    )
+                                }
+                            }
+                        } else {
+                            we.sets
+                        }
+                        we.copy(
+                            exercise = updatedExercise.copy(
+                                loggingType = preservedLogging,
+                                isIsometric = preservedIsIso
+                            ),
+                            sets = migratedSets
+                        )
+                    } else {
+                        we
+                    }
+                }
+            )
+        }
+        databaseRepo?.saveActiveWorkout(_activeWorkout.value)
     }
 
     fun startWorkoutFromRoutine(
@@ -1088,9 +1229,9 @@ class WorkoutRepository(
                 val prevDur = if (isTimed) (setConfig.previousDurationSeconds ?: previousSet?.durationSeconds) else null
                 val resolvedImpl = when {
                     !exercise.allowsMultipleImplements -> 1
-                    config.setConfigs.isNotEmpty() -> setConfig.targetImplementCount.coerceIn(1, 2)
+                    config.setConfigs.isNotEmpty() -> clampImplementCountForProfile(exercise, setConfig.targetImplementCount)
                     routine.presetKey != null -> resolveDefaultImplementCountForExercise(exercise)
-                    else -> config.targetImplementCount.coerceIn(1, 2)
+                    else -> clampImplementCountForProfile(exercise, config.targetImplementCount)
                 }
                 val prevImpl = if (exercise.allowsMultipleImplements) {
                     setConfig.previousImplementCount ?: previousSet?.implementCount
@@ -1263,17 +1404,7 @@ class WorkoutRepository(
                 implementCount = completedSet!!.implementCount
             )
             if (pr != null) {
-                _activeWorkout.update { w ->
-                    w?.copy(
-                        exercises = w.exercises.map { we ->
-                            we.copy(
-                                sets = we.sets.map { s ->
-                                    if (s.id == setId) s.copy(isPr = true) else s
-                                }
-                            )
-                        }
-                    )
-                }
+                syncActiveExercisePrs(exerciseForPr!!.id, recompute = false)
                 databaseRepo?.saveActiveWorkout(_activeWorkout.value)
             }
         } else if (!isNowCompleted) {
@@ -1301,10 +1432,18 @@ class WorkoutRepository(
         onCompleted(isNowCompleted)
     }
 
-    private fun syncActiveExercisePrs(exerciseId: String) {
-        val allHistory = _completedWorkouts.value + listOfNotNull(_activeWorkout.value)
-        prRepository.recomputePersonalRecordsForExercise(exerciseId, allHistory, calculationSettingsProvider())
-        val activePrSetIds = prRepository.personalRecords.value.mapNotNull { it.sourceSetId }.toSet()
+    private fun syncActiveExercisePrs(exerciseId: String, recompute: Boolean = true) {
+        if (recompute) {
+            val allHistory = _completedWorkouts.value + listOfNotNull(_activeWorkout.value)
+            prRepository.recomputePersonalRecordsForExercise(exerciseId, allHistory, calculationSettingsProvider())
+        }
+        val activePrSetIds = prRepository.personalRecords.value
+            .filter { it.exerciseId == exerciseId }
+            .mapNotNull { it.sourceSetId }
+            .toSet()
+        if (!recompute) {
+            databaseRepo?.reconcileExerciseSetPrFlags(exerciseId, activePrSetIds)
+        }
         _activeWorkout.update { cur ->
             cur?.copy(
                 exercises = cur.exercises.map { we ->
@@ -1313,6 +1452,33 @@ class WorkoutRepository(
                     } else we
                 }
             )
+        }
+        _completedWorkouts.update { workouts ->
+            var anyChanged = false
+            val mapped = workouts.map { w ->
+                var workoutChanged = false
+                val updatedExercises = w.exercises.map { we ->
+                    if (we.exercise.id == exerciseId) {
+                        var exChanged = false
+                        val updatedSets = we.sets.map { s ->
+                            val shouldBePr = s.id in activePrSetIds
+                            if (s.isPr != shouldBePr) {
+                                exChanged = true
+                                s.copy(isPr = shouldBePr)
+                            } else s
+                        }
+                        if (exChanged) {
+                            workoutChanged = true
+                            we.copy(sets = updatedSets)
+                        } else we
+                    } else we
+                }
+                if (workoutChanged) {
+                    anyChanged = true
+                    w.copy(exercises = updatedExercises)
+                } else w
+            }
+            if (anyChanged) mapped else workouts
         }
     }
 
@@ -1569,7 +1735,10 @@ class WorkoutRepository(
                     val newSetNum = we.sets.size + 1
                     val newDur = if (isTimed) (lastSet?.durationSeconds ?: lastSet?.targetDurationSeconds ?: 45) else null
                     val inheritedImpl = if (we.exercise.allowsMultipleImplements) {
-                        (lastSet?.implementCount ?: resolveDefaultImplementCountForExercise(we.exercise)).coerceIn(1, 2)
+                        clampImplementCountForProfile(
+                            we.exercise,
+                            lastSet?.implementCount ?: resolveDefaultImplementCountForExercise(we.exercise)
+                        )
                     } else 1
                     val newSet = SetLog(
                         id = IdGenerator.setId(we.exercise.id, newSetNum),
@@ -1668,7 +1837,13 @@ class WorkoutRepository(
                 sets = sets,
                 restTimerSeconds = defaultRestSec
             )
-            currentWorkout.copy(exercises = currentWorkout.exercises + newWe)
+            val insertIdx = currentWorkout.exercises.indexOfFirst { it.isDeferred }
+                .takeIf { it >= 0 }
+                ?: currentWorkout.exercises.size
+            val updatedList = currentWorkout.exercises.toMutableList().apply {
+                add(insertIdx, newWe)
+            }
+            currentWorkout.copy(exercises = updatedList)
         }
         databaseRepo?.saveActiveWorkout(_activeWorkout.value)
     }
@@ -1697,7 +1872,8 @@ class WorkoutRepository(
     }
 
     fun removeExerciseFromActiveWorkout(workoutExerciseId: String) {
-        val exerciseToRemove = _activeWorkout.value?.exercises?.find { it.id == workoutExerciseId || it.exercise.id == workoutExerciseId }
+        val exerciseToRemove = _activeWorkout.value?.exercises?.let { findTargetExercise(it, workoutExerciseId) }
+        val targetId = exerciseToRemove?.id
         val targetExerciseId = exerciseToRemove?.exercise?.id
         val setIds = exerciseToRemove?.sets?.map { it.id } ?: emptyList()
         if (holdTimer.state.value.setId in setIds) {
@@ -1705,83 +1881,272 @@ class WorkoutRepository(
         }
         _activeWorkout.update { currentWorkout ->
             if (currentWorkout == null) return@update null
-            currentWorkout.copy(exercises = currentWorkout.exercises.filterNot { it.id == workoutExerciseId || it.exercise.id == workoutExerciseId })
+            currentWorkout.copy(
+                exercises = if (targetId != null) {
+                    currentWorkout.exercises.filterNot { it.id == targetId }
+                } else {
+                    currentWorkout.exercises
+                }
+            )
         }
         databaseRepo?.saveActiveWorkout(_activeWorkout.value)
         setIds.forEach { setId ->
             prRepository.revokePrBySetId(setId)
         }
         if (targetExerciseId != null) {
-            val allHistory = _completedWorkouts.value + listOfNotNull(_activeWorkout.value)
-            prRepository.recomputePersonalRecordsForExercise(targetExerciseId, allHistory, calculationSettingsProvider())
+            syncActiveExercisePrs(targetExerciseId)
         }
         KumaLogger.i("WorkoutRepository", "Removed exercise $workoutExerciseId from active workout")
     }
 
-    fun replaceExerciseInActiveWorkout(workoutExerciseId: String, newExercise: Exercise) {
-        val targetWe = _activeWorkout.value?.exercises?.find {
-            it.id == workoutExerciseId || it.exercise.id == workoutExerciseId
+    private fun buildReplacementSets(
+        existingSets: List<SetLog>,
+        newExercise: Exercise,
+        preferredImplementCount: Int? = null,
+        populatePreviousFromHistory: Boolean = false
+    ): List<SetLog> {
+        val targetIsTimed = newExercise.isIsometricTimed()
+        val defaultImpl = if (newExercise.allowsMultipleImplements && preferredImplementCount != null) {
+            clampImplementCountForProfile(newExercise, preferredImplementCount)
+        } else {
+            resolveDefaultImplementCountForExercise(newExercise)
         }
+        val previousSet = if (populatePreviousFromHistory) {
+            findPreviousSet(newExercise.id, loggingSettingsProvider().prefillSource)
+        } else null
+        val prevWeight = previousSet?.weightKg
+        val prevReps = if (targetIsTimed) null else previousSet?.reps
+        val prevDur = if (targetIsTimed) previousSet?.durationSeconds else null
+        val prevImpl = if (newExercise.allowsMultipleImplements) previousSet?.implementCount else null
+
+        return existingSets.map { s ->
+            if (targetIsTimed) {
+                val nextDur = s.targetDurationSeconds?.takeIf { it > 0 } ?: 45
+                s.copy(
+                    isCompleted = false,
+                    isPr = false,
+                    weightKg = 0.0,
+                    targetWeightKg = 0.0,
+                    rpe = null,
+                    heartRateBpm = null,
+                    implementCount = defaultImpl,
+                    reps = null,
+                    targetReps = null,
+                    previousWeightKg = prevWeight,
+                    previousReps = null,
+                    previousDurationSeconds = prevDur,
+                    previousImplementCount = prevImpl,
+                    durationSeconds = nextDur,
+                    targetDurationSeconds = nextDur
+                )
+            } else {
+                val nextReps = s.targetReps?.takeIf { it > 0 } ?: 10
+                s.copy(
+                    isCompleted = false,
+                    isPr = false,
+                    weightKg = 0.0,
+                    targetWeightKg = 0.0,
+                    rpe = null,
+                    heartRateBpm = null,
+                    implementCount = defaultImpl,
+                    reps = nextReps,
+                    targetReps = nextReps,
+                    previousWeightKg = prevWeight,
+                    previousReps = prevReps,
+                    previousImplementCount = prevImpl,
+                    durationSeconds = null,
+                    targetDurationSeconds = null,
+                    previousDurationSeconds = null
+                )
+            }
+        }
+    }
+
+    fun replaceExerciseInActiveWorkout(workoutExerciseId: String, newExercise: Exercise) {
+        val targetWe = _activeWorkout.value?.exercises?.let { findTargetExercise(it, workoutExerciseId) }
+        val targetId = targetWe?.id ?: workoutExerciseId
         val oldExerciseId = targetWe?.exercise?.id
         val oldSetIds = targetWe?.sets?.map { it.id }.orEmpty()
-        val hasCompletedWorkingSets = targetWe?.sets?.any {
-            it.isCompleted && it.setType != SetType.WARMUP && it.setType != SetType.DROP
-        } == true
 
         if (holdTimer.state.value.workoutExerciseId == targetWe?.id) {
             holdTimer.cancel()
         }
-        val targetIsTimed = newExercise.isIsometricTimed()
         _activeWorkout.update { currentWorkout ->
             if (currentWorkout == null) return@update null
             val updatedExercises = currentWorkout.exercises.map { we ->
-                if (we.id == workoutExerciseId || we.exercise.id == workoutExerciseId) {
-                    val defaultImpl = resolveDefaultImplementCountForExercise(newExercise)
+                if (we.id == targetId) {
                     we.copy(
                         exercise = newExercise,
-                        sets = we.sets.map { s ->
-                            if (targetIsTimed) {
-                                s.copy(
-                                    isPr = false,
-                                    implementCount = defaultImpl,
-                                    reps = null,
-                                    targetReps = null,
-                                    previousReps = null,
-                                    durationSeconds = s.durationSeconds?.takeIf { it > 0 } ?: 45,
-                                    targetDurationSeconds = s.targetDurationSeconds?.takeIf { it > 0 } ?: 45
-                                )
-                            } else {
-                                s.copy(
-                                    isPr = false,
-                                    implementCount = defaultImpl,
-                                    reps = s.reps?.takeIf { it > 0 } ?: 10,
-                                    targetReps = s.targetReps?.takeIf { it > 0 } ?: 10,
-                                    durationSeconds = null,
-                                    targetDurationSeconds = null,
-                                    previousDurationSeconds = null
-                                )
-                            }
-                        }
+                        sets = buildReplacementSets(we.sets, newExercise),
+                        isDeferred = false,
+                        replacedFromExercise = null,
+                        replacedFromSets = null
                     )
                 } else {
                     we
                 }
             }
-            currentWorkout.copy(exercises = updatedExercises)
+            currentWorkout.copy(exercises = prioritizeActiveExercises(updatedExercises))
         }
 
         if (oldSetIds.isNotEmpty() || oldExerciseId != null) {
             oldSetIds.forEach { setId -> prRepository.revokePrBySetId(setId) }
-            val allHistory = _completedWorkouts.value + listOfNotNull(_activeWorkout.value)
             if (oldExerciseId != null) {
-                prRepository.recomputePersonalRecordsForExercise(oldExerciseId, allHistory, calculationSettingsProvider())
-            }
-            if (hasCompletedWorkingSets) {
-                syncActiveExercisePrs(newExercise.id)
+                syncActiveExercisePrs(oldExerciseId)
             }
         }
         databaseRepo?.saveActiveWorkout(_activeWorkout.value)
         KumaLogger.i("WorkoutRepository", "Replaced exercise $workoutExerciseId with ${newExercise.name}")
+    }
+
+    fun deferExerciseInActiveWorkout(workoutExerciseId: String) {
+        val targetWe = _activeWorkout.value?.exercises?.let { findTargetExercise(it, workoutExerciseId) } ?: return
+
+        if (holdTimer.state.value.workoutExerciseId == targetWe.id) {
+            holdTimer.cancel()
+        }
+        _activeWorkout.update { currentWorkout ->
+            if (currentWorkout == null) return@update null
+            val target = currentWorkout.exercises.find { it.id == targetWe.id } ?: return@update currentWorkout
+            val others = currentWorkout.exercises.filterNot { it.id == targetWe.id }
+            currentWorkout.copy(exercises = others + target.copy(isDeferred = true))
+        }
+        databaseRepo?.saveActiveWorkout(_activeWorkout.value)
+        KumaLogger.i("WorkoutRepository", "Deferred exercise ${targetWe.exercise.name} for active session")
+    }
+
+    fun resumeDeferredExerciseInActiveWorkout(workoutExerciseId: String) {
+        val targetWe = _activeWorkout.value?.exercises?.let { findTargetExercise(it, workoutExerciseId) } ?: return
+
+        _activeWorkout.update { currentWorkout ->
+            if (currentWorkout == null) return@update null
+            val target = currentWorkout.exercises.find { it.id == targetWe.id } ?: return@update currentWorkout
+            val resumed = target.copy(isDeferred = false)
+            val withoutTarget = currentWorkout.exercises.filterNot { it.id == targetWe.id }.toMutableList()
+            val insertIdx = withoutTarget.indexOfFirst { !it.isDeferred && it.sets.any { s -> !s.isCompleted } }
+                .takeIf { it >= 0 }
+                ?: withoutTarget.indexOfFirst { it.isDeferred }
+                    .takeIf { it >= 0 }
+                ?: withoutTarget.size
+            withoutTarget.add(insertIdx, resumed)
+            currentWorkout.copy(exercises = withoutTarget)
+        }
+        databaseRepo?.saveActiveWorkout(_activeWorkout.value)
+        KumaLogger.i("WorkoutRepository", "Resumed deferred exercise ${targetWe.exercise.name}")
+    }
+
+    fun swapExerciseWithNextInActiveWorkout(workoutExerciseId: String): Boolean {
+        var swapped = false
+        _activeWorkout.update { currentWorkout ->
+            if (currentWorkout == null) return@update null
+            val target = findTargetExercise(currentWorkout.exercises, workoutExerciseId)
+                ?.takeIf { !it.isDeferred }
+                ?: return@update currentWorkout
+            val list = currentWorkout.exercises.toMutableList()
+            val targetIdx = list.indexOfFirst { it.id == target.id }
+            if (targetIdx < 0) return@update currentWorkout
+            val nextIdx = ((targetIdx + 1) until list.size).firstOrNull { !list[it].isDeferred }
+                ?: return@update currentWorkout
+            val temp = list[targetIdx]
+            list[targetIdx] = list[nextIdx]
+            list[nextIdx] = temp
+            swapped = true
+            currentWorkout.copy(exercises = list)
+        }
+        if (swapped) {
+            databaseRepo?.saveActiveWorkout(_activeWorkout.value)
+            KumaLogger.i("WorkoutRepository", "Swapped exercise $workoutExerciseId with next active exercise")
+        }
+        return swapped
+    }
+
+    fun replaceExerciseForSession(
+        workoutExerciseId: String,
+        newExercise: Exercise,
+        preferredImplementCount: Int? = null
+    ) {
+        val targetWe = _activeWorkout.value?.exercises?.let { findTargetExercise(it, workoutExerciseId) } ?: return
+        if (targetWe.replacedFromExercise?.id == newExercise.id) {
+            undoSessionReplacement(targetWe.id)
+            return
+        }
+        val oldExerciseId = targetWe.exercise.id
+        val oldSetIds = targetWe.sets.map { it.id }
+
+        if (holdTimer.state.value.workoutExerciseId == targetWe.id) {
+            holdTimer.cancel()
+        }
+        _activeWorkout.update { currentWorkout ->
+            if (currentWorkout == null) return@update null
+            val existing = currentWorkout.exercises.find { it.id == targetWe.id } ?: return@update currentWorkout
+            val origExercise = existing.replacedFromExercise ?: existing.exercise
+            val origSets = existing.replacedFromSets ?: existing.sets
+            val replaced = existing.copy(
+                exercise = newExercise,
+                sets = buildReplacementSets(
+                    existingSets = existing.sets,
+                    newExercise = newExercise,
+                    preferredImplementCount = preferredImplementCount,
+                    populatePreviousFromHistory = true
+                ),
+                isDeferred = false,
+                replacedFromExercise = origExercise,
+                replacedFromSets = origSets
+            )
+            val reordered = if (existing.isDeferred) {
+                val withoutTarget = currentWorkout.exercises.filterNot { it.id == targetWe.id }.toMutableList()
+                val insertIdx = withoutTarget.indexOfFirst { it.isDeferred }
+                    .takeIf { it >= 0 }
+                    ?: withoutTarget.size
+                withoutTarget.add(insertIdx, replaced)
+                withoutTarget
+            } else {
+                currentWorkout.exercises.map { if (it.id == targetWe.id) replaced else it }
+            }
+            currentWorkout.copy(exercises = reordered)
+        }
+
+        if (oldSetIds.isNotEmpty()) {
+            oldSetIds.forEach { setId -> prRepository.revokePrBySetId(setId) }
+        }
+        syncActiveExercisePrs(oldExerciseId)
+        databaseRepo?.saveActiveWorkout(_activeWorkout.value)
+        KumaLogger.i("WorkoutRepository", "Session-replaced ${targetWe.exercise.name} with ${newExercise.name}")
+    }
+
+    fun undoSessionReplacement(workoutExerciseId: String) {
+        val targetWe = _activeWorkout.value?.exercises?.let { findTargetExercise(it, workoutExerciseId) } ?: return
+        val originalExercise = targetWe.replacedFromExercise ?: return
+        val currentExerciseId = targetWe.exercise.id
+        val currentSetIds = targetWe.sets.map { it.id }
+
+        if (holdTimer.state.value.workoutExerciseId == targetWe.id) {
+            holdTimer.cancel()
+        }
+        _activeWorkout.update { currentWorkout ->
+            if (currentWorkout == null) return@update null
+            val updatedExercises = currentWorkout.exercises.map { we ->
+                if (we.id == targetWe.id) {
+                    val restoredSets = (we.replacedFromSets ?: we.sets).map { it.copy(isPr = false) }
+                    we.copy(
+                        exercise = originalExercise,
+                        sets = restoredSets,
+                        isDeferred = false,
+                        replacedFromExercise = null,
+                        replacedFromSets = null
+                    )
+                } else {
+                    we
+                }
+            }
+            currentWorkout.copy(exercises = prioritizeActiveExercises(updatedExercises))
+        }
+
+        currentSetIds.forEach { setId -> prRepository.revokePrBySetId(setId) }
+        syncActiveExercisePrs(currentExerciseId)
+        syncActiveExercisePrs(originalExercise.id)
+        databaseRepo?.saveActiveWorkout(_activeWorkout.value)
+        KumaLogger.i("WorkoutRepository", "Undid session replacement back to ${originalExercise.name}")
     }
 
     fun updateExerciseNotes(workoutExerciseId: String, notes: String) {
@@ -1934,11 +2299,15 @@ class WorkoutRepository(
         sessionRpe: Double = 8.5,
         avgHeartRateBpm: Int? = null,
         peakHeartRateBpm: Int? = null,
-        activeCaloriesKcal: Double? = null
+        activeCaloriesKcal: Double? = null,
+        requireCompletedSets: Boolean = false
     ): Workout? {
         var current: Workout
         while (true) {
             val cur = _activeWorkout.value ?: return null
+            if (requireCompletedSets && cur.totalCompletedSets == 0) {
+                return null
+            }
             if (_activeWorkout.compareAndSet(cur, null)) {
                 current = cur
                 break
@@ -1959,6 +2328,13 @@ class WorkoutRepository(
         val resolvedPeakHr = peakHeartRateBpm ?: setHrs.maxOrNull()
 
         val finished = current.copy(
+            exercises = current.exercises.map {
+                it.copy(
+                    isDeferred = false,
+                    replacedFromExercise = null,
+                    replacedFromSets = null
+                )
+            },
             isFinished = true,
             isPaused = false,
             pausedAtEpochMs = null,
@@ -2050,9 +2426,8 @@ class WorkoutRepository(
                 prRepository.revokePrBySetId(setId)
             }
             val affectedExerciseIds = active.exercises.map { it.exercise.id }.distinct()
-            val calcSettings = calculationSettingsProvider()
             for (exId in affectedExerciseIds) {
-                prRepository.recomputePersonalRecordsForExercise(exId, _completedWorkouts.value, calcSettings)
+                syncActiveExercisePrs(exId)
             }
         }
         holdTimer.cancel()

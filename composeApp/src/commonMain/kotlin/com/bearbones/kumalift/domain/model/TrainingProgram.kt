@@ -144,8 +144,8 @@ object WeeklyAdherenceCalculator {
             explicitScheduledDaysInWeek = explicitEventDays
         ).coerceAtLeast(1)
 
-        val adherencePct = minOf(100, (completedSessionsCount * 100) / targetWeeklyDays)
-        val progressFraction = (completedSessionsCount.toFloat() / targetWeeklyDays.toFloat()).coerceIn(0f, 1f)
+        val adherencePct = minOf(100, (completedDaysCount * 100) / targetWeeklyDays)
+        val progressFraction = (completedDaysCount.toFloat() / targetWeeklyDays.toFloat()).coerceIn(0f, 1f)
 
         return WeeklyAdherenceSummary(
             weekStartDate = weekStartDate,

@@ -1,0 +1,10 @@
+-- Migration v5 -> v6:
+-- Additive completed-workout snapshot columns on workout_exercises and sets
+ALTER TABLE workout_exercises ADD COLUMN restTimerSeconds INTEGER NOT NULL DEFAULT 90;
+ALTER TABLE workout_exercises ADD COLUMN supersetGroupId TEXT DEFAULT NULL;
+ALTER TABLE workout_exercises ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE sets ADD COLUMN restTimerSeconds INTEGER DEFAULT NULL;
+ALTER TABLE sets ADD COLUMN targetDurationSeconds INTEGER DEFAULT NULL;
+ALTER TABLE sets ADD COLUMN previousDurationSeconds INTEGER DEFAULT NULL;
+ALTER TABLE sets ADD COLUMN previousImplementCount INTEGER DEFAULT NULL;

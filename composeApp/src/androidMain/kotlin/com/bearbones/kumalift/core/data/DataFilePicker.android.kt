@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
-private const val MAX_IMPORT_FILE_BYTES = 50L * 1024L * 1024L
+private const val MAX_IMPORT_FILE_BYTES = 128L * 1024L * 1024L
 private const val MAX_CUSTOM_AUDIO_BYTES = 20L * 1024L * 1024L
 private const val STAGED_EXPORTS_DIR = "kuma_pending_exports"
 
@@ -409,6 +409,14 @@ actual fun rememberAudioPickerLauncher(
                         return@withContext Triple(null, null, latestStrings.customSoundInvalidFormat)
                     }
 
+                    destDir.listFiles()?.forEach { existing ->
+                        if (existing.isFile &&
+                            existing.name.startsWith("custom_rest_timer_sound.") &&
+                            existing.name != destFile.name
+                        ) {
+                            try { existing.delete() } catch (_: Throwable) {}
+                        }
+                    }
                     if (destFile.exists()) {
                         try { destFile.delete() } catch (_: Throwable) {}
                     }
@@ -488,7 +496,7 @@ actual fun clearPlatformUserArtifacts() {
                 .apply()
         } catch (_: Throwable) {}
     }
-    listOf("custom_sounds", "progress_photos", "ai_chat_images", "share_card_photos").forEach { dirName ->
+    listOf("custom_sounds", "progress_photos", "ai_chat_images", "share_card_photos", "custom_exercise_media").forEach { dirName ->
         try {
             File(context.filesDir, dirName).deleteRecursively()
         } catch (_: Throwable) {}

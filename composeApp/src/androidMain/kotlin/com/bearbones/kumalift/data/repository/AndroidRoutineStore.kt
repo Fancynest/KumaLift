@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.data.repository
 
 import android.content.Context
+import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import org.json.JSONArray
@@ -60,7 +61,7 @@ class AndroidRoutineStore(
                 )
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            KumaLogger.e("AndroidRoutineStore", "Failed to load custom routines: ${e.message}", e)
         }
         return list
     }
@@ -88,7 +89,7 @@ class AndroidRoutineStore(
             }
             file.writeText(array.toString(2))
         } catch (e: Exception) {
-            e.printStackTrace()
+            KumaLogger.e("AndroidRoutineStore", "Failed to save custom routines: ${e.message}", e)
         }
     }
 }

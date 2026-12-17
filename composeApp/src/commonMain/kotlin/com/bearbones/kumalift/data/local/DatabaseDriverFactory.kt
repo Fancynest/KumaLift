@@ -100,7 +100,13 @@ object KumaDatabaseMigration {
             "workout_exercises",
             listOf(
                 "isIsometric" to "ALTER TABLE workout_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;",
-                "loggingType" to "ALTER TABLE workout_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';"
+                "loggingType" to "ALTER TABLE workout_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';",
+                "secondaryMuscles" to "ALTER TABLE workout_exercises ADD COLUMN secondaryMuscles TEXT NOT NULL DEFAULT '';",
+                "subMuscle" to "ALTER TABLE workout_exercises ADD COLUMN subMuscle TEXT NOT NULL DEFAULT '';",
+                "equipmentDetail" to "ALTER TABLE workout_exercises ADD COLUMN equipmentDetail TEXT NOT NULL DEFAULT '';",
+                "restTimerSeconds" to "ALTER TABLE workout_exercises ADD COLUMN restTimerSeconds INTEGER NOT NULL DEFAULT 90;",
+                "supersetGroupId" to "ALTER TABLE workout_exercises ADD COLUMN supersetGroupId TEXT DEFAULT NULL;",
+                "notes" to "ALTER TABLE workout_exercises ADD COLUMN notes TEXT NOT NULL DEFAULT '';"
             )
         )
         driver.execute(
@@ -141,7 +147,14 @@ object KumaDatabaseMigration {
             "custom_exercises",
             listOf(
                 "isIsometric" to "ALTER TABLE custom_exercises ADD COLUMN isIsometric INTEGER NOT NULL DEFAULT 0;",
-                "loggingType" to "ALTER TABLE custom_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';"
+                "loggingType" to "ALTER TABLE custom_exercises ADD COLUMN loggingType TEXT NOT NULL DEFAULT 'REPS';",
+                "description" to "ALTER TABLE custom_exercises ADD COLUMN description TEXT NOT NULL DEFAULT '';",
+                "customMuscleLabel" to "ALTER TABLE custom_exercises ADD COLUMN customMuscleLabel TEXT NOT NULL DEFAULT '';",
+                "customSecondaryMuscles" to "ALTER TABLE custom_exercises ADD COLUMN customSecondaryMuscles TEXT NOT NULL DEFAULT '';",
+                "customEquipmentLabel" to "ALTER TABLE custom_exercises ADD COLUMN customEquipmentLabel TEXT NOT NULL DEFAULT '';",
+                "instructionStepsJson" to "ALTER TABLE custom_exercises ADD COLUMN instructionStepsJson TEXT NOT NULL DEFAULT '[]';",
+                "customMediaPath" to "ALTER TABLE custom_exercises ADD COLUMN customMediaPath TEXT DEFAULT NULL;",
+                "customMediaIsAnimated" to "ALTER TABLE custom_exercises ADD COLUMN customMediaIsAnimated INTEGER NOT NULL DEFAULT 0;"
             )
         )
         driver.execute(
@@ -155,7 +168,13 @@ object KumaDatabaseMigration {
         ensureColumns(
             driver,
             "sets",
-            listOf("implementCount" to "ALTER TABLE sets ADD COLUMN implementCount INTEGER NOT NULL DEFAULT 1;")
+            listOf(
+                "implementCount" to "ALTER TABLE sets ADD COLUMN implementCount INTEGER NOT NULL DEFAULT 1;",
+                "restTimerSeconds" to "ALTER TABLE sets ADD COLUMN restTimerSeconds INTEGER DEFAULT NULL;",
+                "targetDurationSeconds" to "ALTER TABLE sets ADD COLUMN targetDurationSeconds INTEGER DEFAULT NULL;",
+                "previousDurationSeconds" to "ALTER TABLE sets ADD COLUMN previousDurationSeconds INTEGER DEFAULT NULL;",
+                "previousImplementCount" to "ALTER TABLE sets ADD COLUMN previousImplementCount INTEGER DEFAULT NULL;"
+            )
         )
         ensureColumns(
             driver,

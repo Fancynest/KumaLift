@@ -75,7 +75,7 @@ actual fun clearPlatformUserArtifacts() {
         platform.Foundation.NSDocumentDirectory,
         platform.Foundation.NSUserDomainMask
     ).firstOrNull() as? platform.Foundation.NSURL ?: return
-    listOf("custom_sounds", "progress_photos", "ai_chat_images", "share_card_photos").forEach { folder ->
+    listOf("custom_sounds", "custom_exercise_media", "progress_photos", "ai_chat_images", "share_card_photos").forEach { folder ->
         docs.URLByAppendingPathComponent(folder)?.let { target ->
             try { fm.removeItemAtURL(target, null) } catch (_: Throwable) {}
         }

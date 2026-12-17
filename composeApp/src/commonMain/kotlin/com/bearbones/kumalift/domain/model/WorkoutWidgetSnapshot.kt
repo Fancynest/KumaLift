@@ -123,9 +123,11 @@ object WorkoutWidgetSnapshotCalculator {
         exerciseEquipmentLookup: (String) -> Equipment? = { null }
     ): WorkoutWidgetSnapshot {
         if (activeWorkout != null) {
-            val currentExercise = activeWorkout.exercises.firstOrNull { ex ->
+            val prioritizedExercises = activeWorkout.exercises.filterNot { it.isDeferred } +
+                activeWorkout.exercises.filter { it.isDeferred }
+            val currentExercise = prioritizedExercises.firstOrNull { ex ->
                 ex.sets.any { !it.isCompleted }
-            } ?: activeWorkout.exercises.lastOrNull()
+            } ?: prioritizedExercises.lastOrNull()
             val completedSets = activeWorkout.totalCompletedSets
             val totalSets = activeWorkout.totalSets
             val referenceNow = if (activeWorkout.isPaused && activeWorkout.pausedAtEpochMs != null) {
@@ -164,7 +166,7 @@ object WorkoutWidgetSnapshotCalculator {
             timeZone = timeZone
         )
         val thisWeekWorkouts = weekSummary.thisWeekWorkouts
-        val thisWeekCompleted = weekSummary.completedSessionsCount
+        val thisWeekCompleted = weekSummary.completedDaysCount
         val targetWeeklyDays = weekSummary.targetWeeklyDays
         val dayIndices = when (settings.units.firstDayOfWeek) {
             FirstDayOfWeek.MONDAY -> listOf(1, 2, 3, 4, 5, 6, 7)

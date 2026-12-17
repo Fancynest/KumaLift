@@ -1,6 +1,7 @@
 package com.bearbones.kumalift.data.local
 
 import com.bearbones.kumalift.core.ai.deleteAiChatImageFile
+import com.bearbones.kumalift.core.media.PlatformExerciseMediaStorage
 import com.bearbones.kumalift.core.media.deleteProgressPhotoFile
 import com.bearbones.kumalift.core.util.IdGenerator
 import com.bearbones.kumalift.core.util.currentEpochMillis
@@ -103,8 +104,12 @@ class KumaDatabaseRepository(
                         previousWeightKg = sRow.previousWeightKg,
                         previousReps = sRow.previousReps?.toInt(),
                         heartRateBpm = sRow.heartRateBpm?.toInt(),
+                        restTimerSeconds = sRow.restTimerSeconds?.toInt(),
                         durationSeconds = sRow.durationSeconds?.toInt(),
-                        implementCount = sRow.implementCount.toInt().coerceAtLeast(1)
+                        targetDurationSeconds = sRow.targetDurationSeconds?.toInt(),
+                        previousDurationSeconds = sRow.previousDurationSeconds?.toInt(),
+                        implementCount = sRow.implementCount.toInt().coerceAtLeast(1),
+                        previousImplementCount = sRow.previousImplementCount?.toInt()
                     )
                 }
 
@@ -114,12 +119,25 @@ class KumaDatabaseRepository(
                 val loggingType = runCatching { ExerciseLoggingType.valueOf(weRow.loggingType.uppercase()) }.getOrNull()
                     ?: if (weRow.isIsometric == 1L) ExerciseLoggingType.TIME else ExerciseLoggingType.REPS
 
+                val secMuscles = if (weRow.secondaryMuscles.isNotBlank()) {
+                    weRow.secondaryMuscles.split(",").mapNotNull { token ->
+                        try { MuscleGroup.valueOf(token.trim()) } catch (_: Exception) { null }
+                    }.distinct()
+                } else {
+                    emptyList()
+                }
+
                 val (extractedSsId, cleanNote) = extractSupersetGroup(weRow.pinnedNote)
+                val resolvedSupersetId = weRow.supersetGroupId?.takeIf { it.isNotBlank() } ?: extractedSsId
+                val resolvedNotes = weRow.notes.ifBlank { cleanNote }
                 val exModel = Exercise(
                     id = weRow.exerciseId,
                     name = weRow.exerciseName,
                     primaryMuscle = primaryMuscle,
+                    subMuscle = weRow.subMuscle,
+                    secondaryMuscles = secMuscles,
                     equipment = equipment,
+                    equipmentDetail = weRow.equipmentDetail,
                     movementType = movementType,
                     pinnedNote = cleanNote,
                     loggingType = loggingType,
@@ -130,8 +148,9 @@ class KumaDatabaseRepository(
                     id = weRow.id,
                     exercise = exModel,
                     sets = sets,
-                    notes = cleanNote,
-                    supersetGroupId = extractedSsId
+                    notes = resolvedNotes,
+                    restTimerSeconds = weRow.restTimerSeconds.toInt().coerceAtLeast(5),
+                    supersetGroupId = resolvedSupersetId
                 )
             }
 
@@ -202,7 +221,13 @@ class KumaDatabaseRepository(
                     orderIndex = orderIndex.toLong(),
                     pinnedNote = formatNoteWithSuperset(we.notes.ifBlank { we.exercise.pinnedNote }, we.supersetGroupId),
                     isIsometric = if (effectiveType == ExerciseLoggingType.TIME) 1L else 0L,
-                    loggingType = effectiveType.name
+                    loggingType = effectiveType.name,
+                    secondaryMuscles = we.exercise.secondaryMuscles.joinToString(",") { it.name },
+                    subMuscle = we.exercise.subMuscle.trim(),
+                    equipmentDetail = we.exercise.equipmentDetail.trim(),
+                    restTimerSeconds = we.restTimerSeconds.coerceAtLeast(5).toLong(),
+                    supersetGroupId = we.supersetGroupId,
+                    notes = we.notes
                 )
 
                 we.sets.forEach { set ->
@@ -225,7 +250,11 @@ class KumaDatabaseRepository(
                         completedAtEpochMs = if (set.isCompleted) currentEpochMillis() else null,
                         isPr = if (set.isPr) 1L else 0L,
                         durationSeconds = set.durationSeconds?.toLong(),
-                        implementCount = set.implementCount.coerceAtLeast(1).toLong()
+                        implementCount = set.implementCount.coerceAtLeast(1).toLong(),
+                        restTimerSeconds = set.restTimerSeconds?.toLong(),
+                        targetDurationSeconds = set.targetDurationSeconds?.toLong(),
+                        previousDurationSeconds = set.previousDurationSeconds?.toLong(),
+                        previousImplementCount = set.previousImplementCount?.toLong()
                     )
                 }
             }
@@ -315,7 +344,8 @@ class KumaDatabaseRepository(
         val implSeg = if (impl > 1) "_$impl" else ""
         val prId = when {
             isTimed -> "pr_${pr.exerciseId}${if (pr.weightKg > 0.0) implSeg else ""}_max_hold"
-            pr.prTier == "Max Reps PR" -> "pr_${pr.exerciseId}_$tierSlug"
+            pr.prTier == "Max Reps PR" || pr.prTier == "Set Vol PR" || pr.prTier == "e1RM PR" ->
+                "pr_${pr.exerciseId}${implSeg}_$tierSlug"
             else -> "pr_${pr.exerciseId}${implSeg}_${pr.reps}_$tierSlug"
         }
         val normalizedTier = if (isTimed) {
@@ -384,16 +414,33 @@ class KumaDatabaseRepository(
                 }
             } else emptyList()
 
+            val steps = try {
+                if (row.instructionStepsJson.isNotBlank() && row.instructionStepsJson != "[]") {
+                    json.decodeFromString<List<String>>(row.instructionStepsJson)
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                } else emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            val mediaPath = row.customMediaPath?.trim()?.takeIf { it.isNotBlank() }
+
             Exercise(
                 id = row.id,
                 name = row.name,
                 primaryMuscle = pm,
+                subMuscle = row.customMuscleLabel,
                 secondaryMuscles = secMuscles,
-                secondaryMuscleDetails = "",
+                secondaryMuscleDetails = row.customSecondaryMuscles,
                 equipment = eq,
-                equipmentDetail = "",
+                equipmentDetail = row.customEquipmentLabel,
                 movementType = mt,
+                description = row.description,
+                instructionSteps = steps,
                 defaultIncrementKg = row.defaultIncrementKg,
+                gifUrl = mediaPath,
+                thumbnailUrl = mediaPath,
                 pinnedNote = row.pinnedNote ?: "",
                 loggingType = runCatching { ExerciseLoggingType.valueOf(row.loggingType.uppercase()) }.getOrNull()
                     ?: if (row.isIsometric == 1L) ExerciseLoggingType.TIME else ExerciseLoggingType.REPS,
@@ -402,8 +449,24 @@ class KumaDatabaseRepository(
         }
     }
 
+    fun getAllCustomExerciseMediaPaths(): Set<String> {
+        return queries.selectAllCustomExercises()
+            .executeAsList()
+            .mapNotNull { it.customMediaPath?.trim()?.takeIf { p -> p.isNotBlank() } }
+            .toSet()
+    }
+
     fun saveCustomExercise(exercise: Exercise) {
         val effectiveType = exercise.effectiveLoggingType()
+        val preservedCreatedAt = queries.selectAllCustomExercises()
+            .executeAsList()
+            .firstOrNull { it.id == exercise.id }
+            ?.createdAtEpochMs
+            ?: currentEpochMillis()
+        val cleanSteps = exercise.instructionSteps.map { it.trim() }.filter { it.isNotBlank() }
+        val mediaPath = (exercise.gifUrl ?: exercise.thumbnailUrl)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !com.bearbones.kumalift.core.media.CustomExerciseMediaValidator.isBuiltInAssetPath(it) }
         queries.insertCustomExercise(
             id = exercise.id,
             name = exercise.name,
@@ -413,14 +476,25 @@ class KumaDatabaseRepository(
             movementType = exercise.movementType.name,
             defaultIncrementKg = exercise.defaultIncrementKg,
             pinnedNote = exercise.pinnedNote,
-            createdAtEpochMs = currentEpochMillis(),
+            createdAtEpochMs = preservedCreatedAt,
             isIsometric = if (effectiveType == ExerciseLoggingType.TIME) 1L else 0L,
-            loggingType = effectiveType.name
+            loggingType = effectiveType.name,
+            description = exercise.description.trim(),
+            customMuscleLabel = exercise.subMuscle.trim(),
+            customSecondaryMuscles = exercise.secondaryMuscleDetails.trim(),
+            customEquipmentLabel = exercise.equipmentDetail.trim(),
+            instructionStepsJson = json.encodeToString(cleanSteps),
+            customMediaPath = mediaPath,
+            customMediaIsAnimated = if (exercise.hasAnimatedCustomMedia()) 1L else 0L
         )
     }
 
     fun deleteCustomExercise(id: String) {
-        queries.deleteCustomExercise(id)
+        database.transaction {
+            queries.deleteRoutineExercisesByExerciseId(id)
+            queries.deleteExerciseNote(id)
+            queries.deleteCustomExercise(id)
+        }
     }
 
     fun getAllExerciseNotes(): Map<String, String> {
@@ -750,6 +824,7 @@ class KumaDatabaseRepository(
             .executeAsList()
             .map { it.imagePath }
             .distinct()
+        val customExerciseMediaPaths = getAllCustomExerciseMediaPaths()
         database.transaction {
             queries.clearAllSets()
             queries.clearAllWorkoutExercises()
@@ -776,6 +851,7 @@ class KumaDatabaseRepository(
         }
         aiImagePaths.forEach { deleteAiChatImageFile(it) }
         progressPhotoPaths.forEach { deleteProgressPhotoFile(it) }
+        customExerciseMediaPaths.forEach { PlatformExerciseMediaStorage.deleteMediaFile(it) }
         notifyWidgets()
     }
 
@@ -1103,11 +1179,18 @@ class KumaDatabaseRepository(
 
     fun deleteAiChatMessagesByIds(messageIds: List<String>) {
         if (messageIds.isEmpty()) return
+        val idSet = messageIds.toSet()
+        val candidatePaths = queries.selectAllAiChatMessages()
+            .executeAsList()
+            .filter { it.id in idSet }
+            .flatMap { it.toDomain().effectiveImagePaths }
+            .distinct()
         database.transaction {
             messageIds.forEach { id ->
                 queries.deleteAiChatMessage(id)
             }
         }
+        deleteUnreferencedAiImages(candidatePaths)
     }
 
     fun deleteAiChatThread(threadId: String) {

@@ -881,4 +881,165 @@ class DataBackupManagerTests {
         assertTrue(!workoutsRow.contains(",0,"), "Must never emit fake 0 for nullable numeric cells in: $workoutsRow")
         assertTrue(setsRow.endsWith(","), "Expected empty trailing cell for null rpe in: $setsRow")
     }
+
+    @Test
+    fun testScenarioF_personalExerciseLibraryMediaAndAnimatedGifBackupRestoreRoundTrip() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("kuma_ex_media_backup_test").toFile()
+        try {
+            val mediaDir = java.io.File(tempRoot, "custom_exercise_media").apply { mkdirs() }
+            val testStorage = object : com.bearbones.kumalift.core.media.ExerciseMediaStorage {
+                override fun isManagedCustomMediaPath(path: String?): Boolean =
+                    !path.isNullOrBlank() && path.startsWith(mediaDir.absolutePath)
+
+                override fun readMediaBytes(path: String): ByteArray? {
+                    val f = java.io.File(path)
+                    return if (f.isFile) f.readBytes() else null
+                }
+
+                override fun saveMediaBytes(exerciseId: String, extension: String, bytes: ByteArray): String {
+                    val out = java.io.File(mediaDir, "${exerciseId}_${System.nanoTime()}.$extension")
+                    out.writeBytes(bytes)
+                    return out.absolutePath
+                }
+
+                override fun deleteMediaFile(path: String?): Boolean {
+                    if (path.isNullOrBlank()) return false
+                    return java.io.File(path).delete()
+                }
+
+                override fun listManagedMediaPaths(): Set<String> =
+                    mediaDir.listFiles()?.filter { it.isFile }?.map { it.absolutePath }?.toSet().orEmpty()
+            }
+
+            val mgr = DataBackupManager(repository, mediaStorage = testStorage)
+
+            // Minimal valid animated GIF89a (2 frames) and valid PNG bytes
+            val animatedGifBytes = "GIF89a".encodeToByteArray() + byteArrayOf(
+                0x02, 0x00, 0x02, 0x00, 0x80.toByte(), 0x00, 0x00,
+                0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x00, 0x00, 0x00,
+                0x21, 0xFF.toByte(), 0x0B,
+                0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
+                0x03, 0x01, 0x00, 0x00, 0x00,
+                0x21, 0xF9.toByte(), 0x04, 0x00, 0x0A, 0x00, 0x00, 0x00,
+                0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00,
+                0x21, 0xF9.toByte(), 0x04, 0x00, 0x0A, 0x00, 0x00, 0x00,
+                0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00,
+                0x3B
+            )
+            val pngBytes = byteArrayOf(
+                0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52
+            )
+
+            val gifPath = testStorage.saveMediaBytes("custom_gif_plank", "gif", animatedGifBytes)
+            val pngPath = testStorage.saveMediaBytes("custom_png_sled", "png", pngBytes)
+
+            val gifCustom = Exercise(
+                id = "custom_gif_plank",
+                name = "RKC Plank",
+                primaryMuscle = MuscleGroup.CORE,
+                subMuscle = "Deep Core",
+                secondaryMuscles = listOf(MuscleGroup.ARMS),
+                secondaryMuscleDetails = "Glutes, Lats",
+                equipment = Equipment.BODYWEIGHT,
+                movementType = MovementType.ISOLATION,
+                description = "Maximum full-body tension plank.",
+                instructionSteps = listOf("Brace hard", "Tuck pelvis"),
+                gifUrl = gifPath,
+                thumbnailUrl = gifPath,
+                loggingType = com.bearbones.kumalift.domain.model.ExerciseLoggingType.TIME,
+                isIsometric = true
+            )
+            val pngCustom = Exercise(
+                id = "custom_png_sled",
+                name = "Backward Sled Push",
+                primaryMuscle = MuscleGroup.FULL_BODY,
+                subMuscle = "Quadriceps",
+                equipment = Equipment.OTHER,
+                equipmentDetail = "Drive Sled",
+                movementType = MovementType.COMPOUND,
+                description = "Knee rehab sled push.",
+                instructionSteps = listOf("Lean back", "Drive through toes"),
+                gifUrl = pngPath,
+                thumbnailUrl = pngPath
+            )
+            repository.saveCustomExercise(gifCustom)
+            repository.saveCustomExercise(pngCustom)
+            repository.saveCustomRoutine(
+                RoutineBlueprint(
+                    id = "rt_custom_media_check",
+                    title = "Media Routine",
+                    splitCategory = "Full Body",
+                    muscleFocus = "Core",
+                    exerciseConfigs = listOf(
+                        com.bearbones.kumalift.domain.model.RoutineExerciseConfig(
+                            exercise = gifCustom,
+                            targetSets = 3,
+                            targetReps = null,
+                            targetDurationSeconds = 40
+                        )
+                    )
+                )
+            )
+
+            // Export encrypted .kumalift package
+            val encryptedPkg = mgr.exportPackage(UserSettings(), password = "StrongMediaBackup!1")
+
+            // Verify fail-closed: missing physical media file makes backup throw instead of succeeding silently
+            assertTrue(java.io.File(pngPath).delete())
+            var backupFailedOnMissingMedia = false
+            try {
+                mgr.exportPackage(UserSettings(), password = "StrongMediaBackup!1")
+            } catch (_: com.bearbones.kumalift.core.backup.BackupException) {
+                backupFailedOnMissingMedia = true
+            }
+            assertTrue(backupFailedOnMissingMedia, "Backup MUST fail loudly if custom media file cannot be read")
+
+            // Wipe DB & wipe local media directory (simulating clean fresh device)
+            repository.wipeAllUserData()
+            mediaDir.listFiles()?.forEach { it.delete() }
+            assertEquals(0, repository.getAllCustomExercises().size)
+            assertEquals(0, testStorage.listManagedMediaPaths().size)
+
+            // Restore encrypted backup on clean state
+            val restoreRes = mgr.importBackupPackage(
+                fileBytes = encryptedPkg,
+                mode = ImportMode.REPLACE,
+                currentSettings = UserSettings(),
+                password = "StrongMediaBackup!1"
+            )
+            assertTrue(restoreRes.success, "Restore failed: ${restoreRes.message}")
+            assertEquals(2, restoreRes.exercisesCount)
+
+            val restoredMap = repository.getAllCustomExercises().associateBy { it.id }
+            val restoredGifEx = restoredMap["custom_gif_plank"]
+            val restoredPngEx = restoredMap["custom_png_sled"]
+            assertNotNull(restoredGifEx)
+            assertNotNull(restoredPngEx)
+
+            assertEquals("Maximum full-body tension plank.", restoredGifEx.description)
+            assertEquals(listOf("Brace hard", "Tuck pelvis"), restoredGifEx.instructionSteps)
+            assertEquals(com.bearbones.kumalift.domain.model.ExerciseLoggingType.TIME, restoredGifEx.effectiveLoggingType())
+            assertEquals("Drive Sled", restoredPngEx.equipmentDetail)
+            assertEquals("Quadriceps", restoredPngEx.subMuscle)
+
+            // Verify GIF bytes are intact & animated header preserved verbatim
+            val restoredGifBytes = testStorage.readMediaBytes(restoredGifEx.gifUrl!!)
+            val restoredPngBytes = testStorage.readMediaBytes(restoredPngEx.gifUrl!!)
+            assertNotNull(restoredGifBytes)
+            assertNotNull(restoredPngBytes)
+            assertTrue(animatedGifBytes.contentEquals(restoredGifBytes), "Animated GIF bytes must match verbatim after restore")
+            assertTrue(pngBytes.contentEquals(restoredPngBytes), "PNG image bytes must match verbatim after restore")
+            assertEquals("GIF89a", restoredGifBytes.decodeToString(0, 6))
+
+            // Verify routine resolves restored custom exercise with its new local media path & no built-in duplication
+            val restoredRoutine = repository.getAllCustomRoutines { id ->
+                restoredMap[id] ?: com.bearbones.kumalift.data.local.ExerciseDataset.allExercises.find { it.id == id }
+            }.single { it.id == "rt_custom_media_check" }
+            assertEquals(restoredGifEx.gifUrl, restoredRoutine.effectiveConfigs.single().exercise.gifUrl)
+            assertTrue(restoredMap.keys.none { it in com.bearbones.kumalift.data.local.ExerciseDataset.allExerciseIds })
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

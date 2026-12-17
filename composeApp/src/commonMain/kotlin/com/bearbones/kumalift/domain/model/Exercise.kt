@@ -64,6 +64,7 @@ data class Exercise(
     val movementType: MovementType = MovementType.COMPOUND,
     val level: ExperienceLevel = ExperienceLevel.BEGINNER,
     val instructions: String = "",
+    val description: String = "",
     val instructionSteps: List<String> = emptyList(),
     val defaultIncrementKg: Double = 2.5,
     val currentPrWeightKg: Double? = null,
@@ -92,17 +93,48 @@ data class Exercise(
     fun isIsometricTimed(): Boolean = effectiveLoggingType() == ExerciseLoggingType.TIME
 
     /**
+     * True for user-created exercises in the Personal Exercise Library.
+     */
+    val isCustomExercise: Boolean
+        get() = id.startsWith("custom_")
+
+    /**
+     * True when the exercise references a user-uploaded custom local image/GIF file rather than a built-in dataset asset.
+     */
+    val hasLocalCustomMedia: Boolean
+        get() {
+            val candidate = (gifUrl ?: thumbnailUrl)?.trim().orEmpty()
+            if (candidate.isBlank()) return false
+            return !candidate.startsWith("videos/") &&
+                !candidate.startsWith("images/") &&
+                !candidate.startsWith("anim/") &&
+                !candidate.startsWith("gifs/")
+        }
+
+    fun hasAnimatedCustomMedia(): Boolean {
+        val candidate = (gifUrl ?: thumbnailUrl)?.trim()?.lowercase().orEmpty()
+        return hasLocalCustomMedia && candidate.endsWith(".gif")
+    }
+
+    /**
      * True when the exercise allows switching between 1 or 2 implements per set (DB / KB).
      */
     val allowsMultipleImplements: Boolean
         get() = equipment.allowsMultipleImplements
 
     /**
-     * Resolves pre-fill implement count (1 or 2) from explicit per-exercise override or sensible default.
+     * Resolves pre-fill implement count (1 or 2) from active gym profile limit, explicit per-exercise override,
+     * or sensible default.
      * Exercises with [allowsMultipleImplements] == false always resolve to 1.
+     * When [profileMaxImplementCount] == 1 (single dumbbell / single kettlebell gym profile), defaults to 1.
      */
-    fun defaultImplementCount(lastUsedOverride: Int? = null): Int {
+    fun defaultImplementCount(
+        lastUsedOverride: Int? = null,
+        profileMaxImplementCount: Int? = null
+    ): Int {
         if (!allowsMultipleImplements) return 1
+        val cap = profileMaxImplementCount?.coerceIn(1, 2) ?: 2
+        if (cap == 1) return 1
         lastUsedOverride?.let { return it.coerceIn(1, 2) }
         return resolveDefaultImplementCount(name = name, equipment = equipment)
     }
@@ -168,6 +200,16 @@ data class Exercise(
         s: com.bearbones.kumalift.core.localization.AppStrings? = null,
         defaultSteps: List<String> = emptyList()
     ): List<String> {
+        if (isCustomExercise) {
+            if (instructionSteps.isNotEmpty()) return instructionSteps
+            if (instructions.isNotBlank()) {
+                val lines = instructions.split("\n").map { it.trim().removePrefix("-").trim() }.filter { it.isNotBlank() }
+                if (lines.size > 1) return lines
+                val sentences = instructions.split(Regex("(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotBlank() }
+                return if (sentences.isNotEmpty()) sentences else listOf(instructions.trim())
+            }
+            return emptyList()
+        }
         if (s != null) {
             val localized = com.bearbones.kumalift.data.local.ExerciseDataset.getLocalizedSteps(id, s)
             if (!localized.isNullOrEmpty()) return localized

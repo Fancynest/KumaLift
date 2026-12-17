@@ -208,13 +208,14 @@ fun WorkoutScheduleDialog(
                         style = MaterialTheme.typography.bodySmall.copy(color = colors.textSecondary)
                     )
                 } else {
-                    LazyColumn(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp),
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(availableRoutines, key = { it.id }) { routine ->
+                        availableRoutines.forEach { routine ->
                             val isSelected = (routine.id == selectedRoutineId)
                             val itemBorder = if (isSelected) colors.accentFill else colors.border
                             val itemBg = if (isSelected) colors.accentTint else colors.surfaceVariant

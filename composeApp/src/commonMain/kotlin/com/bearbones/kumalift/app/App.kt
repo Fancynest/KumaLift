@@ -143,7 +143,8 @@ private object AppGraphCache {
             databaseRepo = deps.databaseRepo,
             calculationSettingsProvider = { deps.settingsRepository.settings.value.calculations },
             dateFormatProvider = { deps.settingsRepository.settings.value.units.dateFormat },
-            languageProvider = { deps.settingsRepository.settings.value.appearance.language }
+            languageProvider = { deps.settingsRepository.settings.value.appearance.language },
+            bodyweightKgProvider = { deps.settingsRepository.settings.value.profile.bodyweightKg }
         )
         val photoRepo = ProgressPhotoRepository(
             initialPhotos = deps.databaseRepo.getAllProgressPhotos(),
@@ -166,7 +167,8 @@ private object AppGraphCache {
             bodyweightKgProvider = { deps.settingsRepository.settings.value.profile.bodyweightKg },
             onUpdateExerciseImplementCount = { exerciseId, count ->
                 deps.settingsRepository.setExerciseImplementCount(exerciseId, count)
-            }
+            },
+            equipmentSettingsProvider = { deps.settingsRepository.settings.value.equipment }
         )
         val geminiClient = GeminiApiClient()
         val executor = KumaAiToolExecutor(
@@ -217,7 +219,17 @@ fun App() {
     }
     val loadedGraph = graph
     if (loadedGraph == null) {
-        Box(modifier = Modifier.fillMaxSize().background(KumaColors.CanvasLowest))
+        KumaLiftTheme {
+            Box(
+                modifier = Modifier.fillMaxSize().background(LocalKumaColors.current.canvas),
+                contentAlignment = Alignment.Center
+            ) {
+                com.bearbones.kumalift.core.designsystem.KumaLoadingIndicator(
+                    size = 80.dp,
+                    contentDescription = resolveAppStrings(AppLanguage.SYSTEM).appName
+                )
+            }
+        }
         return
     }
     AppContent(loadedGraph)
@@ -379,10 +391,12 @@ private fun AppContent(graph: AppGraph) {
     }
 
     val originRegistry = remember { KumaOriginRegistry() }
+    val celebrationController = remember { com.bearbones.kumalift.core.designsystem.KumaCelebrationController() }
 
     CompositionLocalProvider(
         LocalStrings provides appStrings,
-        LocalKumaOriginRegistry provides originRegistry
+        LocalKumaOriginRegistry provides originRegistry,
+        com.bearbones.kumalift.core.designsystem.LocalKumaCelebrationController provides celebrationController
     ) {
         KumaLiftTheme(
             theme = settings.appearance.theme,
@@ -435,13 +449,20 @@ private fun AppContent(graph: AppGraph) {
                     ) {
                     val startTodayOrFreestyle: () -> Unit = {
                         if (workoutRepository.activeWorkout.value == null) {
-                            val nowDt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-                            val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
-                            val todayRoutine = routineRepository.routines.value.firstOrNull {
-                                it.scheduledDays.contains(todayDayOfWeek)
-                            }
+                            val plan = com.bearbones.kumalift.domain.model.WorkoutWidgetSnapshotCalculator.resolveTodayPlan(
+                                programs = trainingProgramRepository.programs.value,
+                                routines = routineRepository.routines.value,
+                                scheduledEvents = workoutScheduleRepository.events.value,
+                                strings = appStrings,
+                                nowEpochMs = Clock.System.now().toEpochMilliseconds()
+                            )
+                            val todayRoutine = plan.routine
                             if (todayRoutine != null) {
-                                workoutRepository.startWorkoutFromRoutine(todayRoutine)
+                                workoutRepository.startWorkoutFromRoutine(
+                                    routine = todayRoutine,
+                                    prefillSource = settings.logging.prefillSource,
+                                    scheduledEventId = plan.scheduledEventId
+                                )
                             } else {
                                 workoutRepository.startEmptyWorkout(appStrings.freestyleWorkoutName)
                             }
@@ -673,6 +694,13 @@ private fun AppContent(graph: AppGraph) {
                                                 if (activeWorkout != null) {
                                                     navigator.push(Overlay.ActiveLogger)
                                                 }
+                                            },
+                                            onCustomExerciseMutated = { updatedExercise ->
+                                                routineRepository.reloadFromDatabase { id -> exerciseRepository.getExerciseById(id) }
+                                                workoutRepository.refreshActiveExerciseMetadata(updatedExercise)
+                                            },
+                                            onDeleteCustomExercise = {
+                                                routineRepository.reloadFromDatabase { id -> exerciseRepository.getExerciseById(id) }
                                             }
                                         )
                                         Tab.PROGRESS -> ProgressAnalyticsScreen(
@@ -913,6 +941,10 @@ private fun AppContent(graph: AppGraph) {
                             }
                         }
                     }
+
+                    com.bearbones.kumalift.core.designsystem.KumaCelebrationOverlay(
+                        controller = celebrationController
+                    )
             }
             }
         }

@@ -60,6 +60,8 @@ import com.bearbones.kumalift.core.designsystem.KumaBadge
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaLottie
+import com.bearbones.kumalift.core.designsystem.KumaLottieAsset
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
@@ -115,7 +117,15 @@ fun WorkoutSummaryScreen(
     val setsFormatted = "$completedSets / $totalSets"
     val setsSubtext = if (totalSets > 0) s.completedPercent((completedSets * 100) / totalSets) else "—"
 
-    val restSec = settings?.logging?.restTimerDefaultSec ?: 90
+    val configuredRest = workout?.exercises
+        ?.flatMap { ex -> ex.sets.mapNotNull { it.restTimerSeconds ?: ex.restTimerSeconds } }
+        ?.filter { it > 0 }
+        .orEmpty()
+    val restSec = if (configuredRest.isNotEmpty()) {
+        configuredRest.average().toInt()
+    } else {
+        settings?.logging?.restTimerDefaultSec ?: 90
+    }
     val restFormatted = s.secondsShort(restSec)
 
     val prSets = workout?.exercises?.flatMap { ex -> ex.sets.filter { it.isPr }.map { ex to it } } ?: emptyList()
@@ -192,12 +202,14 @@ fun WorkoutSummaryScreen(
                         backgroundColor = KumaColors.SurfaceContainerLow,
                         cornerRadius = 18.dp
                     ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Box(
                                     modifier = Modifier
                                         .clip(PillShape)
@@ -212,23 +224,30 @@ fun WorkoutSummaryScreen(
                                         )
                                     )
                                 }
-                            }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
 
-                            Text(
-                                text = workout?.title ?: s.workoutCompletedTitle,
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontSize = 28.sp
+                                Text(
+                                    text = workout?.title ?: s.workoutCompletedTitle,
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontSize = 28.sp
+                                    )
                                 )
-                            )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
 
-                            Text(
-                                text = "${s.todaySummaryPrefix} · $durationFormatted",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = KumaColors.TextMuted
+                                Text(
+                                    text = "${s.todaySummaryPrefix} · $durationFormatted",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = KumaColors.TextMuted
+                                )
+                            }
+                            KumaLottie(
+                                asset = KumaLottieAsset.WORKOUT_COMPLETE,
+                                modifier = Modifier.size(64.dp),
+                                isPlaying = true,
+                                loop = false,
+                                contentDescription = s.workoutCompletedTitle
                             )
                         }
                     }
@@ -417,8 +436,9 @@ fun WorkoutSummaryScreen(
                                     ) {
                                         val barColors = listOf(
                                             KumaColors.ElectricLime,
-                                            KumaColors.SurfaceContainerHigh,
-                                            KumaColors.SecondaryContainer
+                                            colors.info,
+                                            colors.warning,
+                                            colors.surfaceBright
                                         )
                                         val totalDisplayedPct = muscleMap.sumOf { it.second }.coerceAtLeast(1)
                                         for ((idx, pair) in muscleMap.withIndex()) {
@@ -427,7 +447,7 @@ fun WorkoutSummaryScreen(
                                                 modifier = Modifier
                                                     .weight(weightFraction)
                                                     .fillMaxSize()
-                                                    .background(barColors.getOrElse(idx) { KumaColors.SurfaceContainerHighest })
+                                                    .background(barColors.getOrElse(idx) { colors.surfaceBright })
                                             )
                                         }
                                     }

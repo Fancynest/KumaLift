@@ -69,6 +69,7 @@ import com.bearbones.kumalift.core.designsystem.HeroButtonShape
 import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaEmptyStateBear
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaOriginKeys
@@ -107,6 +108,7 @@ import com.bearbones.kumalift.domain.model.WeeklyAdherenceCalculator
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.localizedRpeTier
 import com.bearbones.kumalift.domain.model.localizedTitle
+import com.bearbones.kumalift.domain.model.WorkoutWidgetSnapshotCalculator
 import com.bearbones.kumalift.domain.model.resolveWeeklyTargetDays
 import com.bearbones.kumalift.features.calendar.WorkoutCalendarSection
 import com.bearbones.kumalift.features.mesocycle.NewMesocycleDialog
@@ -124,7 +126,8 @@ import kotlinx.datetime.toLocalDateTime
 
 private data class ScheduledProgramItem(
     val program: TrainingProgram,
-    val scheduledRoutine: RoutineBlueprint?
+    val scheduledRoutine: RoutineBlueprint?,
+    val scheduledEventId: String? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -172,9 +175,29 @@ fun HomeScreen(
     val nowDt = remember(nowInstant, tz) { nowInstant.toLocalDateTime(tz) }
     val todayDayOfWeek = nowDt.dayOfWeek.ordinal + 1
 
-    val todayScheduledPrograms = remember(programs, routines, todayDayOfWeek) {
+    val todayScheduledPrograms = remember(programs, routines, scheduledEvents, todayDayOfWeek, nowInstant, tz, s) {
+        val primaryPlan = WorkoutWidgetSnapshotCalculator.resolveTodayPlan(
+            programs = programs,
+            routines = routines,
+            scheduledEvents = scheduledEvents,
+            strings = s,
+            nowEpochMs = nowInstant.toEpochMilliseconds(),
+            timeZone = tz
+        )
+        val explicitEventItem = if (primaryPlan.scheduledEventId != null && primaryPlan.routine != null) {
+            val parentProgram = programs.find { it.id == primaryPlan.routine.programId }
+                ?: programs.firstOrNull()
+                ?: TrainingProgram.DEFAULT_HYPERTROPHY
+            ScheduledProgramItem(
+                program = parentProgram,
+                scheduledRoutine = primaryPlan.routine,
+                scheduledEventId = primaryPlan.scheduledEventId
+            )
+        } else null
+
         val routinesScheduledToday = routines.filter { routine ->
-            routine.scheduledDays.contains(todayDayOfWeek)
+            routine.scheduledDays.contains(todayDayOfWeek) &&
+                routine.id != explicitEventItem?.scheduledRoutine?.id
         }
         val routineScheduledItems = routinesScheduledToday.map { routine ->
             val parentProgram = programs.find { it.id == routine.programId }
@@ -183,7 +206,7 @@ fun HomeScreen(
             ScheduledProgramItem(program = parentProgram, scheduledRoutine = routine)
         }
 
-        val includedProgramIds = routineScheduledItems.map { it.program.id }.toSet()
+        val includedProgramIds = (listOfNotNull(explicitEventItem) + routineScheduledItems).map { it.program.id }.toSet()
         val fallbackPrograms = com.bearbones.kumalift.domain.model.fallbackActiveDaysPrograms(programs, routines)
         val otherActivePrograms = fallbackPrograms.filter { program ->
             !includedProgramIds.contains(program.id) &&
@@ -198,7 +221,7 @@ fun HomeScreen(
             }
         }
 
-        routineScheduledItems + otherActivePrograms
+        listOfNotNull(explicitEventItem) + routineScheduledItems + otherActivePrograms
     }
 
     val nextScheduledItem = remember(programs, routines, todayDayOfWeek, todayScheduledPrograms) {
@@ -289,15 +312,11 @@ fun HomeScreen(
 
     val weekVolDisplay = UnitConverters.toDisplayWeight(thisWeekVolumeKg, settings.units.weightUnit)
     val weekVolStatValue = remember(weekVolDisplay, language) {
-        if (weekVolDisplay >= 10_000.0) {
-            "${NumberFormatUtils.formatDecimal(weekVolDisplay / 1000.0, language, decimals = 1, trimTrailingZeros = true)}k"
-        } else {
-            NumberFormatUtils.formatIntegerWithSeparators(weekVolDisplay.roundToLong(), language)
-        }
+        NumberFormatUtils.formatCompactVolume(weekVolDisplay.roundToLong(), language)
     }
 
     val targetWeeklyDays = weekSummary.targetWeeklyDays
-    val weekWorkoutsCount = weekSummary.completedSessionsCount
+    val weekWorkoutsCount = weekSummary.completedDaysCount
     val targetPct = weekSummary.adherencePct
 
     var bannerDismissedByUser by remember { mutableStateOf(false) }
@@ -492,7 +511,10 @@ fun HomeScreen(
                                     val launchAction = {
                                         trainingProgramRepository?.setActiveProgramId(program.id)
                                         if (routine != null) {
-                                            workoutRepository.startWorkoutFromRoutine(routine)
+                                            workoutRepository.startWorkoutFromRoutine(
+                                                routine = routine,
+                                                scheduledEventId = item.scheduledEventId
+                                            )
                                         } else {
                                             workoutRepository.startEmptyWorkout(s.freestyleWorkoutName)
                                         }
@@ -580,7 +602,7 @@ fun HomeScreen(
                     val daysDone = dayIndices.map { dayNum ->
                         thisWeekWorkouts.any { w ->
                             val wDt = Instant.fromEpochMilliseconds(w.startTimeEpochMs)
-                                .toLocalDateTime(TimeZone.currentSystemDefault())
+                                .toLocalDateTime(tz)
                             (wDt.dayOfWeek.ordinal + 1) == dayNum
                         }
                     }
@@ -999,11 +1021,17 @@ fun HomeScreen(
                                             .padding(vertical = 20.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = if (completedWorkouts.isNotEmpty()) s.noRecentWorkoutsLastMonth else s.noRecentWorkouts,
-                                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary),
-                                            textAlign = TextAlign.Center
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            KumaEmptyStateBear(size = 76.dp)
+                                            Text(
+                                                text = if (completedWorkouts.isNotEmpty()) s.noRecentWorkoutsLastMonth else s.noRecentWorkouts,
+                                                style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary),
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
                                     }
                                     HairlineDivider()
                                 }
@@ -1185,6 +1213,7 @@ fun HomeScreen(
                 message = s.cancelWorkoutDialogMessage,
                 confirmText = s.startWorkoutButton,
                 cancelText = s.cancel,
+                isDestructive = false,
                 onConfirm = {
                     pendingStartWorkoutAction = null
                     launchAction()

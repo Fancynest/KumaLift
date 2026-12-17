@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
+import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaUnderlineTabRow
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -96,8 +98,9 @@ fun AnatomyBodyHighlighter(
         MuscleVolumeStatus.OVERTRAINED -> colors.error
     }
 
-    val totalWeeklySets = statsMap.values.sumOf { it.weeklySets }
-    val optimalCount = statsMap.values.count { it.status == MuscleVolumeStatus.OPTIMAL }
+    val visibleStats = muscleList.mapNotNull { statsMap[it] }
+    val totalWeeklySets = visibleStats.sumOf { it.weeklySets }
+    val optimalCount = visibleStats.count { it.status == MuscleVolumeStatus.OPTIMAL }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -163,15 +166,15 @@ fun AnatomyBodyHighlighter(
                         }
                     }
                 ) {
-                    Text(
+                    KumaFitText(
                         text = muscle.label(s),
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        minFontSize = 10.sp,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) colors.accentText else colors.textPrimary
                         ),
-                        modifier = Modifier.width(92.dp)
+                        modifier = Modifier.widthIn(min = 68.dp, max = 104.dp)
                     )
 
                     Box(
@@ -193,10 +196,10 @@ fun AnatomyBodyHighlighter(
                         }
                     }
 
-                    Text(
+                    KumaFitText(
                         text = "${mStat.weeklySets} / ${mStat.landmark.mavMin}–${mStat.landmark.mavMax}",
                         maxLines = 1,
-                        softWrap = false,
+                        minFontSize = 9.sp,
                         textAlign = TextAlign.End,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFeatureSettings = "tnum",

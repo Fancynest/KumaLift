@@ -1,12 +1,6 @@
 package com.bearbones.kumalift.features.ai
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import androidx.compose.foundation.background
@@ -153,6 +147,8 @@ import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.toGlassPalette
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
+import com.bearbones.kumalift.core.designsystem.KumaLottie
+import com.bearbones.kumalift.core.designsystem.KumaLottieAsset
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedIcon
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.KumaSwitch
@@ -183,6 +179,7 @@ import com.bearbones.kumalift.domain.ai.AiOperationPreviewDetail
 import com.bearbones.kumalift.domain.ai.AiProactiveSuggestion
 import com.bearbones.kumalift.domain.ai.AiProposalStatus
 import com.bearbones.kumalift.domain.ai.AiProposedOperation
+import com.bearbones.kumalift.domain.ai.AiSetPreview
 import com.bearbones.kumalift.domain.ai.AiTaskExecutionSummary
 import com.bearbones.kumalift.domain.ai.AiTaskStatus
 import com.bearbones.kumalift.domain.ai.AiWebSource
@@ -539,10 +536,12 @@ fun KumaAiChatScreen(
                                     )
                                 )
                             } else {
-                                KumaLogoMark(
-                                    modifier = Modifier.size(64.dp),
-                                    accentColor = colors.accentFill,
-                                    darkColor = colors.canvas
+                                KumaLottie(
+                                    asset = KumaLottieAsset.AI_HERO,
+                                    modifier = Modifier.size(76.dp),
+                                    isPlaying = true,
+                                    loop = false,
+                                    contentDescription = null
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
@@ -1919,59 +1918,19 @@ private fun AssistantThinkingBubble(
     statusLabel: String
 ) {
     val colors = LocalKumaColors.current
-    val reducedMotion = LocalKumaReducedMotion.current
-    val (dot1, dot2, dot3) = if (reducedMotion) {
-        Triple(0.85f, 0.85f, 0.85f)
-    } else {
-        val transition = rememberInfiniteTransition()
-        val a1 by transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            )
-        )
-        val a2 by transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 550, delayMillis = 150, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            )
-        )
-        val a3 by transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 550, delayMillis = 300, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            )
-        )
-        Triple(a1, a2, a3)
-    }
 
     Row(
         modifier = Modifier.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        KumaLogoMark(
-            modifier = Modifier.size(24.dp),
-            accentColor = colors.accentFill,
-            darkColor = colors.canvas
+        KumaLottie(
+            asset = KumaLottieAsset.AI_THINKING,
+            modifier = Modifier.size(34.dp),
+            isPlaying = true,
+            loop = true,
+            contentDescription = statusLabel
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf(dot1, dot2, dot3).forEach { alphaVal ->
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .alpha(alphaVal)
-                        .clip(CircleShape)
-                        .background(colors.accentText)
-                )
-            }
-        }
         Text(
             text = statusLabel,
             maxLines = 1,
@@ -2774,7 +2733,7 @@ private fun ExerciseComparisonBlock(
                     NumberFormatUtils.formatWeight(it, weightUnit, language)
                 }
                 Text(
-                    text = s.aiPreviewSetLine(setCfg.setNumber, setCfg.reps, setW),
+                    text = formatAiSetPreviewLine(setCfg, setW, s),
                     style = MaterialTheme.typography.labelSmall.copy(color = colors.textSubtle)
                 )
             }
@@ -2856,7 +2815,7 @@ private fun ExercisePreviewSummaryRow(
                         NumberFormatUtils.formatWeight(it, weightUnit, language)
                     }
                     Text(
-                        text = s.aiPreviewSetLine(setCfg.setNumber, setCfg.reps, setW),
+                        text = formatAiSetPreviewLine(setCfg, setW, s),
                         style = MaterialTheme.typography.labelSmall.copy(color = colors.textSubtle)
                     )
                 }
@@ -2886,13 +2845,31 @@ private fun formatExerciseCategoryLine(
     return listOfNotNull(muscle, equip).joinToString(" · ")
 }
 
+private fun formatAiSetPreviewLine(
+    setCfg: AiSetPreview,
+    weightText: String?,
+    s: com.bearbones.kumalift.core.localization.AppStrings
+): String {
+    val dur = setCfg.durationSeconds
+    return if (dur != null && dur > 0) {
+        "${s.setColumnHeader} ${setCfg.setNumber}: ${s.secondsShort(dur)}" + (weightText?.let { " × $it" } ?: "")
+    } else {
+        s.aiPreviewSetLine(setCfg.setNumber, setCfg.reps, weightText)
+    }
+}
+
 private fun formatExerciseConfigLine(
     item: AiExercisePreviewItem,
     weightUnit: WeightUnit,
     language: AppLanguage,
     s: com.bearbones.kumalift.core.localization.AppStrings
 ): String {
-    val setsReps = s.aiPreviewSetsRepsFormat(item.sets, item.reps)
+    val dur = item.durationSeconds
+    val setsReps = if (dur != null && dur > 0) {
+        "${item.sets} × ${s.secondsShort(dur)}"
+    } else {
+        s.aiPreviewSetsRepsFormat(item.sets, item.reps)
+    }
     val loadText = item.weightKg?.takeIf { it > 0.0 }?.let {
         NumberFormatUtils.formatWeight(it, weightUnit, language)
     }
@@ -2915,7 +2892,7 @@ internal data class AssistantRichContent(
 )
 
 private fun isSupportedWebUrl(url: String): Boolean =
-    url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+    com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl(url) == null
 
 private fun isSupportedDisplayImageUrl(url: String): Boolean =
     isSupportedWebUrl(url) || url.startsWith("file:///android_asset/", ignoreCase = true)

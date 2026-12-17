@@ -214,19 +214,14 @@ fun MuscleRecoveryDetailDialog(
         },
         containerColor = colors.surface,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = if (selectedTab == 0) s.muscleRecoveryTitle else s.muscleVolumeIntelligenceTitle,
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        color = colors.textPrimary
-                    )
+            Text(
+                text = if (selectedTab == 0) s.muscleRecoveryTitle else s.muscleVolumeIntelligenceTitle,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    color = colors.textPrimary
                 )
-                KumaUnderlineTabRow(
-                    labels = listOf(s.muscleRecoveryTitle, s.muscleVolumeIntelligenceTitle),
-                    selectedIndex = selectedTab,
-                    onSelect = { selectedTab = it }
-                )
-            }
+            )
         },
         text = {
             Column(
@@ -235,6 +230,11 @@ fun MuscleRecoveryDetailDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                KumaUnderlineTabRow(
+                    labels = listOf(s.muscleRecoveryTitle, s.muscleVolumeIntelligenceTitle),
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
                 if (selectedTab == 1) {
                     AnatomyBodyHighlighter(statsMap = volumeStats)
                 } else {

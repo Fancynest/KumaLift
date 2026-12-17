@@ -139,8 +139,10 @@ enum class AiExerciseDiffStatus {
 data class AiSetPreview(
     val setNumber: Int,
     val reps: Int,
+    val durationSeconds: Int? = null,
     val weightKg: Double? = null,
-    val restSeconds: Int = 75
+    val restSeconds: Int = 75,
+    val implementCount: Int = 1
 )
 
 @Serializable
@@ -151,6 +153,8 @@ data class AiExercisePreviewItem(
     val equipmentCode: String = "",
     val sets: Int,
     val reps: Int,
+    val durationSeconds: Int? = null,
+    val implementCount: Int = 1,
     val weightKg: Double? = null,
     val restSeconds: Int = 75,
     val setDetails: List<AiSetPreview> = emptyList()

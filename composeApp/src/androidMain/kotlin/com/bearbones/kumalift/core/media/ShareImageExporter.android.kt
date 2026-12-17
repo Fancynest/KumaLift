@@ -121,36 +121,43 @@ actual object ShareImageExporter {
         val context = AndroidAppProvider.appContext ?: return false
         return withContext(Dispatchers.IO) {
             try {
-                val androidBitmap = toSoftwareArgb8888(bitmap.asAndroidBitmap())
-                val dir = File(context.cacheDir, SHARE_EXPORT_CACHE_DIR).apply { mkdirs() }
-                val fileName = buildShareExportFileName(filePrefix, currentEpochMillis())
-                val outFile = File(dir, fileName)
-                FileOutputStream(outFile).use { stream ->
-                    if (!androidBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                        throw IllegalStateException("PNG compression returned false")
+                val sourceBitmap = bitmap.asAndroidBitmap()
+                val androidBitmap = toSoftwareArgb8888(sourceBitmap)
+                try {
+                    val dir = File(context.cacheDir, SHARE_EXPORT_CACHE_DIR).apply { mkdirs() }
+                    val fileName = buildShareExportFileName(filePrefix, currentEpochMillis())
+                    val outFile = File(dir, fileName)
+                    FileOutputStream(outFile).use { stream ->
+                        if (!androidBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                            throw IllegalStateException("PNG compression returned false")
+                        }
+                        stream.flush()
                     }
-                    stream.flush()
+                    cleanupOldSharedImages(maxKeep = 20)
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        outFile
+                    )
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    withContext(Dispatchers.Main) {
+                        context.startActivity(chooser)
+                    }
+                    true
+                } finally {
+                    if (androidBitmap !== sourceBitmap && !androidBitmap.isRecycled) {
+                        androidBitmap.recycle()
+                    }
                 }
-                cleanupOldSharedImages(maxKeep = 20)
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    outFile
-                )
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/png"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                withContext(Dispatchers.Main) {
-                    context.startActivity(chooser)
-                }
-                true
-            } catch (e: Exception) {
-                KumaLogger.w("ShareImageExporter", "Failed sharing PNG image: ${e.message}")
+            } catch (t: Throwable) {
+                KumaLogger.w("ShareImageExporter", "Failed sharing PNG image: ${t.message}")
                 false
             }
         }
@@ -167,33 +174,40 @@ actual object ShareImageExporter {
         return withContext(Dispatchers.IO) {
             var insertedUri: Uri? = null
             try {
-                val androidBitmap = toSoftwareArgb8888(bitmap.asAndroidBitmap())
-                val fileName = buildShareExportFileName(filePrefix, currentEpochMillis())
-                val resolver = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/KumaLift")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return@withContext ShareSaveStatus.ERROR_WRITE
-                insertedUri = uri
-
-                resolver.openOutputStream(uri)?.use { stream ->
-                    if (!androidBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                        throw IllegalStateException("PNG compression failed")
+                val sourceBitmap = bitmap.asAndroidBitmap()
+                val androidBitmap = toSoftwareArgb8888(sourceBitmap)
+                try {
+                    val fileName = buildShareExportFileName(filePrefix, currentEpochMillis())
+                    val resolver = context.contentResolver
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/KumaLift")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
-                    stream.flush()
-                } ?: throw IllegalStateException("Cannot open MediaStore output stream")
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: return@withContext ShareSaveStatus.ERROR_WRITE
+                    insertedUri = uri
 
-                val doneValues = ContentValues().apply {
-                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.openOutputStream(uri)?.use { stream ->
+                        if (!androidBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                            throw IllegalStateException("PNG compression failed")
+                        }
+                        stream.flush()
+                    } ?: throw IllegalStateException("Cannot open MediaStore output stream")
+
+                    val doneValues = ContentValues().apply {
+                        put(MediaStore.Images.Media.IS_PENDING, 0)
+                    }
+                    resolver.update(uri, doneValues, null, null)
+                    ShareSaveStatus.SUCCESS
+                } finally {
+                    if (androidBitmap !== sourceBitmap && !androidBitmap.isRecycled) {
+                        androidBitmap.recycle()
+                    }
                 }
-                resolver.update(uri, doneValues, null, null)
-                ShareSaveStatus.SUCCESS
-            } catch (e: Exception) {
-                KumaLogger.w("ShareImageExporter", "Failed saving PNG to gallery: ${e.message}")
+            } catch (t: Throwable) {
+                KumaLogger.w("ShareImageExporter", "Failed saving PNG to gallery: ${t.message}")
                 insertedUri?.let { uri ->
                     try {
                         context.contentResolver.delete(uri, null, null)
@@ -245,8 +259,8 @@ actual object ShareImageExporter {
             val raw = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return@withContext null
             val rotated = applyExifOrientationIfNeeded(file.absolutePath, raw)
             rotated.asImageBitmap()
-        } catch (e: Exception) {
-            KumaLogger.w("ShareImageExporter", "Failed decoding share photo: ${e.message}")
+        } catch (t: Throwable) {
+            KumaLogger.w("ShareImageExporter", "Failed decoding share photo: ${t.message}")
             null
         }
     }
@@ -256,18 +270,34 @@ actual object ShareImageExporter {
     ): Map<String, ImageBitmap> = withContext(Dispatchers.IO) {
         val context = AndroidAppProvider.appContext ?: return@withContext emptyMap()
         val result = mutableMapOf<String, ImageBitmap>()
-        val opts = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
         assetPaths.distinct().filter { it.isNotBlank() }.forEach { rawPath ->
-            val normalized = rawPath.removePrefix("/")
             try {
-                context.assets.open(normalized).use { stream ->
-                    BitmapFactory.decodeStream(stream, null, opts)?.let { bmp ->
+                val localFile = File(rawPath.removePrefix("file://").trim())
+                if (localFile.isFile && localFile.canRead()) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(localFile.absolutePath, bounds)
+                    var sample = 1
+                    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (longest / sample > 256) sample *= 2
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    BitmapFactory.decodeFile(localFile.absolutePath, opts)?.let { bmp ->
                         result[rawPath] = bmp.asImageBitmap()
                     }
+                } else {
+                    val normalized = rawPath.removePrefix("/")
+                    val opts = BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    context.assets.open(normalized).use { stream ->
+                        BitmapFactory.decodeStream(stream, null, opts)?.let { bmp ->
+                            result[rawPath] = bmp.asImageBitmap()
+                        }
+                    }
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // Skip missing or unsupported asset gracefully; UI falls back to muscle icon
             }
         }

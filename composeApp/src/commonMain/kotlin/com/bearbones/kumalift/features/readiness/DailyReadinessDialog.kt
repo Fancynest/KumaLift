@@ -418,17 +418,19 @@ private fun ReadinessPillarRow(
                         )
                     }
 
-                    Text(
+                    com.bearbones.kumalift.core.designsystem.KumaFitText(
                         text = indicator ?: "",
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 1,
+                        minFontSize = 6.sp,
+                        allowTighterTracking = true,
+                        textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = if (isSelected) colors.accentText else colors.textSecondary,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             fontSize = 9.sp,
                             letterSpacing = 0.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
+                        )
                     )
                 }
             }

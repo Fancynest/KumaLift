@@ -11,6 +11,7 @@ import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.OneRepMaxFormula
 import com.bearbones.kumalift.domain.model.PlateCalculator
+import com.bearbones.kumalift.domain.model.PlateItem
 import com.bearbones.kumalift.domain.model.PrMetricType
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.SetLog
@@ -460,19 +461,17 @@ class WorkoutLogicTests {
     }
 
     @Test
-    fun testPlateCalculatorSupportsImperialPlatesPalette() {
-        val calc = PlateCalculator.calculate(
-            targetWeightKg = 225.0,
-            barWeightKg = 45.0,
-            availablePlatesKg = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5),
-            useImperialPalette = true
+    fun testPlateCalculatorSupportsImperialPlatesInventory() {
+        val calc = PlateCalculator.calculateWithInventory(
+            targetWeight = 225.0,
+            barWeight = 45.0,
+            plateInventory = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5).map { PlateItem(it, enabled = true) }
         )
         assertTrue(calc.isExactMatch)
         assertEquals(90.0, calc.weightPerSideKg, 0.001)
         assertEquals(1, calc.platesPerSide.size)
         assertEquals(45.0, calc.platesPerSide.first().weightKg)
         assertEquals(2, calc.platesPerSide.first().countPerSide)
-        assertEquals(0xFF1E88E5, calc.platesPerSide.first().hexColor)
     }
 
     @Test
@@ -599,5 +598,39 @@ class WorkoutLogicTests {
             0.001
         )
         assertEquals(2205L, com.bearbones.kumalift.core.util.UnitConverters.toDisplayVolume(1000.0, com.bearbones.kumalift.domain.model.WeightUnit.LB))
+    }
+
+    @Test
+    fun testFinishWorkoutWithRequireCompletedSetsBlocksEmptyAndUncheckedSessions() {
+        val prRepo = PersonalRecordRepository()
+        val workoutRepo = WorkoutRepository(prRepository = prRepo)
+        val bench = Exercise(
+            id = "ex_empty_guard",
+            name = "Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+
+        // 1. Freestyle workout with 0 exercises cannot finish when completed sets are required
+        workoutRepo.startEmptyWorkout("Freestyle Workout")
+        assertNull(workoutRepo.finishWorkout(requireCompletedSets = true))
+        assertNotNull(workoutRepo.activeWorkout.value)
+        assertTrue(workoutRepo.completedWorkouts.value.isEmpty())
+
+        // 2. Exercise added but 0 checked sets is also blocked without discarding entered work
+        workoutRepo.addExerciseToActiveWorkout(bench)
+        val we = workoutRepo.activeWorkout.value!!.exercises.single()
+        assertNull(workoutRepo.finishWorkout(requireCompletedSets = true))
+        assertNotNull(workoutRepo.activeWorkout.value)
+        assertTrue(workoutRepo.completedWorkouts.value.isEmpty())
+
+        // 3. Completing >= 1 set allows finishing cleanly
+        workoutRepo.toggleSetCompletion(we.id, we.sets.first().id) {}
+        val finished = workoutRepo.finishWorkout(requireCompletedSets = true)
+        assertNotNull(finished)
+        assertNull(workoutRepo.activeWorkout.value)
+        assertEquals(1, workoutRepo.completedWorkouts.value.size)
+        assertEquals(1, finished.totalCompletedSets)
     }
 }

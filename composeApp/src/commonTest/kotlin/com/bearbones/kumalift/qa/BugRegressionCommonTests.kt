@@ -1,12 +1,33 @@
 package com.bearbones.kumalift.qa
 
 import com.bearbones.kumalift.core.localization.EnStrings
+import kotlinx.datetime.toInstant
 import com.bearbones.kumalift.core.localization.IdStrings
+import com.bearbones.kumalift.core.localization.localizedEquipmentDetail
+import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
+import com.bearbones.kumalift.core.localization.localizedSecondaryMuscles
+import com.bearbones.kumalift.core.localization.routineRestBadgeLabel
 import com.bearbones.kumalift.core.timer.RestTimer
 import com.bearbones.kumalift.core.util.OneRepMaxCalculator
 import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.data.local.ExerciseDataset
+import com.bearbones.kumalift.data.local.SeedData
 import com.bearbones.kumalift.data.local.SettingsMigration
+import com.bearbones.kumalift.data.repository.DailyReadinessRepository
+import com.bearbones.kumalift.data.repository.ExerciseRepository
+import com.bearbones.kumalift.data.repository.MesocycleRepository
+import com.bearbones.kumalift.data.repository.PersonalRecordRepository
+import com.bearbones.kumalift.data.repository.RoutineRepository
+import com.bearbones.kumalift.data.repository.SettingsRepository
+import com.bearbones.kumalift.data.repository.TrainingProgramRepository
+import com.bearbones.kumalift.data.repository.WorkoutRepository
+import com.bearbones.kumalift.data.repository.WorkoutScheduleRepository
+import com.bearbones.kumalift.domain.ai.AiActionType
+import com.bearbones.kumalift.domain.ai.AiOperationKind
+import com.bearbones.kumalift.domain.ai.AiProposedOperation
+import com.bearbones.kumalift.domain.ai.KumaAiToolSessionState
+import com.bearbones.kumalift.domain.model.ProgressionAdvice
+import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.CalculationSettings
 import com.bearbones.kumalift.domain.model.Equipment
@@ -38,10 +59,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -106,7 +131,7 @@ class BugRegressionCommonTests {
             timeZone = TimeZone.UTC
         ) as WorkoutWidgetSnapshot.Idle
 
-        assertEquals(adherence.completedSessionsCount, snapshot.weeklyCompletedWorkouts)
+        assertEquals(adherence.completedDaysCount, snapshot.weeklyCompletedWorkouts)
         assertEquals(adherence.targetWeeklyDays, snapshot.weeklyTargetWorkouts)
         assertEquals(0, snapshot.weeklyCompletedWorkouts, "BUG-010: future workouts must not inflate current week count")
         assertTrue(snapshot.weeklyDays.none { it.isCompleted }, "BUG-010: future workouts must not mark current weekday dots done")
@@ -1892,5 +1917,659 @@ class BugRegressionCommonTests {
         assertEquals("Otomatis", IdStrings.dateFormatAutoLabel)
         assertEquals("DD/MM", EnStrings.dateFormatDmyLabel)
         assertEquals("Tgl/Bln", IdStrings.dateFormatDmyLabel)
+    }
+
+    @Test
+    fun dynamicRoutineRestBadgeLabel_distinguishesUniformAndCustomPerSetRest() {
+        val plank = Exercise(
+            id = "ex_plank_rest_badge",
+            name = "Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        fun badgeFor(setRests: List<Int?>, defaultRest: Int = 90): Pair<String, String> {
+            val config = RoutineExerciseConfig(
+                exercise = plank,
+                targetSets = setRests.size.coerceAtLeast(1),
+                restTimerSeconds = defaultRest,
+                setConfigs = setRests.mapIndexed { idx, sec ->
+                    RoutineSetConfig(
+                        setNumber = idx + 1,
+                        targetReps = null,
+                        targetDurationSeconds = 45,
+                        restTimerSeconds = sec
+                    )
+                }
+            )
+            val resolved = config.resolveUniformRestSeconds()
+            return EnStrings.routineRestBadgeLabel(resolved) to IdStrings.routineRestBadgeLabel(resolved)
+        }
+
+        // Validation scenarios (even when exercise-level default restTimerSeconds differs at 90s / 30s)
+        assertEquals("30s Rest" to "Rehat 30 dtk", badgeFor(listOf(30, 30, 30), defaultRest = 90))
+        assertEquals("45s Rest" to "Rehat 45 dtk", badgeFor(listOf(45, 45, 45), defaultRest = 30))
+        assertEquals("Custom Rest" to "Rehat Kustom", badgeFor(listOf(30, 45, 60), defaultRest = 30))
+        assertEquals("Custom Rest" to "Rehat Kustom", badgeFor(listOf(60, 30, 60), defaultRest = 60))
+        assertEquals("90s Rest" to "Rehat 90 dtk", badgeFor(listOf(90, 90, 90), defaultRest = 90))
+
+        // Partial null inherits exercise default restTimerSeconds cleanly
+        assertEquals("30s Rest" to "Rehat 30 dtk", badgeFor(listOf(30, null, 30), defaultRest = 30))
+        assertEquals("Custom Rest" to "Rehat Kustom", badgeFor(listOf(45, null, 45), defaultRest = 30))
+    }
+
+    @Test
+    fun personalExerciseLibrary_customStepsMediaValidatorAndFilter_coverScenariosAtoE() {
+        val repo = ExerciseRepository(initialExercises = SeedData.defaultExercises)
+
+        // Scenario A: Custom exercise with GIF path, custom equipment, custom muscles, description, and steps
+        val created = repo.addCustomExercise(
+            name = "Landmine Z-Press",
+            primaryMuscle = MuscleGroup.FULL_BODY,
+            equipment = Equipment.OTHER,
+            secondaryMuscles = listOf(MuscleGroup.CORE, MuscleGroup.ARMS),
+            movementType = MovementType.COMPOUND,
+            loggingType = ExerciseLoggingType.REPS,
+            subMuscle = "Anterior Delts",
+            secondaryMuscleDetails = "Forearms",
+            equipmentDetail = "Landmine Sleeve",
+            description = "Seated torso-braced overhead press on landmine arc.",
+            instructionSteps = listOf("Sit tall with legs extended", "Press barbell overhead cleanly"),
+            mediaPath = "/data/user/0/com.bearbones.kumalift/files/custom_exercise_media/ex_zpress.gif"
+        )
+        assertTrue(created.isCustomExercise)
+        assertTrue(created.hasLocalCustomMedia)
+        assertTrue(created.hasAnimatedCustomMedia())
+        assertEquals(listOf("Sit tall with legs extended", "Press barbell overhead cleanly"), created.getEffectiveSteps(EnStrings))
+        assertEquals("Anterior Delts", created.localizedMuscleSubtitle(EnStrings))
+        assertEquals("Landmine Sleeve", created.localizedEquipmentDetail(EnStrings))
+        assertEquals("Core, Arms, Forearms", created.localizedSecondaryMuscles(EnStrings))
+
+        // Scenario B & C: Custom exercise without media & without instructions shows empty steps (no fake dataset boilerplate)
+        val minimalCustom = repo.addCustomExercise(
+            name = "Minimal Custom Squat",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.BODYWEIGHT
+        )
+        assertFalse(minimalCustom.hasLocalCustomMedia)
+        assertTrue(minimalCustom.getEffectiveSteps(EnStrings).isEmpty(), "Custom exercise without instructions must return empty list")
+        assertTrue(minimalCustom.getEffectiveSteps(IdStrings).isEmpty())
+
+        // Scenario D: Update custom exercise updates fields cleanly while keeping custom identity
+        val edited = repo.updateCustomExercise(
+            exerciseId = created.id,
+            name = "Half-Kneeling Landmine Press",
+            primaryMuscle = MuscleGroup.SHOULDERS,
+            equipment = Equipment.OTHER,
+            secondaryMuscles = listOf(MuscleGroup.CORE),
+            movementType = MovementType.COMPOUND,
+            loggingType = ExerciseLoggingType.REPS,
+            subMuscle = "Upper Traps",
+            secondaryMuscleDetails = "Serratus",
+            equipmentDetail = "T-Bar Landmine",
+            description = "Kneeling press variation.",
+            instructionSteps = listOf("Kneel on pad", "Drive upward cleanly"),
+            mediaPath = "/data/user/0/com.bearbones.kumalift/files/custom_exercise_media/ex_kneeling.png"
+        )
+        assertNotNull(edited)
+        assertFalse(edited.hasAnimatedCustomMedia())
+        assertTrue(edited.hasLocalCustomMedia)
+        assertEquals("Half-Kneeling Landmine Press", repo.getExerciseById(created.id)?.name)
+
+        // Scenario E: Built-in exercise retains dataset steps and cannot be deleted
+        val bench = repo.getExerciseById("0025")
+        assertNotNull(bench)
+        assertFalse(bench.isCustomExercise)
+        assertTrue(bench.getEffectiveSteps(EnStrings).isNotEmpty())
+        assertNull(repo.deleteCustomExercise("0025"))
+        assertNotNull(repo.getExerciseById("0025"))
+
+        // Custom exercise CAN be deleted cleanly while leaving built-in exercises intact
+        assertNotNull(repo.deleteCustomExercise(minimalCustom.id))
+        assertNull(repo.getExerciseById(minimalCustom.id))
+
+        // LibraryFilterState matches custom metadata and onlyCustom toggle
+        val filterState = com.bearbones.kumalift.features.library.LibraryFilterState(
+            initialSearchQuery = "T-Bar Landmine",
+            initialOnlyCustom = true
+        )
+        assertTrue(filterState.matches(edited))
+        assertFalse(filterState.matches(bench))
+
+        // Magic-byte validation for supported formats
+        val gifHeader = "GIF89a".encodeToByteArray() + byteArrayOf(1, 0, 1, 0)
+        val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00)
+        val jpgHeader = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        val webpHeader = "RIFF1234WEBP".encodeToByteArray()
+        assertEquals("image/gif", com.bearbones.kumalift.core.media.CustomExerciseMediaValidator.inspectFormat(gifHeader)?.mimeType)
+        assertEquals("image/png", com.bearbones.kumalift.core.media.CustomExerciseMediaValidator.inspectFormat(pngHeader)?.mimeType)
+        assertEquals("image/jpeg", com.bearbones.kumalift.core.media.CustomExerciseMediaValidator.inspectFormat(jpgHeader)?.mimeType)
+        assertEquals("image/webp", com.bearbones.kumalift.core.media.CustomExerciseMediaValidator.inspectFormat(webpHeader)?.mimeType)
+        assertNull(com.bearbones.kumalift.core.media.CustomExerciseMediaValidator.inspectFormat("PLAIN_TEXT_INVALID".encodeToByteArray()))
+    }
+
+    @Test
+    fun auditRegression_prReconciliationSupersededFlagsAndRefreshMetadata() {
+        val prRepo = PersonalRecordRepository()
+        val workoutRepo = WorkoutRepository(prRepository = prRepo)
+        val squat = Exercise(
+            id = "ex_audit_squat",
+            name = "Audit Squat",
+            primaryMuscle = MuscleGroup.LEGS,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+
+        // Session 1 establishes 100kg x 5 PR on completedWorkout set 1
+        workoutRepo.startEmptyWorkout("Audit Session 1")
+        workoutRepo.addExerciseToActiveWorkout(squat)
+        val we1 = workoutRepo.activeWorkout.value!!.exercises.single()
+        val set1Id = we1.sets.first().id
+        workoutRepo.updateSet(we1.id, set1Id, 100.0, 5)
+        workoutRepo.toggleSetCompletion(we1.id, set1Id) {}
+        assertTrue(workoutRepo.activeWorkout.value!!.exercises.single().sets.first().isPr)
+        val w1 = workoutRepo.finishWorkout()!!
+        assertTrue(w1.exercises.single().sets.first().isPr)
+
+        // Session 2 logs 120kg x 5 -> supersedes Session 1 PR; old completedWorkouts set MUST lose isPr = false
+        workoutRepo.startEmptyWorkout("Audit Session 2")
+        workoutRepo.addExerciseToActiveWorkout(squat)
+        val we2 = workoutRepo.activeWorkout.value!!.exercises.single()
+        val set2Id = we2.sets.first().id
+        workoutRepo.updateSet(we2.id, set2Id, 120.0, 5)
+        workoutRepo.toggleSetCompletion(we2.id, set2Id) {}
+        assertTrue(workoutRepo.activeWorkout.value!!.exercises.single().sets.first().isPr)
+        assertFalse(
+            workoutRepo.completedWorkouts.value.single().exercises.single().sets.first().isPr,
+            "Superseded historical PR set must immediately lose isPr=true in memory"
+        )
+
+        // refreshActiveExerciseMetadata converts uncompleted REPS exercise to TIME sets cleanly
+        val customReps = Exercise(
+            id = "custom_switch_mode",
+            name = "Custom Hold",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION,
+            loggingType = ExerciseLoggingType.REPS
+        )
+        workoutRepo.addExerciseToActiveWorkout(customReps)
+        workoutRepo.refreshActiveExerciseMetadata(customReps.copy(loggingType = ExerciseLoggingType.TIME, isIsometric = true))
+        val refreshedWe = workoutRepo.activeWorkout.value!!.exercises.first { it.exercise.id == customReps.id }
+        assertEquals(ExerciseLoggingType.TIME, refreshedWe.exercise.effectiveLoggingType())
+        assertTrue(refreshedWe.sets.all { it.reps == null && (it.durationSeconds ?: 0) > 0 })
+        workoutRepo.cancelWorkout()
+    }
+
+    @Test
+    fun auditRegression_progressionHighRepsRestTimerPausedZeroAndAiGuardrails() {
+        // 1. ProgressionAdvisor never outputs inverted "15-10" range when minReps > upperRep
+        val bench = Exercise(
+            id = "0025",
+            name = "Barbell Bench Press",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL,
+            movementType = MovementType.COMPOUND
+        )
+        val highRepsSets = listOf(
+            SetLog(id = "s_hr1", setNumber = 1, weightKg = 60.0, reps = 15, isCompleted = true),
+            SetLog(id = "s_hr2", setNumber = 2, weightKg = 60.0, reps = 15, isCompleted = true)
+        )
+        val advice = ProgressionAdvisor.advise(
+            exercise = bench,
+            previousSets = highRepsSets,
+            currentWeightKg = 60.0,
+            trainingGoal = TrainingGoal.HYPERTROPHY
+        )
+        assertTrue(advice is ProgressionAdvice.IncreaseWeight)
+        assertFalse(advice.details.contains("15-10"), "Advice must not show inverted range: ${advice.details}")
+
+        // 2. RestTimer paused countdown reduced via addSeconds <= 0 transitions cleanly to COMPLETED
+        val rtScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val rt = RestTimer(rtScope)
+        rt.start(30, "Bench")
+        rt.pause()
+        rt.addSeconds(-30)
+        assertEquals(com.bearbones.kumalift.core.timer.TimerStatus.COMPLETED, rt.state.value.status)
+        assertEquals(0, rt.state.value.remainingSeconds)
+        rt.dismiss()
+
+        // 3. RestTimerCoordinator preserves overtime epoch on recovery
+        val recoveryTimer = com.bearbones.kumalift.core.timer.RestTimerCoordinator.rehydrateFromSnapshot(
+            snapshot = com.bearbones.kumalift.core.timer.PersistedRestTimerSnapshot(
+                targetEndEpochMs = 1_000_000L,
+                targetEndElapsedMs = 500_000L,
+                totalSeconds = 60,
+                pausedRemainingSeconds = null,
+                exerciseName = "Squat"
+            ),
+            nowEpochMs = 1_012_000L,
+            nowElapsedMs = 512_000L,
+            resyncPlatform = false
+        )
+        assertEquals(com.bearbones.kumalift.core.timer.TimerStatus.COMPLETED, recoveryTimer.state.value.status)
+        assertEquals(1_000_000L, recoveryTimer.targetEndEpochMs)
+        recoveryTimer.dismiss()
+        rtScope.cancel()
+
+        // 4. AiWebUrlValidator blocks non-HTTPS / private IPs for chat image loader guard
+        assertNull(com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl("https://example.com/diagram.png"))
+        assertNotNull(com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl("http://example.com/diagram.png"))
+        assertNotNull(com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl("https://127.0.0.1/internal.png"))
+
+        // 5. KumaAiToolExecutor confirmation gating & staged custom exercise preview in update/active-add
+        val exRepo = ExerciseRepository()
+        val rtRepo = RoutineRepository()
+        val progRepo = TrainingProgramRepository()
+        val schedRepo = WorkoutScheduleRepository()
+        val mesoRepo = MesocycleRepository()
+        val readyRepo = DailyReadinessRepository()
+        val prRepo2 = PersonalRecordRepository()
+        val wRepo = WorkoutRepository(prRepository = prRepo2)
+        val sRepo = SettingsRepository()
+        val executor = com.bearbones.kumalift.domain.ai.KumaAiToolExecutor(
+            exRepo, rtRepo, progRepo, schedRepo, mesoRepo, readyRepo, prRepo2, wRepo, sRepo, null
+        )
+
+        val prefOp = AiProposedOperation(
+            id = "op_pref",
+            actionType = AiActionType.UPDATE_AI_PREFERENCES,
+            operationKind = AiOperationKind.UPDATE,
+            title = "Prefs",
+            payloadJson = "{}"
+        )
+        assertTrue(executor.requiresExplicitConfirmation(listOf(prefOp)))
+
+        val startOp = AiProposedOperation(
+            id = "op_start",
+            actionType = AiActionType.START_WORKOUT_SESSION,
+            operationKind = AiOperationKind.ADD,
+            title = "Start",
+            payloadJson = "{}"
+        )
+        assertFalse(executor.requiresExplicitConfirmation(listOf(startOp)))
+        wRepo.startEmptyWorkout("Active")
+        assertTrue(executor.requiresExplicitConfirmation(listOf(startOp)))
+
+        val existingRoutine = RoutineBlueprint(
+            id = "rt_ai_upd",
+            title = "Pull",
+            splitCategory = "Pull",
+            muscleFocus = "BACK",
+            exerciseConfigs = listOf(RoutineExerciseConfig(exRepo.exercises.value.first(), targetSets = 3, targetReps = 8))
+        )
+        rtRepo.addRoutine(existingRoutine)
+        val session = KumaAiToolSessionState()
+        val stageExRes = executor.executeCall(
+            com.bearbones.kumalift.domain.ai.GeminiFunctionCall(
+                "stage_create_exercise",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("name", kotlinx.serialization.json.JsonPrimitive("Staged Row"))
+                    put("primaryMuscle", kotlinx.serialization.json.JsonPrimitive("BACK"))
+                    put("equipment", kotlinx.serialization.json.JsonPrimitive("DUMBBELL"))
+                }
+            ),
+            session,
+            EnStrings
+        )
+        val pendingExId = session.stagedOperations.last().id
+        executor.executeCall(
+            com.bearbones.kumalift.domain.ai.GeminiFunctionCall(
+                "stage_update_routine",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("routineId", kotlinx.serialization.json.JsonPrimitive("rt_ai_upd"))
+                    put(
+                        "exercises",
+                        kotlinx.serialization.json.buildJsonArray {
+                            add(kotlinx.serialization.json.buildJsonObject {
+                                put("exerciseId", kotlinx.serialization.json.JsonPrimitive(pendingExId))
+                                put("targetSets", kotlinx.serialization.json.JsonPrimitive(3))
+                                put("targetReps", kotlinx.serialization.json.JsonPrimitive(10))
+                            })
+                        }
+                    )
+                }
+            ),
+            session,
+            EnStrings
+        )
+        assertEquals(
+            "Staged Row",
+            session.stagedOperations.last().previewDetail?.updatedExercises?.single()?.name
+        )
+        executor.executeCall(
+            com.bearbones.kumalift.domain.ai.GeminiFunctionCall(
+                "stage_add_exercise_to_active_workout",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("exerciseId", kotlinx.serialization.json.JsonPrimitive(pendingExId))
+                }
+            ),
+            session,
+            EnStrings
+        )
+        assertEquals("Staged Row", session.stagedOperations.last().title)
+        wRepo.cancelWorkout()
+    }
+
+    @Test
+    fun remainingIssuesGroup1And2_shareMetadataAdherenceVolumeFormattingAndPrBodyweight() {
+        // 1. ProgramShareBuilder formats TIME exercises in sec (not reps) and preserves full custom exercise metadata on share round-trip
+        val richCustom = Exercise(
+            id = "custom_dragon_hold",
+            name = "Dragon Flag Hold",
+            primaryMuscle = MuscleGroup.CORE,
+            subMuscle = "Lower Abs",
+            secondaryMuscles = listOf(MuscleGroup.BACK, MuscleGroup.LEGS),
+            secondaryMuscleDetails = "Hip Flexors",
+            equipment = Equipment.DUMBBELL,
+            equipmentDetail = "Bench + Single DB",
+            movementType = MovementType.COMPOUND,
+            description = "Controlled isometric body lever hold",
+            instructionSteps = listOf("Grip bench behind head", "Lower body straight and hold"),
+            loggingType = ExerciseLoggingType.TIME,
+            isIsometric = true
+        )
+        val routine = RoutineBlueprint(
+            id = "rt_hold_share",
+            programId = "prog_hold",
+            title = "Core Day",
+            splitCategory = "Custom",
+            muscleFocus = "Core",
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = richCustom,
+                    targetSets = 3,
+                    targetReps = null,
+                    targetDurationSeconds = 40,
+                    targetImplementCount = 2
+                )
+            )
+        )
+        val renderData = com.bearbones.kumalift.domain.share.ProgramShareBuilder.build(
+            programTitle = "Core Program",
+            routines = listOf(routine),
+            scope = com.bearbones.kumalift.domain.share.ProgramShareScope.WHOLE_PROGRAM,
+            selectedRoutineId = null,
+            selectedExerciseKeys = emptySet(),
+            showTargets = false,
+            weightUnit = com.bearbones.kumalift.domain.model.WeightUnit.KG,
+            language = AppLanguage.EN,
+            s = EnStrings
+        )
+        val shareRow = renderData.columns.single().exercises.single()
+        assertFalse(shareRow.setsRepsLabel.contains("reps", ignoreCase = true), "TIME share label must not emit 'reps'")
+        assertTrue(shareRow.setsRepsLabel.contains("sec"), "TIME share label must emit sec duration: ${shareRow.setsRepsLabel}")
+
+        val sharedPkg = com.bearbones.kumalift.domain.share.ProgramShareBuilder.buildScopedPlanPackage(
+            programTitle = "Core Program",
+            routines = listOf(routine),
+            scope = com.bearbones.kumalift.domain.share.ProgramShareScope.WHOLE_PROGRAM,
+            selectedRoutineId = null,
+            selectedExerciseKeys = emptySet(),
+            creatorTag = "tester",
+            s = EnStrings
+        )
+        val encodedLink = com.bearbones.kumalift.domain.model.WorkoutPlanShareCodec.encodeDeepLink(sharedPkg)
+        val decodedPkg = com.bearbones.kumalift.domain.model.WorkoutPlanShareCodec.decodePlanInput(encodedLink)!!
+        val targetExRepo = com.bearbones.kumalift.data.repository.ExerciseRepository(emptyList())
+        val targetRtRepo = RoutineRepository(initialRoutines = emptyList())
+        val targetProgRepo = com.bearbones.kumalift.data.repository.TrainingProgramRepository()
+        com.bearbones.kumalift.domain.model.WorkoutPlanShareImporter.importAsPersonalCopy(
+            pkg = decodedPkg,
+            exerciseRepository = targetExRepo,
+            routineRepository = targetRtRepo,
+            trainingProgramRepository = targetProgRepo,
+            settingsRepository = SettingsRepository()
+        )
+        val importedEx = targetExRepo.exercises.value.single()
+        assertEquals(ExerciseLoggingType.TIME, importedEx.loggingType)
+        assertEquals(listOf(MuscleGroup.BACK, MuscleGroup.LEGS), importedEx.secondaryMuscles)
+        assertEquals("Lower Abs", importedEx.subMuscle)
+        assertEquals("Bench + Single DB", importedEx.equipmentDetail)
+        assertEquals("Controlled isometric body lever hold", importedEx.description)
+        assertEquals(listOf("Grip bench behind head", "Lower body straight and hold"), importedEx.instructionSteps)
+        assertEquals(2, targetRtRepo.routines.value.single().effectiveConfigs.single().targetImplementCount)
+
+        // 2. Shared compact volume formatter enforces 10_000L threshold and locale-aware separator
+        assertEquals("2.450", com.bearbones.kumalift.core.util.NumberFormatUtils.formatCompactVolume(2450L, AppLanguage.ID))
+        assertEquals("2,450", com.bearbones.kumalift.core.util.NumberFormatUtils.formatCompactVolume(2450L, AppLanguage.EN))
+        assertEquals("12,5k", com.bearbones.kumalift.core.util.NumberFormatUtils.formatCompactVolume(12500L, AppLanguage.ID))
+        assertEquals("12.5k", com.bearbones.kumalift.core.util.NumberFormatUtils.formatCompactVolume(12500L, AppLanguage.EN))
+
+        // 3. Weekly adherence & Widget count unique training days (2 sessions same Monday == 1 day / 3 target == 33%)
+        val mondayMorning = kotlinx.datetime.LocalDateTime.parse("2026-12-07T08:00:00").toInstant(TimeZone.UTC).toEpochMilliseconds()
+        val mondayEvening = kotlinx.datetime.LocalDateTime.parse("2026-12-07T18:00:00").toInstant(TimeZone.UTC).toEpochMilliseconds()
+        val wednesdayNow = kotlinx.datetime.LocalDateTime.parse("2026-12-09T12:00:00").toInstant(TimeZone.UTC).toEpochMilliseconds()
+        val wMon1 = Workout(id = "w_m1", title = "AM", startTimeEpochMs = mondayMorning, isFinished = true)
+        val wMon2 = Workout(id = "w_m2", title = "PM", startTimeEpochMs = mondayEvening, isFinished = true)
+        val adherence = com.bearbones.kumalift.domain.model.WeeklyAdherenceCalculator.calculate(
+            completedWorkouts = listOf(wMon1, wMon2),
+            programs = emptyList(),
+            routines = emptyList(),
+            scheduledEvents = emptyList(),
+            firstDayOfWeek = com.bearbones.kumalift.domain.model.FirstDayOfWeek.MONDAY,
+            fallbackDaysPerWeek = 3,
+            nowEpochMs = wednesdayNow,
+            timeZone = TimeZone.UTC
+        )
+        assertEquals(2, adherence.completedSessionsCount)
+        assertEquals(1, adherence.completedDaysCount)
+        assertEquals(33, adherence.adherencePct)
+        val widgetSnap = WorkoutWidgetSnapshotCalculator.calculate(
+            activeWorkout = null,
+            completedWorkouts = listOf(wMon1, wMon2),
+            personalRecords = emptyList(),
+            programs = emptyList(),
+            routines = emptyList(),
+            scheduledEvents = emptyList(),
+            settings = UserSettings(),
+            strings = EnStrings,
+            nowEpochMs = wednesdayNow,
+            timeZone = TimeZone.UTC
+        ) as WorkoutWidgetSnapshot.Idle
+        assertEquals(1, widgetSnap.weeklyCompletedWorkouts)
+
+        // 4. MuscleVolumeCalculator & MuscleRecoveryTracker bucket by startTimeEpochMs consistently
+        val oldStart = wednesdayNow - (8 * 86_400_000L) // Started 8 days ago (outside 7-day & 72h windows)
+        val insideEnd = wednesdayNow - 1000L // Unusually late endTimeEpochMs must not pull old workout into recent bucket
+        val oldMidnightWorkout = Workout(
+            id = "w_old_start",
+            title = "Old Start",
+            startTimeEpochMs = oldStart,
+            endTimeEpochMs = insideEnd,
+            isFinished = true,
+            exercises = listOf(
+                WorkoutExercise(
+                    id = "we_old",
+                    exercise = richCustom.copy(loggingType = ExerciseLoggingType.REPS, isIsometric = false),
+                    sets = listOf(SetLog("s_old", 1, weightKg = 20.0, reps = 10, isCompleted = true))
+                )
+            )
+        )
+        val volMap = com.bearbones.kumalift.domain.model.MuscleVolumeCalculator.calculateWeeklyVolume(
+            completedWorkouts = listOf(oldMidnightWorkout),
+            currentEpochMs = wednesdayNow
+        )
+        assertEquals(0, volMap[MuscleGroup.CORE]?.weeklySets ?: 0)
+        val recList = com.bearbones.kumalift.domain.model.MuscleRecoveryTracker.calculateRecovery(
+            completedWorkouts = listOf(oldMidnightWorkout),
+            currentEpochMs = wednesdayNow
+        )
+        assertEquals(0, recList.first { it.muscleGroup == MuscleGroup.CORE }.setsLast72h)
+
+        // 5. PersonalRecordRepository includes user bodyweight in Set Vol PR only when BODYWEIGHT_PLUS_ADDED is enabled
+        val pullUp = Exercise(
+            id = "ex_weighted_pullup",
+            name = "Pull Up",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.COMPOUND
+        )
+        val bwSettings = CalculationSettings(
+            repRangePrs = false,
+            bodyweightVolumeMode = com.bearbones.kumalift.domain.model.BodyweightVolumeMode.BODYWEIGHT_PLUS_ADDED,
+            prMetrics = setOf(com.bearbones.kumalift.domain.model.PrMetricType.SET_VOLUME)
+        )
+        val prRepoBw = com.bearbones.kumalift.data.repository.PersonalRecordRepository(
+            calculationSettingsProvider = { bwSettings },
+            bodyweightKgProvider = { 70.0 }
+        )
+        // Set 1: +20kg x 5 -> effective load = 90kg -> Set Vol = 450kg
+        val pr1 = prRepoBw.detectAndRecordPr(pullUp, weightKg = 20.0, reps = 5, sourceSetId = "s_pu_1")
+        assertNotNull(pr1)
+        // Set 2: +10kg x 7 -> external only = 70 (< 100), but BW+added = 80*7 = 560 (> 450) -> new Set Vol PR
+        val pr2 = prRepoBw.detectAndRecordPr(pullUp, weightKg = 10.0, reps = 7, sourceSetId = "s_pu_2")
+        assertNotNull(pr2)
+        assertEquals("Set Vol PR", pr2.prTier)
+        assertEquals("s_pu_2", pr2.sourceSetId)
+    }
+
+    @Test
+    fun auditProtocol2026ConfirmedBugRegressions() {
+        // 1. ExerciseRepository.updateCustomExercise rejects non-custom built-in IDs
+        val exRepo = ExerciseRepository()
+        val builtInFirst = exRepo.exercises.value.first { !it.id.startsWith("custom_") }
+        val rejectedUpdate = exRepo.updateCustomExercise(
+            exerciseId = builtInFirst.id,
+            name = "Tampered BuiltIn",
+            primaryMuscle = MuscleGroup.CHEST,
+            equipment = Equipment.BARBELL
+        )
+        assertNull(rejectedUpdate)
+        assertEquals(builtInFirst.name, exRepo.getExerciseById(builtInFirst.id)?.name)
+
+        // 2. Single-best PR mode preserves higher Set Vol PR when weight PR is later beaten (matches recompute)
+        val bench = sampleExercise("ex_set_vol_parity")
+        val calcSettings = CalculationSettings(
+            repRangePrs = false,
+            prMetrics = setOf(
+                com.bearbones.kumalift.domain.model.PrMetricType.WEIGHT,
+                com.bearbones.kumalift.domain.model.PrMetricType.E1RM,
+                com.bearbones.kumalift.domain.model.PrMetricType.SET_VOLUME
+            )
+        )
+        val prRepo = PersonalRecordRepository(calculationSettingsProvider = { calcSettings })
+        val workoutRepo = WorkoutRepository(prRepository = prRepo)
+        workoutRepo.startEmptyWorkout("Set Vol Parity")
+        workoutRepo.addExerciseToActiveWorkout(bench)
+        val weBench = workoutRepo.activeWorkout.value!!.exercises.single()
+        workoutRepo.addSetToExercise(weBench.id)
+        val sets = workoutRepo.activeWorkout.value!!.exercises.single().sets
+        // Set 1: 80 x 10 -> vol = 800 ("1RM PR")
+        workoutRepo.updateSet(weBench.id, sets[0].id, weightKg = 80.0, reps = 10)
+        workoutRepo.toggleSetCompletion(weBench.id, sets[0].id) {}
+        // Set 2: 100 x 1 -> vol = 100 ("1RM PR", Set 1 must remain as "Set Vol PR")
+        workoutRepo.updateSet(weBench.id, sets[1].id, weightKg = 100.0, reps = 1)
+        workoutRepo.toggleSetCompletion(weBench.id, sets[1].id) {}
+
+        val incrementalPrs = prRepo.personalRecords.value.filter { it.exerciseId == bench.id }
+        assertTrue(incrementalPrs.any { it.prTier == "1RM PR" && it.sourceSetId == sets[1].id })
+        assertTrue(incrementalPrs.any { it.prTier == "Set Vol PR" && it.sourceSetId == sets[0].id })
+
+        workoutRepo.finishWorkout()
+        val liveSourceIds = prRepo.personalRecords.value.filter { it.exerciseId == bench.id }.map { it.sourceSetId }.toSet()
+        prRepo.recomputePersonalRecordsForExercise(bench.id, workoutRepo.completedWorkouts.value, calcSettings)
+        val recomputedSourceIds = prRepo.personalRecords.value.filter { it.exerciseId == bench.id }.map { it.sourceSetId }.toSet()
+        assertEquals(liveSourceIds, recomputedSourceIds)
+
+        // 3. replaceExerciseInActiveWorkout resets swapped set completion/weight & revokes old PR without minting fake PR
+        val curl = sampleExercise("ex_curl_swap").copy(name = "Barbell Curl", primaryMuscle = MuscleGroup.ARMS)
+        workoutRepo.startEmptyWorkout("Swap Guard")
+        workoutRepo.addExerciseToActiveWorkout(bench)
+        val weSwap = workoutRepo.activeWorkout.value!!.exercises.single()
+        val sSwap = weSwap.sets.first()
+        workoutRepo.updateSet(weSwap.id, sSwap.id, weightKg = 120.0, reps = 5)
+        workoutRepo.toggleSetCompletion(weSwap.id, sSwap.id) {}
+        assertTrue(prRepo.personalRecords.value.any { it.exerciseId == bench.id && it.sourceSetId == sSwap.id })
+
+        workoutRepo.replaceExerciseInActiveWorkout(weSwap.id, curl)
+        val swappedWe = workoutRepo.activeWorkout.value!!.exercises.single()
+        assertEquals(curl.id, swappedWe.exercise.id)
+        assertTrue(swappedWe.sets.all { !it.isCompleted && !it.isPr && it.weightKg == 0.0 })
+        assertFalse(prRepo.personalRecords.value.any { it.exerciseId == curl.id })
+        assertFalse(prRepo.personalRecords.value.any { it.sourceSetId == sSwap.id })
+
+        // 4. KumaAiToolExecutor preserves TIME hold targets & 2-DB implementCount and rejects extreme weights
+        val timedCustom = exRepo.addCustomExercise(
+            name = "L-Sit Custom",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        val dbEx = exRepo.addCustomExercise(
+            name = "Dumbbell Curl Test",
+            primaryMuscle = MuscleGroup.ARMS,
+            equipment = Equipment.DUMBBELL
+        )
+        val rtRepo = RoutineRepository()
+        val progRepo = TrainingProgramRepository()
+        val schedRepo = WorkoutScheduleRepository()
+        val mesoRepo = MesocycleRepository()
+        val readyRepo = DailyReadinessRepository()
+        val sRepo = SettingsRepository(UserSettings())
+        val executor = com.bearbones.kumalift.domain.ai.KumaAiToolExecutor(
+            exRepo, rtRepo, progRepo, schedRepo, mesoRepo, readyRepo, prRepo, workoutRepo, sRepo, null
+        )
+        val aiSession = KumaAiToolSessionState()
+        val createArgs = buildJsonObject {
+            put("title", "AI Isometric + DB Routine")
+            put("exercises", buildJsonArray {
+                add(buildJsonObject {
+                    put("exerciseId", timedCustom.id)
+                    put("targetSets", 3)
+                    put("targetDurationSeconds", 55)
+                    put("targetWeightKg", 99999.0)
+                })
+                add(buildJsonObject {
+                    put("exerciseId", dbEx.id)
+                    put("targetSets", 3)
+                    put("targetReps", 12)
+                    put("targetWeightKg", 15.0)
+                    put("targetImplementCount", 2)
+                })
+            })
+        }
+        executor.executeCall(
+            com.bearbones.kumalift.domain.ai.GeminiFunctionCall("stage_create_routine", createArgs),
+            aiSession,
+            EnStrings
+        )
+        val proposal = com.bearbones.kumalift.domain.ai.AiActionProposal(
+            id = "prop_audit_ai",
+            summary = "Create AI routine",
+            operations = aiSession.stagedOperations.toList()
+        )
+        val commitRes = executor.commitProposalWithSummary(proposal, "th_1", EnStrings, "Create AI routine")
+        assertTrue(commitRes.success, commitRes.detail)
+        val savedRoutine = rtRepo.routines.value.single { it.title == "AI Isometric + DB Routine" }
+        val timedCfg = savedRoutine.effectiveConfigs.single { it.exercise.id == timedCustom.id }
+        assertNull(timedCfg.targetReps)
+        assertEquals(55, timedCfg.targetDurationSeconds)
+        assertNull(timedCfg.targetWeightKg)
+        val dbCfg = savedRoutine.effectiveConfigs.single { it.exercise.id == dbEx.id }
+        assertEquals(2, dbCfg.targetImplementCount)
+        assertEquals(15.0, dbCfg.targetWeightKg)
+
+        // 5. KumaAiToolExecutor show_exercise_visuals keeps custom local media paths free of android_asset prefix
+        val customWithLocalMedia = exRepo.updateCustomExercise(
+            exerciseId = timedCustom.id,
+            name = timedCustom.name,
+            primaryMuscle = timedCustom.primaryMuscle,
+            equipment = timedCustom.equipment,
+            loggingType = ExerciseLoggingType.TIME,
+            mediaPath = "/data/user/0/com.bearbones.kumalift/files/custom_exercise_media/ex_thumb.jpg"
+        )!!
+        val visualsSession = KumaAiToolSessionState()
+        val visualsArgs = buildJsonObject {
+            put("exerciseIds", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(customWithLocalMedia.id)) })
+        }
+        executor.executeCall(
+            com.bearbones.kumalift.domain.ai.GeminiFunctionCall("show_exercise_visuals", visualsArgs),
+            visualsSession,
+            EnStrings
+        )
+        assertTrue(visualsSession.assistantImages.contains(customWithLocalMedia.thumbnailUrl))
+        assertFalse(visualsSession.assistantImages.any { it.contains("file:///android_asset/") })
     }
 }

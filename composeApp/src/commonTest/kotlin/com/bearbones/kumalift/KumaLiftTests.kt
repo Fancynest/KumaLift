@@ -98,9 +98,10 @@ class KumaLiftTests {
         assertEquals(100.0, SetLog(id = "s1", setNumber = 1, weightKg = 100.0, reps = 1).estimated1RmEpley)
 
         // Binary float drift just below 22.5 kg must still match 1.25 kg plate per side cleanly
-        val plateResult = com.bearbones.kumalift.domain.model.PlateCalculator.calculate(
-            targetWeightKg = 22.499999,
-            barWeightKg = 20.0
+        val plateResult = com.bearbones.kumalift.domain.model.PlateCalculator.calculateWithInventory(
+            targetWeight = 22.499999,
+            barWeight = 20.0,
+            plateInventory = com.bearbones.kumalift.domain.model.GymEquipmentProfile.defaultMetricPlates()
         )
         assertEquals(1, plateResult.platesPerSide.size)
         assertEquals(1.25, plateResult.platesPerSide.first().weightKg)

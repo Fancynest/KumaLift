@@ -46,7 +46,13 @@ data class SharedExerciseSpec(
     val setConfigs: List<SharedSetSpec> = emptyList(),
     val targetDurationSeconds: Int? = null,
     val loggingType: ExerciseLoggingType = ExerciseLoggingType.REPS,
-    val targetImplementCount: Int = 1
+    val targetImplementCount: Int = 1,
+    val secondaryMuscles: List<MuscleGroup> = emptyList(),
+    val secondaryMuscleDetails: String = "",
+    val subMuscle: String = "",
+    val equipmentDetail: String = "",
+    val description: String = "",
+    val instructionSteps: List<String> = emptyList()
 )
 
 @Serializable
@@ -187,6 +193,7 @@ object WorkoutPlanShareCodec {
                     sc.targetReps == ex.targetReps &&
                         sc.targetDurationSeconds == ex.targetDurationSeconds &&
                         sc.targetWeightKg == ex.targetWeightKg &&
+                        sc.targetImplementCount == ex.targetImplementCount &&
                         (sc.restTimerSeconds == null || sc.restTimerSeconds == ex.restTimerSeconds)
                 }
                 if (isUniformSets) ex.copy(setConfigs = emptyList()) else ex
@@ -387,6 +394,12 @@ object WorkoutPlanShareCodec {
                     pinnedNote = cfg.exercise.pinnedNote,
                     loggingType = cfg.exercise.loggingType,
                     targetImplementCount = cfg.targetImplementCount.coerceIn(1, 2),
+                    secondaryMuscles = cfg.exercise.secondaryMuscles,
+                    secondaryMuscleDetails = cfg.exercise.secondaryMuscleDetails,
+                    subMuscle = cfg.exercise.subMuscle,
+                    equipmentDetail = cfg.exercise.equipmentDetail,
+                    description = cfg.exercise.description,
+                    instructionSteps = cfg.exercise.instructionSteps,
                     setConfigs = cfg.setConfigs.map { s ->
                         SharedSetSpec(
                             setNumber = s.setNumber,
@@ -520,8 +533,14 @@ object WorkoutPlanShareImporter {
             name = spec.name,
             primaryMuscle = spec.primaryMuscle,
             equipment = spec.equipment,
+            secondaryMuscles = spec.secondaryMuscles,
             movementType = spec.movementType,
-            loggingType = effectiveLoggingType
+            loggingType = effectiveLoggingType,
+            subMuscle = spec.subMuscle,
+            secondaryMuscleDetails = spec.secondaryMuscleDetails,
+            equipmentDetail = spec.equipmentDetail,
+            description = spec.description,
+            instructionSteps = spec.instructionSteps
         ).let { created ->
             if (spec.pinnedNote.isNotBlank()) {
                 exerciseRepository.updatePinnedNote(created.id, spec.pinnedNote)

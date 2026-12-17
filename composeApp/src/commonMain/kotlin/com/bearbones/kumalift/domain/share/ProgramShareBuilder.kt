@@ -67,6 +67,16 @@ object ProgramShareBuilder {
     fun formatSetsRepsLine(config: RoutineExerciseConfig, s: AppStrings): String {
         val sets = config.effectiveSets
         val setCount = sets.size.coerceAtLeast(1)
+        if (config.exercise.isIsometricTimed() || sets.all { it.targetDurationSeconds != null }) {
+            val secList = sets.map { (it.targetDurationSeconds ?: config.targetDurationSeconds ?: 45).coerceAtLeast(1) }
+            val minSec = secList.minOrNull() ?: 45
+            val maxSec = secList.maxOrNull() ?: minSec
+            return if (minSec == maxSec) {
+                "$setCount ${s.setsAbbrev} × ${s.secondsShort(minSec)}"
+            } else {
+                "$setCount ${s.setsAbbrev} × $minSec–${s.secondsShort(maxSec)}"
+            }
+        }
         val repsList = sets.map { (it.targetReps ?: 8).coerceAtLeast(1) }
         val minReps = repsList.minOrNull() ?: (config.targetReps ?: 8).coerceAtLeast(1)
         val maxReps = repsList.maxOrNull() ?: minReps
@@ -245,7 +255,8 @@ object ProgramShareBuilder {
                                 targetReps = sc.targetReps,
                                 targetWeightKg = sc.targetWeightKg,
                                 restTimerSeconds = sc.restTimerSeconds,
-                                targetDurationSeconds = sc.targetDurationSeconds
+                                targetDurationSeconds = sc.targetDurationSeconds,
+                                targetImplementCount = sc.targetImplementCount.coerceIn(1, 2)
                             )
                         }
                         SharedExerciseSpec(
@@ -260,7 +271,15 @@ object ProgramShareBuilder {
                             restTimerSeconds = cfg.restTimerSeconds,
                             pinnedNote = cfg.exercise.pinnedNote,
                             setConfigs = setSpecs,
-                            targetDurationSeconds = cfg.targetDurationSeconds
+                            targetDurationSeconds = cfg.targetDurationSeconds,
+                            loggingType = cfg.exercise.loggingType,
+                            targetImplementCount = cfg.targetImplementCount.coerceIn(1, 2),
+                            secondaryMuscles = cfg.exercise.secondaryMuscles,
+                            secondaryMuscleDetails = cfg.exercise.secondaryMuscleDetails,
+                            subMuscle = cfg.exercise.subMuscle,
+                            equipmentDetail = cfg.exercise.equipmentDetail,
+                            description = cfg.exercise.description,
+                            instructionSteps = cfg.exercise.instructionSteps
                         )
                     }
                 )

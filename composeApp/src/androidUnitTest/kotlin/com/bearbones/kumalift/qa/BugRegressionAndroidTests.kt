@@ -2,6 +2,8 @@ package com.bearbones.kumalift.qa
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.bearbones.kumalift.core.localization.EnStrings
+import com.bearbones.kumalift.core.localization.routineRestBadgeLabel
 import com.bearbones.kumalift.data.export.DataBackupManager
 import com.bearbones.kumalift.data.local.KumaDatabaseMigration
 import com.bearbones.kumalift.data.local.KumaDatabaseRepository
@@ -9,7 +11,10 @@ import com.bearbones.kumalift.data.repository.PersonalRecordRepository
 import com.bearbones.kumalift.data.repository.kumaIoDispatcher
 import kotlinx.coroutines.Dispatchers
 import com.bearbones.kumalift.database.KumaDatabase
+import com.bearbones.kumalift.domain.ai.AiChatMessage
+import com.bearbones.kumalift.domain.ai.AiChatRole
 import com.bearbones.kumalift.domain.model.CalculationSettings
+import com.bearbones.kumalift.domain.model.PersonalRecord
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.ExerciseLoggingType
@@ -413,7 +418,7 @@ class BugRegressionAndroidTests {
         assertTrue(com.bearbones.kumalift.core.timer.shouldShowOngoingRestNotification(noAlert))
         assertFalse(com.bearbones.kumalift.core.timer.shouldPostRestCompletionAlert(noAlert))
 
-        // 3. SoundManager previews must respect SILENT / SILENT_VIBRATE / Ringer / DND
+        // 3. SoundManager previews obey in-app SoundProfile & volumePercent regardless of system Ringer/DND
         assertFalse(
             com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
                 soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.SILENT,
@@ -445,22 +450,32 @@ class BugRegressionAndroidTests {
                 ringerMode = com.bearbones.kumalift.core.sound.RingerMode.VIBRATE,
                 doNotDisturbActive = false
             ),
-            "Preview Sounds must remain audible over Media stream even when phone ringer is in Vibrate mode"
+            "Preview Sounds must remain audible even when phone ringer is in Vibrate mode"
         )
-        assertFalse(
+        assertTrue(
             com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
                 soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
                 volumePercent = 80,
                 ringerMode = com.bearbones.kumalift.core.sound.RingerMode.SILENT,
                 doNotDisturbActive = false
-            )
+            ),
+            "In-app Preview Sounds must remain audible independently of device Ringer Silent mode"
         )
-        assertFalse(
+        assertTrue(
             com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
                 soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
                 volumePercent = 80,
                 ringerMode = com.bearbones.kumalift.core.sound.RingerMode.VIBRATE,
                 doNotDisturbActive = true
+            ),
+            "In-app Preview Sounds must remain audible even when Do Not Disturb is active"
+        )
+        assertFalse(
+            com.bearbones.kumalift.core.sound.SoundManager.isPreviewAudioAllowed(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
+                volumePercent = 0,
+                ringerMode = com.bearbones.kumalift.core.sound.RingerMode.NORMAL,
+                doNotDisturbActive = false
             )
         )
     }
@@ -900,14 +915,37 @@ class BugRegressionAndroidTests {
 
     @Test
     fun inAppSoundVolumeGainCurveScalesMonotonicallyWithFullOutputAt100() {
-        assertEquals(0f, com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(0))
-        assertEquals(1f, com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(100))
-        val gain20 = com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(20)
-        val gain50 = com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(50)
-        val gain80 = com.bearbones.kumalift.core.sound.KumaSoundPlayer.resolveAudioGain(80)
-        assertTrue(gain20 in 0.40f..0.50f)
-        assertTrue(gain50 > 0.65f && gain50 < gain80)
-        assertTrue(gain80 < 1.0f)
+        val resolve = com.bearbones.kumalift.core.sound.KumaSoundPlayer::resolveAudioGain
+        assertEquals(0f, resolve(-5))
+        assertEquals(0f, resolve(0))
+        assertEquals(1f, resolve(100))
+        assertEquals(1f, resolve(150))
+
+        val g10 = resolve(10)
+        val g25 = resolve(25)
+        val g50 = resolve(50)
+        val g75 = resolve(75)
+        val g100 = resolve(100)
+
+        // Convex perceptual curve (p^2.2): 10% is genuinely very quiet (not ~0.32f), monotonic up to 1.0f
+        assertTrue(g10 in 0.004f..0.015f, "10% gain must be very quiet (~0.0063), got $g10")
+        assertTrue(g25 in 0.03f..0.08f, "25% gain must be quiet (~0.0474), got $g25")
+        assertTrue(g50 in 0.18f..0.28f, "50% gain must feel medium (~0.2176), got $g50")
+        assertTrue(g75 in 0.45f..0.62f, "75% gain must be fairly loud (~0.5310), got $g75")
+        assertTrue(g10 < g25 && g25 < g50 && g50 < g75 && g75 < g100)
+        // Each step provides meaningful perceptual separation (ratio >= 1.8x across test tiers up to 100%)
+        assertTrue(g25 / g10 >= 5f)
+        assertTrue(g50 / g25 >= 3f)
+        assertTrue(g75 / g50 >= 2f)
+        assertTrue(g100 / g75 >= 1.8f)
+
+        // Stream independence: USAGE_ALARM remains active even when phone Media/System volume is 0
+        assertTrue(
+            com.bearbones.kumalift.core.sound.resolveTimerStreamUseAlarm(
+                alarmVolume = 6,
+                mediaVolume = 0
+            )
+        )
     }
 
     @Test
@@ -1449,5 +1487,764 @@ class BugRegressionAndroidTests {
         configuredHours = 4
         workoutRepo.reloadFromDatabase()
         assertNull(workoutRepo.activeWorkout.value)
+    }
+
+    @Test
+    fun dynamicRoutineRestBadge_persistsAcrossRoutineSaveAndReload() {
+        val plank = Exercise(
+            id = "ex_plank_persist_rest",
+            name = "Weighted Front Plank",
+            primaryMuscle = MuscleGroup.CORE,
+            equipment = Equipment.BODYWEIGHT,
+            movementType = MovementType.ISOLATION,
+            loggingType = ExerciseLoggingType.TIME
+        )
+        val routine = RoutineBlueprint(
+            id = "r_custom_rest_persist",
+            title = "Core Test",
+            splitCategory = "PPL Split",
+            muscleFocus = "Core",
+            exerciseConfigs = listOf(
+                RoutineExerciseConfig(
+                    exercise = plank,
+                    targetSets = 3,
+                    restTimerSeconds = 30,
+                    setConfigs = listOf(
+                        RoutineSetConfig(setNumber = 1, targetReps = null, targetDurationSeconds = 5, restTimerSeconds = 30),
+                        RoutineSetConfig(setNumber = 2, targetReps = null, targetDurationSeconds = 45, restTimerSeconds = 45),
+                        RoutineSetConfig(setNumber = 3, targetReps = null, targetDurationSeconds = 45, restTimerSeconds = 60)
+                    )
+                )
+            )
+        )
+
+        repository.saveCustomRoutine(routine)
+        val reloaded = repository.getAllCustomRoutines { id -> if (id == plank.id) plank else null }
+            .single { it.id == "r_custom_rest_persist" }
+        val reloadedCfg = reloaded.effectiveConfigs.single()
+        assertNull(reloadedCfg.resolveUniformRestSeconds())
+        assertEquals(
+            "Custom Rest",
+            EnStrings.routineRestBadgeLabel(reloadedCfg.resolveUniformRestSeconds())
+        )
+        assertEquals(listOf(30, 45, 60), reloadedCfg.effectiveSets.map { it.restTimerSeconds })
+    }
+
+    @Test
+    fun personalExerciseLibrary_migrationV3ToV4_preservesLegacyRowsAndPersistsFullMetadata() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        // Simulate v3 schema right before 3.sqm
+        listOf(
+            """
+            CREATE TABLE workouts (
+                id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, splitType TEXT NOT NULL,
+                startTimeEpochMs INTEGER NOT NULL, endTimeEpochMs INTEGER, durationSeconds INTEGER NOT NULL,
+                sessionRpe REAL, notes TEXT, isFinished INTEGER NOT NULL DEFAULT 0,
+                avgHeartRateBpm INTEGER, peakHeartRateBpm INTEGER, activeCaloriesKcal REAL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE workout_exercises (
+                id TEXT NOT NULL PRIMARY KEY, workoutId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                exerciseName TEXT NOT NULL, primaryMuscle TEXT NOT NULL, equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, orderIndex INTEGER NOT NULL, pinnedNote TEXT,
+                isIsometric INTEGER NOT NULL DEFAULT 0, loggingType TEXT NOT NULL DEFAULT 'REPS',
+                FOREIGN KEY (workoutId) REFERENCES workouts(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE sets (
+                id TEXT NOT NULL PRIMARY KEY, workoutExerciseId TEXT NOT NULL, workoutId TEXT NOT NULL,
+                setNumber INTEGER NOT NULL, setType TEXT NOT NULL, weightKg REAL NOT NULL, reps INTEGER,
+                isCompleted INTEGER NOT NULL DEFAULT 0, rpe REAL, rir INTEGER, targetWeightKg REAL,
+                targetReps INTEGER, previousWeightKg REAL, previousReps INTEGER, heartRateBpm INTEGER,
+                completedAtEpochMs INTEGER, isPr INTEGER NOT NULL DEFAULT 0, durationSeconds INTEGER DEFAULT NULL,
+                implementCount INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE personal_records (
+                id TEXT NOT NULL PRIMARY KEY, exerciseId TEXT NOT NULL, exerciseName TEXT NOT NULL,
+                weightKg REAL NOT NULL, reps INTEGER NOT NULL, estimated1RmKg REAL NOT NULL,
+                dateAchievedEpochMs INTEGER NOT NULL, deltaWeightKg REAL NOT NULL,
+                prTier TEXT NOT NULL, sourceSetId TEXT, durationSeconds INTEGER DEFAULT NULL,
+                implementCount INTEGER NOT NULL DEFAULT 1
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE custom_exercises (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, primaryMuscle TEXT NOT NULL,
+                secondaryMuscles TEXT NOT NULL DEFAULT '', equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, defaultIncrementKg REAL NOT NULL DEFAULT 2.5,
+                pinnedNote TEXT, createdAtEpochMs INTEGER NOT NULL,
+                isIsometric INTEGER NOT NULL DEFAULT 0, loggingType TEXT NOT NULL DEFAULT 'REPS'
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routines (
+                id TEXT NOT NULL PRIMARY KEY, programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default',
+                title TEXT NOT NULL, splitCategory TEXT NOT NULL, muscleFocus TEXT NOT NULL,
+                estimatedDurationMinutes INTEGER NOT NULL, targetRpeTier TEXT NOT NULL,
+                plannedSetsPerExercise INTEGER NOT NULL, isCustom INTEGER NOT NULL DEFAULT 1,
+                createdAtEpochMs INTEGER NOT NULL, scheduledDays TEXT NOT NULL DEFAULT '',
+                presetKey TEXT DEFAULT NULL, isUserRenamed INTEGER NOT NULL DEFAULT 0,
+                sharedByCreator TEXT DEFAULT NULL, sharedSourceTitle TEXT DEFAULT NULL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routine_exercises (
+                id TEXT NOT NULL PRIMARY KEY, routineId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                orderIndex INTEGER NOT NULL, targetSets INTEGER NOT NULL DEFAULT 3,
+                targetReps INTEGER DEFAULT 8, targetWeightKg REAL,
+                restTimerSeconds INTEGER NOT NULL DEFAULT 90, setConfigsJson TEXT NOT NULL DEFAULT '',
+                targetDurationSeconds INTEGER DEFAULT NULL, targetImplementCount INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE
+            );
+            """.trimIndent()
+        ).forEach { sql -> driver.execute(null, sql, 0) }
+
+        driver.execute(
+            null,
+            "INSERT INTO custom_exercises VALUES ('custom_legacy_plank', 'Plank', 'CORE', 'ARMS', 'BODYWEIGHT', 'COMPOUND', 2.5, 'Keep tight', 1700000000000, 1, 'TIME');",
+            0
+        )
+
+        KumaDatabase.Schema.migrate(driver, 3, 4)
+        KumaDatabaseMigration.configureAndMigrate(driver)
+
+        val migratedRepo = KumaDatabaseRepository(KumaDatabase(driver))
+        val loaded = migratedRepo.getAllCustomExercises().single { it.id == "custom_legacy_plank" }
+        assertEquals("Plank", loaded.name)
+        assertEquals(ExerciseLoggingType.TIME, loaded.effectiveLoggingType())
+        assertEquals("Keep tight", loaded.pinnedNote)
+        assertEquals("", loaded.description)
+        assertTrue(loaded.instructionSteps.isEmpty())
+
+        // Save new full-featured custom exercise and verify DB round-trip
+        val richCustom = Exercise(
+            id = "custom_sled_drag",
+            name = "Heavy Sled Drag",
+            primaryMuscle = MuscleGroup.FULL_BODY,
+            subMuscle = "Quads & Conditioning",
+            secondaryMuscles = listOf(MuscleGroup.LEGS),
+            secondaryMuscleDetails = "Calves, Grip",
+            equipment = Equipment.OTHER,
+            equipmentDetail = "Prowler Sled",
+            movementType = MovementType.COMPOUND,
+            description = "Backward sled pull for knee-friendly quad hypertrophy.",
+            instructionSteps = listOf("Clip harness cleanly", "Drive backward step by step"),
+            gifUrl = "/tmp/custom_sled.gif",
+            thumbnailUrl = "/tmp/custom_sled.gif",
+            loggingType = ExerciseLoggingType.TIME,
+            isIsometric = true
+        )
+        migratedRepo.saveCustomExercise(richCustom)
+
+        val reloadedRich = migratedRepo.getAllCustomExercises().first { it.id == "custom_sled_drag" }
+        assertEquals("Prowler Sled", reloadedRich.equipmentDetail)
+        assertEquals("Quads & Conditioning", reloadedRich.subMuscle)
+        assertEquals("Calves, Grip", reloadedRich.secondaryMuscleDetails)
+        assertEquals("Backward sled pull for knee-friendly quad hypertrophy.", reloadedRich.description)
+        assertEquals(listOf("Clip harness cleanly", "Drive backward step by step"), reloadedRich.instructionSteps)
+        assertEquals("/tmp/custom_sled.gif", reloadedRich.gifUrl)
+        assertEquals(ExerciseLoggingType.TIME, reloadedRich.effectiveLoggingType())
+    }
+
+    @Test
+    fun auditRegression_missingCustomMediaCsvExportAndDeleteOrphanCleanup() {
+        val orphanMediaCustom = Exercise(
+            id = "custom_orphan_media",
+            name = "Orphan Media Curl",
+            primaryMuscle = MuscleGroup.ARMS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.ISOLATION,
+            gifUrl = "/nonexistent/device/path/missing_curl.gif",
+            thumbnailUrl = "/nonexistent/device/path/missing_curl.gif"
+        )
+        repository.saveCustomExercise(orphanMediaCustom)
+        repository.saveExercisePinnedNote(orphanMediaCustom.id, "Keep elbows pinned")
+        repository.saveCustomRoutine(
+            RoutineBlueprint(
+                id = "r_custom_orphan",
+                title = "Arm Check",
+                splitCategory = "Arms",
+                muscleFocus = "Arms",
+                exerciseConfigs = listOf(RoutineExerciseConfig(orphanMediaCustom, targetSets = 3, targetReps = 10))
+            )
+        )
+
+        val backupMgr = DataBackupManager(repository)
+        // CSV export must succeed cleanly even when custom exercise media file is missing on disk
+        val csv = backupMgr.exportCombinedCsv(UserSettings())
+        assertTrue(csv.contains("Orphan Media Curl"))
+        assertTrue(csv.contains("custom_exercises.csv"))
+
+        // Binary payload export must still fail cleanly with BackupException
+        var threwBackup = false
+        try {
+            backupMgr.createBackupPayload(UserSettings())
+        } catch (_: com.bearbones.kumalift.core.backup.BackupException) {
+            threwBackup = true
+        }
+        assertTrue(threwBackup, "Missing custom media binary must still throw BackupException on full backup")
+
+        // Deleting custom exercise must clean routine_exercises and exercise_notes orphans
+        repository.deleteCustomExercise(orphanMediaCustom.id)
+        val remainingRe = database.kumaDatabaseQueries.selectRoutineExercises("r_custom_orphan").executeAsList()
+        assertTrue(remainingRe.isEmpty(), "Deleting custom exercise must delete orphan routine_exercises rows")
+        assertFalse(repository.getAllExerciseNotes().containsKey(orphanMediaCustom.id))
+    }
+
+    @Test
+    fun remainingIssuesGroup1And2_v4ToV5SnapshotMigrationAndBackupSoundFallback() {
+        // 1. Simulate DB at v4 (after 3.sqm) BEFORE v4->v5 workout_exercises snapshot columns
+        val v4Driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        listOf(
+            """
+            CREATE TABLE workouts (
+                id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, splitType TEXT NOT NULL,
+                startTimeEpochMs INTEGER NOT NULL, endTimeEpochMs INTEGER, durationSeconds INTEGER NOT NULL,
+                sessionRpe REAL, notes TEXT, isFinished INTEGER NOT NULL DEFAULT 0,
+                avgHeartRateBpm INTEGER, peakHeartRateBpm INTEGER, activeCaloriesKcal REAL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE workout_exercises (
+                id TEXT NOT NULL PRIMARY KEY, workoutId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                exerciseName TEXT NOT NULL, primaryMuscle TEXT NOT NULL, equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, orderIndex INTEGER NOT NULL, pinnedNote TEXT,
+                isIsometric INTEGER NOT NULL DEFAULT 0, loggingType TEXT NOT NULL DEFAULT 'REPS',
+                FOREIGN KEY (workoutId) REFERENCES workouts(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE sets (
+                id TEXT NOT NULL PRIMARY KEY, workoutExerciseId TEXT NOT NULL, workoutId TEXT NOT NULL,
+                setNumber INTEGER NOT NULL, setType TEXT NOT NULL, weightKg REAL NOT NULL, reps INTEGER,
+                isCompleted INTEGER NOT NULL DEFAULT 0, rpe REAL, rir INTEGER, targetWeightKg REAL,
+                targetReps INTEGER, previousWeightKg REAL, previousReps INTEGER, heartRateBpm INTEGER,
+                completedAtEpochMs INTEGER, isPr INTEGER NOT NULL DEFAULT 0, durationSeconds INTEGER DEFAULT NULL,
+                implementCount INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE personal_records (
+                id TEXT NOT NULL PRIMARY KEY, exerciseId TEXT NOT NULL, exerciseName TEXT NOT NULL,
+                weightKg REAL NOT NULL, reps INTEGER NOT NULL, estimated1RmKg REAL NOT NULL,
+                dateAchievedEpochMs INTEGER NOT NULL, deltaWeightKg REAL NOT NULL,
+                prTier TEXT NOT NULL, sourceSetId TEXT, durationSeconds INTEGER DEFAULT NULL,
+                implementCount INTEGER NOT NULL DEFAULT 1
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE custom_exercises (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, primaryMuscle TEXT NOT NULL,
+                secondaryMuscles TEXT NOT NULL DEFAULT '', equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, defaultIncrementKg REAL NOT NULL DEFAULT 2.5,
+                pinnedNote TEXT, createdAtEpochMs INTEGER NOT NULL,
+                isIsometric INTEGER NOT NULL DEFAULT 0, loggingType TEXT NOT NULL DEFAULT 'REPS',
+                description TEXT NOT NULL DEFAULT '', customMuscleLabel TEXT NOT NULL DEFAULT '',
+                customSecondaryMuscles TEXT NOT NULL DEFAULT '', customEquipmentLabel TEXT NOT NULL DEFAULT '',
+                instructionStepsJson TEXT NOT NULL DEFAULT '[]', customMediaPath TEXT DEFAULT NULL,
+                customMediaIsAnimated INTEGER NOT NULL DEFAULT 0
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routines (
+                id TEXT NOT NULL PRIMARY KEY, programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default',
+                title TEXT NOT NULL, splitCategory TEXT NOT NULL, muscleFocus TEXT NOT NULL,
+                estimatedDurationMinutes INTEGER NOT NULL, targetRpeTier TEXT NOT NULL,
+                plannedSetsPerExercise INTEGER NOT NULL, isCustom INTEGER NOT NULL DEFAULT 1,
+                createdAtEpochMs INTEGER NOT NULL, scheduledDays TEXT NOT NULL DEFAULT '',
+                presetKey TEXT DEFAULT NULL, isUserRenamed INTEGER NOT NULL DEFAULT 0,
+                sharedByCreator TEXT DEFAULT NULL, sharedSourceTitle TEXT DEFAULT NULL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE routine_exercises (
+                id TEXT NOT NULL PRIMARY KEY, routineId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                orderIndex INTEGER NOT NULL, targetSets INTEGER NOT NULL DEFAULT 3,
+                targetReps INTEGER DEFAULT 8, targetWeightKg REAL,
+                restTimerSeconds INTEGER NOT NULL DEFAULT 90, setConfigsJson TEXT NOT NULL DEFAULT '',
+                targetDurationSeconds INTEGER DEFAULT NULL, targetImplementCount INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE
+            );
+            """.trimIndent()
+        ).forEach { sql -> v4Driver.execute(null, sql, 0) }
+
+        v4Driver.execute(
+            null,
+            "INSERT INTO workouts (id, title, splitType, startTimeEpochMs, endTimeEpochMs, durationSeconds, isFinished) VALUES ('w_legacy_v4', 'Legacy Pull', 'Pull', 1700000000000, 1700003600000, 3600, 1);",
+            0
+        )
+        v4Driver.execute(
+            null,
+            "INSERT INTO workout_exercises (id, workoutId, exerciseId, exerciseName, primaryMuscle, equipment, movementType, orderIndex) VALUES ('we_legacy_v4', 'w_legacy_v4', 'ex_row', 'Row', 'BACK', 'BARBELL', 'COMPOUND', 0);",
+            0
+        )
+
+        // Apply v4 -> v5 migration cleanly
+        KumaDatabaseMigration.configureAndMigrate(v4Driver)
+        val v5Repo = KumaDatabaseRepository(KumaDatabase(v4Driver))
+        val legacyLoaded = v5Repo.getCompletedWorkouts().single { it.id == "w_legacy_v4" }
+        assertTrue(legacyLoaded.exercises.single().exercise.secondaryMuscles.isEmpty())
+
+        // Save new workout with full exercise secondaryMuscles, subMuscle, and equipmentDetail snapshot
+        val richSnapshotEx = Exercise(
+            id = "custom_snap_press",
+            name = "Landmine Press",
+            primaryMuscle = MuscleGroup.SHOULDERS,
+            subMuscle = "Front Delt",
+            secondaryMuscles = listOf(MuscleGroup.CHEST, MuscleGroup.ARMS),
+            equipment = Equipment.OTHER,
+            equipmentDetail = "Landmine Sleeve",
+            movementType = MovementType.COMPOUND
+        )
+        v5Repo.saveCompletedWorkout(
+            Workout(
+                id = "w_v5_snap",
+                title = "Upper Push",
+                startTimeEpochMs = 1700100000000L,
+                endTimeEpochMs = 1700103600000L,
+                durationSeconds = 3600L,
+                isFinished = true,
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = "we_v5_snap",
+                        exercise = richSnapshotEx,
+                        sets = listOf(SetLog("s_snap_1", 1, weightKg = 40.0, reps = 10, isCompleted = true))
+                    )
+                )
+            )
+        )
+        val reloadedSnap = v5Repo.getCompletedWorkouts().first { it.id == "w_v5_snap" }.exercises.single().exercise
+        assertEquals(listOf(MuscleGroup.CHEST, MuscleGroup.ARMS), reloadedSnap.secondaryMuscles)
+        assertEquals("Front Delt", reloadedSnap.subMuscle)
+        assertEquals("Landmine Sleeve", reloadedSnap.equipmentDetail)
+
+        // 2. DataBackupManager single-pass preparePackageAndHash matches computeContentHash and clears nonexistent cross-device custom sound
+        val soundSettings = UserSettings(
+            notifications = com.bearbones.kumalift.domain.model.NotificationSettings(
+                restTimerSoundSource = com.bearbones.kumalift.domain.model.RestTimerSoundSource.CUSTOM,
+                customRestTimerSoundPath = "/data/user/0/com.bearbones.kumalift/files/custom_sounds/bell.mp3",
+                customRestTimerSoundName = "bell.mp3"
+            )
+        )
+        val srcMgr = DataBackupManager(repository, soundFileExists = { true })
+        val (singlePassHash, rawBytes) = srcMgr.preparePackageAndHash(soundSettings, useKeystoreEncryption = false)
+        assertEquals(srcMgr.computeContentHash(soundSettings), singlePassHash)
+        val unpackedJson = srcMgr.unpackBackupPayload(rawBytes).getOrThrow()
+
+        var restoredMeta: UserSettings? = null
+        val newPhoneMgr = DataBackupManager(repository, soundFileExists = { false })
+        val importRes = newPhoneMgr.importBackup(
+            jsonString = unpackedJson,
+            mode = com.bearbones.kumalift.data.export.ImportMode.REPLACE,
+            currentSettings = UserSettings(),
+            strings = EnStrings,
+            onSettingsRestored = { restoredMeta = it }
+        )
+        assertTrue(importRes.success)
+        assertEquals(null, restoredMeta?.notifications?.customRestTimerSoundPath)
+        assertEquals(com.bearbones.kumalift.domain.model.RestTimerSoundSource.BUILTIN, restoredMeta?.notifications?.restTimerSoundSource)
+
+        // 3. Audio block reason diagnostics surface SoundProfile mute or 0% dual hardware stream mutes (DND/Ringer no longer mute in-app audio)
+        assertEquals(
+            com.bearbones.kumalift.core.sound.AudioBlockReason.SOUND_PROFILE_MUTED,
+            com.bearbones.kumalift.core.sound.resolveAudioBlockReason(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE,
+                alarmVolume = 5,
+                mediaVolume = 5
+            )
+        )
+        assertEquals(
+            com.bearbones.kumalift.core.sound.AudioBlockReason.DEVICE_STREAMS_ZERO,
+            com.bearbones.kumalift.core.sound.resolveAudioBlockReason(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
+                alarmVolume = 0,
+                mediaVolume = 0
+            )
+        )
+        assertEquals(
+            com.bearbones.kumalift.core.sound.AudioBlockReason.NONE,
+            com.bearbones.kumalift.core.sound.resolveAudioBlockReason(
+                soundProfile = com.bearbones.kumalift.domain.model.SoundProfile.KUMA,
+                alarmVolume = 5,
+                mediaVolume = 0
+            )
+        )
+
+        // 4. Starting/replacing custom sound never emits stale playback-stopped reset while an active player runs
+        assertFalse(
+            com.bearbones.kumalift.core.sound.shouldNotifyCustomPlaybackStopped(
+                notifyStopped = false,
+                hadActivePlayer = true
+            )
+        )
+        assertFalse(
+            com.bearbones.kumalift.core.sound.shouldNotifyCustomPlaybackStopped(
+                notifyStopped = true,
+                hadActivePlayer = false
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.sound.shouldNotifyCustomPlaybackStopped(
+                notifyStopped = true,
+                hadActivePlayer = true
+            )
+        )
+        assertFalse(
+            com.bearbones.kumalift.core.sound.shouldDispatchCustomPlaybackStopped(
+                hasActivePlayer = true
+            )
+        )
+        assertTrue(
+            com.bearbones.kumalift.core.sound.shouldDispatchCustomPlaybackStopped(
+                hasActivePlayer = false
+            )
+        )
+    }
+
+    @Test
+    fun auditProtocolRemainingAndImprovement_v6SchemaMigrationLocalizedRirSsAndAppVersion() {
+        // 1. SQLDelight v5 -> v6 migration (5.sqm + KumaDatabaseMigration) preserves old rows and persists full workout_exercises/sets snapshot
+        val v5Driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        listOf(
+            """
+            CREATE TABLE workouts (
+                id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, splitType TEXT NOT NULL,
+                startTimeEpochMs INTEGER NOT NULL, endTimeEpochMs INTEGER,
+                durationSeconds INTEGER NOT NULL, sessionRpe REAL, notes TEXT,
+                isFinished INTEGER NOT NULL DEFAULT 0, avgHeartRateBpm INTEGER,
+                peakHeartRateBpm INTEGER, activeCaloriesKcal REAL
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE workout_exercises (
+                id TEXT NOT NULL PRIMARY KEY, workoutId TEXT NOT NULL, exerciseId TEXT NOT NULL,
+                exerciseName TEXT NOT NULL, primaryMuscle TEXT NOT NULL, equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, orderIndex INTEGER NOT NULL, pinnedNote TEXT,
+                isIsometric INTEGER NOT NULL DEFAULT 0, loggingType TEXT NOT NULL DEFAULT 'REPS',
+                secondaryMuscles TEXT NOT NULL DEFAULT '', subMuscle TEXT NOT NULL DEFAULT '',
+                equipmentDetail TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY (workoutId) REFERENCES workouts(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE sets (
+                id TEXT NOT NULL PRIMARY KEY, workoutExerciseId TEXT NOT NULL, workoutId TEXT NOT NULL,
+                setNumber INTEGER NOT NULL, setType TEXT NOT NULL, weightKg REAL NOT NULL,
+                reps INTEGER, isCompleted INTEGER NOT NULL DEFAULT 0, rpe REAL, rir INTEGER,
+                targetWeightKg REAL, targetReps INTEGER, previousWeightKg REAL, previousReps INTEGER,
+                heartRateBpm INTEGER, completedAtEpochMs INTEGER, isPr INTEGER NOT NULL DEFAULT 0,
+                durationSeconds INTEGER DEFAULT NULL, implementCount INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (workoutExerciseId) REFERENCES workout_exercises(id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE personal_records (
+                id TEXT NOT NULL PRIMARY KEY, exerciseId TEXT NOT NULL, exerciseName TEXT NOT NULL,
+                weightKg REAL NOT NULL, reps INTEGER NOT NULL, estimated1RmKg REAL NOT NULL,
+                dateAchievedEpochMs INTEGER NOT NULL, deltaWeightKg REAL NOT NULL, prTier TEXT NOT NULL,
+                sourceSetId TEXT, durationSeconds INTEGER DEFAULT NULL, implementCount INTEGER NOT NULL DEFAULT 1
+            );
+            """.trimIndent(),
+            "CREATE TABLE active_workout_state (id INTEGER NOT NULL PRIMARY KEY, workoutJson TEXT NOT NULL, lastUpdatedEpochMs INTEGER NOT NULL);",
+            "CREATE TABLE app_settings (id INTEGER NOT NULL PRIMARY KEY, settingsJson TEXT NOT NULL);",
+            "CREATE TABLE schedule_events (id TEXT NOT NULL PRIMARY KEY, programId TEXT NOT NULL, routineId TEXT NOT NULL, routineTitle TEXT NOT NULL, scheduledDate TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PLANNED', completedWorkoutId TEXT, notes TEXT NOT NULL DEFAULT '', createdAtEpochMs INTEGER NOT NULL, updatedAtEpochMs INTEGER NOT NULL);",
+            """
+            CREATE TABLE custom_exercises (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, primaryMuscle TEXT NOT NULL,
+                secondaryMuscles TEXT NOT NULL DEFAULT '', equipment TEXT NOT NULL,
+                movementType TEXT NOT NULL, defaultIncrementKg REAL NOT NULL DEFAULT 2.5,
+                pinnedNote TEXT, createdAtEpochMs INTEGER NOT NULL, isIsometric INTEGER NOT NULL DEFAULT 0,
+                loggingType TEXT NOT NULL DEFAULT 'REPS', description TEXT NOT NULL DEFAULT '',
+                customMuscleLabel TEXT NOT NULL DEFAULT '', customSecondaryMuscles TEXT NOT NULL DEFAULT '',
+                customEquipmentLabel TEXT NOT NULL DEFAULT '', instructionStepsJson TEXT NOT NULL DEFAULT '[]',
+                customMediaPath TEXT DEFAULT NULL, customMediaIsAnimated INTEGER NOT NULL DEFAULT 0
+            );
+            """.trimIndent(),
+            "CREATE TABLE routines (id TEXT NOT NULL PRIMARY KEY, programId TEXT NOT NULL DEFAULT 'program_hypertrophy_default', title TEXT NOT NULL, splitCategory TEXT NOT NULL, muscleFocus TEXT NOT NULL, estimatedDurationMinutes INTEGER NOT NULL, targetRpeTier TEXT NOT NULL, plannedSetsPerExercise INTEGER NOT NULL, scheduledDays TEXT NOT NULL DEFAULT '', isCustom INTEGER NOT NULL DEFAULT 1, createdAtEpochMs INTEGER NOT NULL, presetKey TEXT DEFAULT NULL, isUserRenamed INTEGER NOT NULL DEFAULT 0, sharedByCreator TEXT DEFAULT NULL, sharedSourceTitle TEXT DEFAULT NULL);",
+            "CREATE TABLE routine_exercises (id TEXT NOT NULL PRIMARY KEY, routineId TEXT NOT NULL, exerciseId TEXT NOT NULL, orderIndex INTEGER NOT NULL, targetSets INTEGER NOT NULL DEFAULT 3, targetReps INTEGER DEFAULT 8, targetWeightKg REAL, restTimerSeconds INTEGER NOT NULL DEFAULT 90, setConfigsJson TEXT NOT NULL DEFAULT '', targetDurationSeconds INTEGER DEFAULT NULL, targetImplementCount INTEGER NOT NULL DEFAULT 1, FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE);"
+        ).forEach { sql -> v5Driver.execute(null, sql, 0) }
+
+        v5Driver.execute(null, "INSERT INTO workouts (id, title, splitType, startTimeEpochMs, endTimeEpochMs, durationSeconds, isFinished) VALUES ('w_v5_old', 'Legacy Push', 'Push', 1700000000000, 1700003600000, 3600, 1);", 0)
+        v5Driver.execute(null, "INSERT INTO workout_exercises (id, workoutId, exerciseId, exerciseName, primaryMuscle, equipment, movementType, orderIndex, pinnedNote) VALUES ('we_v5_old', 'w_v5_old', 'ex_plank', 'Plank', 'CORE', 'BODYWEIGHT', 'COMPOUND', 0, '[SS:A] Brace tight');", 0)
+        v5Driver.execute(null, "INSERT INTO sets (id, workoutExerciseId, workoutId, setNumber, setType, weightKg, reps, isCompleted, durationSeconds, implementCount) VALUES ('s_v5_old', 'we_v5_old', 'w_v5_old', 1, 'NORMAL', 0.0, NULL, 1, 60, 1);", 0)
+
+        KumaDatabase.Schema.migrate(v5Driver, 5, 6)
+        KumaDatabaseMigration.configureAndMigrate(v5Driver)
+        val v6Repo = KumaDatabaseRepository(KumaDatabase(v5Driver))
+
+        // Existing v5 rows retain defaults & legacy [SS:A] extraction
+        val migratedOld = v6Repo.getCompletedWorkouts().single { it.id == "w_v5_old" }.exercises.single()
+        assertEquals(90, migratedOld.restTimerSeconds)
+        assertEquals("A", migratedOld.supersetGroupId)
+        assertEquals("Brace tight", migratedOld.notes)
+        assertEquals(60, migratedOld.sets.single().durationSeconds)
+
+        // New v6 completed workouts persist explicit supersetGroupId, restTimerSeconds, notes, targetDurationSeconds, previousDurationSeconds, previousImplementCount
+        val holdEx = Exercise(
+            id = "custom_v6_hold",
+            name = "Weighted Hang",
+            primaryMuscle = MuscleGroup.BACK,
+            equipment = Equipment.DUMBBELL,
+            loggingType = ExerciseLoggingType.TIME,
+            isIsometric = true
+        )
+        v6Repo.saveCompletedWorkout(
+            Workout(
+                id = "w_v6_full",
+                title = "Grip + Hang",
+                splitType = "Pull",
+                startTimeEpochMs = 1700200000000L,
+                endTimeEpochMs = 1700203000000L,
+                durationSeconds = 3000L,
+                isFinished = true,
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = "we_v6_full",
+                        exercise = holdEx,
+                        notes = "Use chalk on set 2",
+                        restTimerSeconds = 135,
+                        supersetGroupId = "B",
+                        sets = listOf(
+                            SetLog(
+                                id = "s_v6_1",
+                                setNumber = 1,
+                                weightKg = 10.0,
+                                reps = null,
+                                isCompleted = true,
+                                restTimerSeconds = 150,
+                                durationSeconds = 52,
+                                targetDurationSeconds = 45,
+                                previousDurationSeconds = 40,
+                                implementCount = 2,
+                                previousImplementCount = 1
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        val reloadedFullWe = v6Repo.getCompletedWorkouts().first { it.id == "w_v6_full" }.exercises.single()
+        assertEquals("B", reloadedFullWe.supersetGroupId)
+        assertEquals(135, reloadedFullWe.restTimerSeconds)
+        assertEquals("Use chalk on set 2", reloadedFullWe.notes)
+        val reloadedSet = reloadedFullWe.sets.single()
+        assertEquals(150, reloadedSet.restTimerSeconds)
+        assertEquals(52, reloadedSet.durationSeconds)
+        assertEquals(45, reloadedSet.targetDurationSeconds)
+        assertEquals(40, reloadedSet.previousDurationSeconds)
+        assertEquals(2, reloadedSet.implementCount)
+        assertEquals(1, reloadedSet.previousImplementCount)
+
+        // 2. DataBackupManager uses real platform appVersion rather than hardcoded "2.0.0"
+        val backupMgr = DataBackupManager(v6Repo)
+        val payload = backupMgr.createBackupPayload(UserSettings())
+        assertEquals(com.bearbones.kumalift.core.util.getAppVersionName(), payload.appVersion)
+
+        // 3. Localized RIR & Superset UI strings in EN and ID
+        assertEquals("RIR", EnStrings.rirColumnHeader)
+        assertEquals("RIR", com.bearbones.kumalift.core.localization.IdStrings.rirColumnHeader)
+        assertEquals("+ SS", EnStrings.addSupersetButton)
+        assertEquals("SS B", EnStrings.supersetShortBadge("B"))
+        assertEquals("Select RIR / Intensity", EnStrings.selectRirTitle)
+        assertEquals("Pilih RIR / Intensitas", com.bearbones.kumalift.core.localization.IdStrings.selectRirTitle)
+        assertEquals("0–1 RIR", EnStrings.rirRangeBadge("0–1"))
+    }
+
+    @Test
+    fun auditProtocolSetVolE1rmMergePrDeduplicationAndAiChatImageCleanup() {
+        val mergeDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        KumaDatabase.Schema.create(mergeDriver)
+        val mergeRepo = KumaDatabaseRepository(KumaDatabase(mergeDriver))
+        val backupMgr = DataBackupManager(mergeRepo)
+
+        // 1. Seed a local Set Vol PR (80kg x 10 = 800) and e1RM PR (120kg @ 5, e1rm = 140)
+        mergeRepo.savePersonalRecord(
+            PersonalRecord(
+                exerciseId = "ex_bench_merge",
+                exerciseName = "Bench Press",
+                weightKg = 80.0,
+                reps = 10,
+                estimated1RmKg = 106.7,
+                dateAchieved = "Dec 1",
+                prTier = "Set Vol PR",
+                dateAchievedEpochMs = 1000L
+            )
+        )
+        mergeRepo.savePersonalRecord(
+            PersonalRecord(
+                exerciseId = "ex_bench_merge",
+                exerciseName = "Bench Press",
+                weightKg = 120.0,
+                reps = 5,
+                estimated1RmKg = 140.0,
+                dateAchieved = "Dec 1",
+                prTier = "e1RM PR",
+                dateAchievedEpochMs = 1000L
+            )
+        )
+        // Import MERGE with higher Set Vol PR at DIFFERENT reps (100kg x 9 = 900), weaker incoming e1RM at heavier weight,
+        // and a 5RM rep PR at 122.5kg x 5 that must NOT overwrite the separate e1RM key
+        val incomingSetVol = PersonalRecord(
+            exerciseId = "ex_bench_merge",
+            exerciseName = "Bench Press",
+            weightKg = 100.0,
+            reps = 9,
+            estimated1RmKg = 130.0,
+            dateAchieved = "Dec 2",
+            prTier = "Set Vol PR",
+            dateAchievedEpochMs = 2000L
+        )
+        val incomingWeakE1rm = PersonalRecord(
+            exerciseId = "ex_bench_merge",
+            exerciseName = "Bench Press",
+            weightKg = 125.0,
+            reps = 2,
+            estimated1RmKg = 133.3,
+            dateAchieved = "Dec 2",
+            prTier = "e1RM PR",
+            dateAchievedEpochMs = 2000L
+        )
+        val incoming5Rm = PersonalRecord(
+            exerciseId = "ex_bench_merge",
+            exerciseName = "Bench Press",
+            weightKg = 122.5,
+            reps = 5,
+            estimated1RmKg = 142.9,
+            dateAchieved = "Dec 2",
+            prTier = "5RM PR",
+            dateAchievedEpochMs = 2000L
+        )
+        val backupJson = """
+            {
+              "schemaVersion": 1,
+              "exportedAtEpochMs": 2000,
+              "appVersion": "1.0.14",
+              "settings": ${kotlinx.serialization.json.Json.encodeToString(UserSettings.serializer(), UserSettings())},
+              "workouts": [],
+              "personalRecords": ${kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(PersonalRecord.serializer()), listOf(incomingSetVol, incomingWeakE1rm, incoming5Rm))},
+              "customRoutines": [],
+              "customExercises": [],
+              "trainingPrograms": []
+            }
+        """.trimIndent()
+        val mergeRes = backupMgr.importBackup(
+            backupJson,
+            com.bearbones.kumalift.data.export.ImportMode.MERGE,
+            UserSettings()
+        )
+        assertTrue(mergeRes.success, mergeRes.message)
+        val mergedForBench = mergeRepo.getAllPersonalRecords().filter { it.exerciseId == "ex_bench_merge" }
+        val volPrs = mergedForBench.filter { it.prTier == "Set Vol PR" }
+        val e1rmPrs = mergedForBench.filter { it.prTier == "e1RM PR" }
+        val fiveRmPrs = mergedForBench.filter { it.prTier == "5RM PR" }
+        assertEquals(1, volPrs.size)
+        assertEquals(100.0, volPrs.single().weightKg)
+        assertEquals(1, e1rmPrs.size)
+        assertEquals(140.0, e1rmPrs.single().estimated1RmKg)
+        assertEquals(1, fiveRmPrs.size)
+
+        // 2. deleteAiChatMessagesByIds removes orphaned image files while keeping referenced ones
+        val testRootDir = java.nio.file.Files.createTempDirectory("kuma_ai_test_").toFile()
+        val aiDir = java.io.File(testRootDir, "ai_chat_images").apply { mkdirs() }
+        val orphanFile = java.io.File(aiDir, "ai_img_orphan.jpg")
+        val keptFile = java.io.File(aiDir, "ai_img_kept.jpg")
+        orphanFile.writeText("orphan")
+        keptFile.writeText("kept")
+        try {
+            mergeRepo.saveAiChatMessage(
+                AiChatMessage(
+                    id = "msg_1",
+                    role = AiChatRole.USER,
+                    text = "Check form",
+                    threadId = "th_img",
+                    imagePaths = listOf(orphanFile.absolutePath, keptFile.absolutePath),
+                    createdAtEpochMs = 1L
+                )
+            )
+            mergeRepo.saveAiChatMessage(
+                AiChatMessage(
+                    id = "msg_2",
+                    role = AiChatRole.USER,
+                    text = "Keep second ref",
+                    threadId = "th_img",
+                    imagePaths = listOf(keptFile.absolutePath),
+                    createdAtEpochMs = 2L
+                )
+            )
+            mergeRepo.deleteAiChatMessagesByIds(listOf("msg_1"))
+            assertFalse(orphanFile.exists())
+            assertTrue(keptFile.exists())
+        } finally {
+            testRootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun auditProtocolMergeBackupPreservesImportedEquipmentProfiles() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        KumaDatabase.Schema.create(driver)
+        val repo = KumaDatabaseRepository(KumaDatabase(driver))
+        val backupMgr = DataBackupManager(repo)
+
+        val localProfile = com.bearbones.kumalift.domain.model.GymEquipmentProfile(
+            id = "local_gym",
+            name = "Local Gym",
+            availableEquipment = com.bearbones.kumalift.domain.model.Equipment.entries.toSet()
+        )
+        val localSettings = UserSettings(
+            equipment = com.bearbones.kumalift.domain.model.EquipmentSettings().withProfilesUpdated(
+                listOf(localProfile),
+                nextActiveProfileId = localProfile.id
+            )
+        )
+        val importedProfile = com.bearbones.kumalift.domain.model.GymEquipmentProfile(
+            id = "home_garage_merged",
+            name = "Home Garage",
+            availableEquipment = setOf(Equipment.DUMBBELL, Equipment.BARBELL),
+            dumbbellStyle = com.bearbones.kumalift.domain.model.DumbbellStyle.LOADABLE,
+            dumbbellCount = 1
+        )
+        val backupSettings = UserSettings(
+            equipment = com.bearbones.kumalift.domain.model.EquipmentSettings().withProfilesUpdated(
+                listOf(importedProfile),
+                nextActiveProfileId = importedProfile.id
+            )
+        )
+        val backupJson = """
+            {
+              "schemaVersion": 1,
+              "exportedAtEpochMs": 3000,
+              "appVersion": "1.0.14",
+              "settings": ${kotlinx.serialization.json.Json.encodeToString(UserSettings.serializer(), backupSettings)},
+              "workouts": [],
+              "personalRecords": [],
+              "customRoutines": [],
+              "customExercises": [],
+              "trainingPrograms": []
+            }
+        """.trimIndent()
+
+        var restoredSettings: UserSettings? = null
+        val result = backupMgr.importBackup(
+            jsonString = backupJson,
+            mode = com.bearbones.kumalift.data.export.ImportMode.MERGE,
+            currentSettings = localSettings,
+            onSettingsRestored = { restoredSettings = it }
+        )
+
+        assertTrue(result.success, result.message)
+        val restored = restoredSettings
+        kotlin.test.assertNotNull(restored)
+        assertEquals(localProfile.id, restored.equipment.activeProfileId)
+        assertTrue(restored.equipment.resolvedProfiles().any { it.id == importedProfile.id })
+        val persisted = repo.loadUserSettings()
+        kotlin.test.assertNotNull(persisted)
+        assertTrue(persisted.equipment.resolvedProfiles().any { it.id == importedProfile.id })
     }
 }

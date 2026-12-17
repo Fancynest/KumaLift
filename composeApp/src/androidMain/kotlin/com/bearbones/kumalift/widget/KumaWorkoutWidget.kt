@@ -885,14 +885,14 @@ private fun GlassCircleElapsedButton(
             horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
             verticalAlignment = Alignment.Vertical.CenterVertically
         ) {
-            if (isPaused) {
+            if (isPaused || elapsedMs > SystemClock.elapsedRealtime()) {
                 Text(
                     text = formatElapsedClock(elapsedMs),
                     style = TextStyle(color = primaryColor, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1
                 )
             } else {
-                val baseElapsedRealtime = (SystemClock.elapsedRealtime() - elapsedMs).coerceAtLeast(0L)
+                val baseElapsedRealtime = SystemClock.elapsedRealtime() - elapsedMs
                 val rv = RemoteViews(context.packageName, R.layout.widget_rest_chronometer).apply {
                     setChronometer(R.id.widget_rest_chronometer, baseElapsedRealtime, null, true)
                     setTextColor(R.id.widget_rest_chronometer, palette.textPrimaryArgb)
@@ -915,7 +915,7 @@ private fun ElapsedDurationCompactInline(
     isPaused: Boolean,
     textColorArgb: Int
 ) {
-    if (isPaused) {
+    if (isPaused || elapsedMs > SystemClock.elapsedRealtime()) {
         Text(
             text = formatElapsedClock(elapsedMs),
             style = TextStyle(
@@ -926,7 +926,7 @@ private fun ElapsedDurationCompactInline(
             maxLines = 1
         )
     } else {
-        val baseElapsedRealtime = (SystemClock.elapsedRealtime() - elapsedMs).coerceAtLeast(0L)
+        val baseElapsedRealtime = SystemClock.elapsedRealtime() - elapsedMs
         val rv = RemoteViews(context.packageName, R.layout.widget_rest_chronometer).apply {
             setChronometer(R.id.widget_rest_chronometer, baseElapsedRealtime, null, true)
             setTextColor(R.id.widget_rest_chronometer, textColorArgb)

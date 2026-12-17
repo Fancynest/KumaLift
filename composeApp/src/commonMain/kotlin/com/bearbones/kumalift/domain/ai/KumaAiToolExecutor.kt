@@ -18,6 +18,7 @@ import com.bearbones.kumalift.data.repository.WorkoutScheduleRepository
 import com.bearbones.kumalift.domain.model.DailyReadinessCheckIn
 import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.ExerciseLoggingType
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.ExperienceLevel
 import com.bearbones.kumalift.domain.model.MuscleRecoveryTracker
@@ -61,8 +62,10 @@ import kotlinx.serialization.json.putJsonObject
 @Serializable
 private data class StageRoutineSetDto(
     val reps: Int = 10,
+    val durationSeconds: Int? = null,
     val weightKg: Double? = null,
-    val restTimerSeconds: Int? = null
+    val restTimerSeconds: Int? = null,
+    val implementCount: Int? = null
 )
 
 @Serializable
@@ -70,7 +73,9 @@ private data class StageRoutineExerciseDto(
     val exerciseId: String,
     val targetSets: Int = 3,
     val targetReps: Int = 10,
+    val targetDurationSeconds: Int? = null,
     val targetWeightKg: Double? = null,
+    val targetImplementCount: Int? = null,
     val restTimerSeconds: Int = 90,
     val setConfigs: List<StageRoutineSetDto> = emptyList(),
     val preserveEmptySetConfigs: Boolean = false
@@ -153,7 +158,8 @@ private data class StageCreateExercisePayload(
     val name: String,
     val primaryMuscle: MuscleGroup,
     val equipment: Equipment = Equipment.BARBELL,
-    val secondaryMuscles: List<MuscleGroup> = emptyList()
+    val secondaryMuscles: List<MuscleGroup> = emptyList(),
+    val loggingType: ExerciseLoggingType = ExerciseLoggingType.REPS
 )
 
 @Serializable
@@ -325,17 +331,21 @@ class KumaAiToolExecutor(
                             putJsonObject("exerciseId") { put("type", "STRING") }
                             putJsonObject("targetSets") { put("type", "INTEGER") }
                             putJsonObject("targetReps") { put("type", "INTEGER") }
+                            putJsonObject("targetDurationSeconds") { put("type", "INTEGER"); put("description", "Hold duration in seconds for timed exercises") }
                             putJsonObject("targetWeightKg") { put("type", "NUMBER"); put("description", "Optional target load in kg") }
+                            putJsonObject("targetImplementCount") { put("type", "INTEGER"); put("description", "Optional 1 or 2 implements for dumbbell/kettlebell exercises") }
                             putJsonObject("restTimerSeconds") { put("type", "INTEGER") }
                             putJsonObject("setConfigs") {
                                 put("type", "ARRAY")
-                                put("description", "Optional per-set reps and weightKg when sets have different reps/loads")
+                                put("description", "Optional per-set reps, durationSeconds, weightKg, restTimerSeconds, implementCount")
                                 putJsonObject("items") {
                                     put("type", "OBJECT")
                                     putJsonObject("properties") {
                                         putJsonObject("reps") { put("type", "INTEGER") }
+                                        putJsonObject("durationSeconds") { put("type", "INTEGER") }
                                         putJsonObject("weightKg") { put("type", "NUMBER") }
                                         putJsonObject("restTimerSeconds") { put("type", "INTEGER") }
+                                        putJsonObject("implementCount") { put("type", "INTEGER") }
                                     }
                                 }
                             }
@@ -368,7 +378,9 @@ class KumaAiToolExecutor(
                             putJsonObject("exerciseId") { put("type", "STRING") }
                             putJsonObject("targetSets") { put("type", "INTEGER") }
                             putJsonObject("targetReps") { put("type", "INTEGER") }
+                            putJsonObject("targetDurationSeconds") { put("type", "INTEGER") }
                             putJsonObject("targetWeightKg") { put("type", "NUMBER") }
+                            putJsonObject("targetImplementCount") { put("type", "INTEGER") }
                             putJsonObject("restTimerSeconds") { put("type", "INTEGER") }
                             putJsonObject("setConfigs") {
                                 put("type", "ARRAY")
@@ -376,8 +388,10 @@ class KumaAiToolExecutor(
                                     put("type", "OBJECT")
                                     putJsonObject("properties") {
                                         putJsonObject("reps") { put("type", "INTEGER") }
+                                        putJsonObject("durationSeconds") { put("type", "INTEGER") }
                                         putJsonObject("weightKg") { put("type", "NUMBER") }
                                         putJsonObject("restTimerSeconds") { put("type", "INTEGER") }
+                                        putJsonObject("implementCount") { put("type", "INTEGER") }
                                     }
                                 }
                             }
@@ -526,9 +540,10 @@ class KumaAiToolExecutor(
             toolDoc = "Stage creating a new custom exercise in KumaLift Exercise Library when no matching movement exists.",
             props = {
                 putJsonObject("name") { put("type", "STRING") }
-                putJsonObject("primaryMuscle") { put("type", "STRING"); put("description", "CHEST, BACK, SHOULDERS, ARMS, LEGS, CORE, CARDIO, or FULL_BODY") }
-                putJsonObject("equipment") { put("type", "STRING"); put("description", "BARBELL, DUMBBELL, CABLE, MACHINE, BODYWEIGHT, KETTLEBELL, BAND, or OTHER") }
+                putJsonObject("primaryMuscle") { put("type", "STRING"); put("description", "CHEST, BACK, SHOULDERS, ARMS, LEGS, CORE, CARDIO, NECK, or FULL_BODY") }
+                putJsonObject("equipment") { put("type", "STRING"); put("description", "BARBELL, DUMBBELL, CABLE, MACHINE, SMITH_MACHINE, BODYWEIGHT, KETTLEBELL, BAND, or OTHER") }
                 putJsonObject("secondaryMuscles") { put("type", "ARRAY"); putJsonObject("items") { put("type", "STRING") } }
+                putJsonObject("loggingType") { put("type", "STRING"); put("description", "REPS or TIME (for isometric holds)") }
             },
             required = listOf("name", "primaryMuscle")
         ))
@@ -847,6 +862,16 @@ class KumaAiToolExecutor(
             settings.profile.bodyweightKg?.let { put("bodyweightKg", it) }
             put("activeProgramId", activeProgram.id)
             put("activeProgramName", activeProgram.name)
+            val activeGym = settings.equipment.effectiveActiveProfile()
+            putJsonObject("activeEquipmentProfile") {
+                put("name", activeGym.name)
+                put("dumbbellStyle", activeGym.dumbbellStyle.name)
+                put("dumbbellCount", activeGym.dumbbellCount)
+                put("kettlebellCount", activeGym.kettlebellCount)
+                putJsonArray("availableEquipment") {
+                    activeGym.availableEquipment.sortedBy { it.name }.forEach { add(JsonPrimitive(it.name)) }
+                }
+            }
             if (settings.ai.preferencesNote.isNotBlank()) {
                 put("aiPreferencesNote", settings.ai.preferencesNote)
             }
@@ -1073,6 +1098,10 @@ class KumaAiToolExecutor(
                         put("muscle", ex.primaryMuscle.name)
                         put("equipment", ex.equipment.name)
                         put("movementType", ex.movementType.name)
+                        put("loggingType", ex.effectiveLoggingType().name)
+                        put("allowsMultipleImplements", ex.allowsMultipleImplements)
+                        put("defaultImplementCount", ex.defaultImplementCount())
+                        if (ex.isCustomExercise) put("isCustomExercise", true)
                     })
                 }
             }
@@ -1381,7 +1410,17 @@ class KumaAiToolExecutor(
             val assetRel = ex?.thumbnailUrl?.trim()?.takeIf { it.isNotBlank() }
                 ?: ex?.gifUrl?.trim()?.takeIf { it.endsWith(".gif", ignoreCase = true) }
             if (ex != null && assetRel != null) {
-                val uri = "file:///android_asset/${assetRel.removePrefix("/")}"
+                val uri = if (
+                    ex.hasLocalCustomMedia ||
+                    assetRel.startsWith("/") ||
+                    assetRel.startsWith("file://", ignoreCase = true) ||
+                    assetRel.startsWith("http://", ignoreCase = true) ||
+                    assetRel.startsWith("https://", ignoreCase = true)
+                ) {
+                    assetRel
+                } else {
+                    "file:///android_asset/${assetRel.removePrefix("/")}"
+                }
                 if (!session.assistantImages.contains(uri)) {
                     session.assistantImages.add(uri)
                 }
@@ -1527,7 +1566,7 @@ class KumaAiToolExecutor(
         )
         val beforeTitle = existing.localizedTitle(strings)
         val targetTitle = payload.title ?: beforeTitle
-        val preview = buildUpdateRoutinePreview(existing, payload, beforeTitle, targetTitle)
+        val preview = buildUpdateRoutinePreview(existing, payload, beforeTitle, targetTitle, session)
         val countInfo = exercises?.let { strings.exerciseCountLabel(it.size) } ?: strings.editRoutineTitle
         val op = AiProposedOperation(
             id = IdGenerator.nextId("aiop"),
@@ -1776,14 +1815,17 @@ class KumaAiToolExecutor(
             return errorJson("No active workout session running.")
         }
         val exerciseId = args.str("exerciseId") ?: return errorJson("Missing exerciseId")
-        val exercise = exerciseRepository.getExerciseById(exerciseId)
+        val (existingExercise, pendingExercise) = findExerciseByIdOrPending(exerciseId, session)
+        val resolvedName = existingExercise?.name ?: pendingExercise?.name
             ?: return errorJson("Unknown exerciseId: $exerciseId")
+        val resolvedPrimary = existingExercise?.primaryMuscle ?: pendingExercise!!.primaryMuscle
+        val resolvedEquipment = existingExercise?.equipment ?: pendingExercise!!.equipment
         val defaultSets = settingsRepository.settings.value.logging.defaultSetCount.coerceIn(1, 10)
         val item = AiExercisePreviewItem(
-            exerciseId = exercise.id,
-            name = exercise.name,
-            primaryMuscleCode = exercise.primaryMuscle.name,
-            equipmentCode = exercise.equipment.name,
+            exerciseId = exerciseId,
+            name = resolvedName,
+            primaryMuscleCode = resolvedPrimary.name,
+            equipmentCode = resolvedEquipment.name,
             sets = defaultSets,
             reps = 10,
             restSeconds = settingsRepository.settings.value.logging.restTimerDefaultSec
@@ -1793,16 +1835,16 @@ class KumaAiToolExecutor(
             exerciseDiffs = listOf(AiExerciseDiffEntry(AiExerciseDiffStatus.ADDED, after = item)),
             updatedExercises = listOf(item),
             fieldChanges = listOf(
-                AiFieldChangePreview("exercise", afterValue = exercise.name),
-                AiFieldChangePreview("category", afterValue = exercise.primaryMuscle.name),
-                AiFieldChangePreview("equipment", afterValue = exercise.equipment.name)
+                AiFieldChangePreview("exercise", afterValue = resolvedName),
+                AiFieldChangePreview("category", afterValue = resolvedPrimary.name),
+                AiFieldChangePreview("equipment", afterValue = resolvedEquipment.name)
             )
         )
         val op = AiProposedOperation(
             id = IdGenerator.nextId("aiop"),
             actionType = AiActionType.ADD_EXERCISE_TO_ACTIVE_WORKOUT,
             operationKind = AiOperationKind.ADD,
-            title = exercise.name,
+            title = resolvedName,
             subtitle = workoutRepository.activeWorkout.value?.title.orEmpty(),
             payloadJson = json.encodeToString(StageIdPayload(exerciseId)),
             previewDetail = preview
@@ -2011,11 +2053,17 @@ class KumaAiToolExecutor(
             }
             ?.distinct()
             .orEmpty()
+        val loggingType = args.str("loggingType")
+            ?.trim()
+            ?.uppercase()
+            ?.let { raw -> runCatching { ExerciseLoggingType.valueOf(raw) }.getOrNull() }
+            ?: ExerciseLoggingType.REPS
         val payload = StageCreateExercisePayload(
             name = name,
             primaryMuscle = primaryMuscle,
             equipment = equipment,
-            secondaryMuscles = secondary
+            secondaryMuscles = secondary,
+            loggingType = loggingType
         )
         val preview = AiOperationPreviewDetail(
             fieldChanges = listOf(
@@ -2293,7 +2341,15 @@ class KumaAiToolExecutor(
         return when (op.actionType) {
             AiActionType.DELETE_ROUTINE,
             AiActionType.DELETE_SCHEDULE,
-            AiActionType.CANCEL_SCHEDULE -> AiActionRiskLevel.CONFIRM_DESTRUCTIVE
+            AiActionType.CANCEL_SCHEDULE,
+            AiActionType.UPDATE_AI_PREFERENCES -> AiActionRiskLevel.CONFIRM_DESTRUCTIVE
+            AiActionType.START_WORKOUT_SESSION -> {
+                if (workoutRepository.activeWorkout.value != null) {
+                    AiActionRiskLevel.CONFIRM_DESTRUCTIVE
+                } else {
+                    AiActionRiskLevel.SAFE_WRITE
+                }
+            }
             else -> AiActionRiskLevel.SAFE_WRITE
         }
     }
@@ -2510,7 +2566,8 @@ class KumaAiToolExecutor(
                             name = dto.name,
                             primaryMuscle = dto.primaryMuscle,
                             equipment = dto.equipment,
-                            secondaryMuscles = dto.secondaryMuscles
+                            secondaryMuscles = dto.secondaryMuscles,
+                            loggingType = dto.loggingType
                         )
                         check(exerciseRepository.getExerciseById(created.id) != null) {
                             strings?.aiCommitErrorGeneric ?: "Exercise save verification failed"
@@ -3058,28 +3115,45 @@ class KumaAiToolExecutor(
         return AiOperationPreviewDetail(fieldChanges = changes)
     }
 
+    private fun resolvePreviewItem(
+        item: StageRoutineExerciseDto,
+        session: KumaAiToolSessionState?
+    ): AiExercisePreviewItem? {
+        val (existingEx, pendingEx) = session?.let { findExerciseByIdOrPending(item.exerciseId, it) }
+            ?: (exerciseRepository.getExerciseById(item.exerciseId) to null)
+        return when {
+            existingEx != null -> item.toRoutineExerciseConfig(existingEx).toPreviewItem()
+            pendingEx != null -> AiExercisePreviewItem(
+                exerciseId = item.exerciseId,
+                name = pendingEx.name,
+                primaryMuscleCode = pendingEx.primaryMuscle.name,
+                equipmentCode = pendingEx.equipment.name,
+                sets = item.targetSets,
+                reps = item.targetReps,
+                durationSeconds = item.targetDurationSeconds,
+                implementCount = item.targetImplementCount ?: 1,
+                weightKg = item.targetWeightKg,
+                restSeconds = item.restTimerSeconds,
+                setDetails = item.setConfigs.mapIndexed { idx, sCfg ->
+                    AiSetPreview(
+                        setNumber = idx + 1,
+                        reps = sCfg.reps,
+                        durationSeconds = sCfg.durationSeconds,
+                        weightKg = sCfg.weightKg,
+                        restSeconds = sCfg.restTimerSeconds ?: item.restTimerSeconds,
+                        implementCount = sCfg.implementCount ?: item.targetImplementCount ?: 1
+                    )
+                }
+            )
+            else -> null
+        }
+    }
+
     private fun buildCreateRoutinePreview(
         dto: StageCreateRoutinePayload,
         session: KumaAiToolSessionState? = null
     ): AiOperationPreviewDetail {
-        val afterItems = dto.exercises.mapNotNull { item ->
-            val (existingEx, pendingEx) = session?.let { findExerciseByIdOrPending(item.exerciseId, it) }
-                ?: (exerciseRepository.getExerciseById(item.exerciseId) to null)
-            when {
-                existingEx != null -> item.toRoutineExerciseConfig(existingEx).toPreviewItem()
-                pendingEx != null -> AiExercisePreviewItem(
-                    exerciseId = item.exerciseId,
-                    name = pendingEx.name,
-                    primaryMuscleCode = pendingEx.primaryMuscle.name,
-                    equipmentCode = pendingEx.equipment.name,
-                    sets = item.targetSets,
-                    reps = item.targetReps,
-                    weightKg = item.targetWeightKg,
-                    restSeconds = item.restTimerSeconds
-                )
-                else -> null
-            }
-        }
+        val afterItems = dto.exercises.mapNotNull { item -> resolvePreviewItem(item, session) }
         return AiOperationPreviewDetail(
             routineName = dto.title,
             splitCategory = dto.splitCategory,
@@ -3102,13 +3176,11 @@ class KumaAiToolExecutor(
         existing: RoutineBlueprint,
         payload: StageUpdateRoutinePayload,
         beforeTitle: String,
-        targetTitle: String
+        targetTitle: String,
+        session: KumaAiToolSessionState? = null
     ): AiOperationPreviewDetail {
         val beforeItems = existing.effectiveConfigs.map { it.toPreviewItem() }
-        val afterItems = payload.exercises?.mapNotNull { item ->
-            val ex = exerciseRepository.getExerciseById(item.exerciseId) ?: return@mapNotNull null
-            item.toRoutineExerciseConfig(ex).toPreviewItem()
-        } ?: beforeItems
+        val afterItems = payload.exercises?.mapNotNull { item -> resolvePreviewItem(item, session) } ?: beforeItems
         val diffs = buildRoutineExerciseDiffs(beforeItems, afterItems)
         val afterSplit = payload.splitCategory ?: existing.splitCategory
         val afterDuration = payload.estimatedDurationMinutes ?: existing.estimatedDurationMinutes
@@ -3156,12 +3228,15 @@ class KumaAiToolExecutor(
     }
 
     private fun RoutineExerciseConfig.toPreviewItem(): AiExercisePreviewItem {
+        val isTimed = exercise.isIsometricTimed()
         val resolvedSets = setConfigs.takeIf { it.isNotEmpty() }?.map { setCfg ->
             AiSetPreview(
                 setNumber = setCfg.setNumber,
-                reps = setCfg.targetReps ?: setCfg.targetDurationSeconds ?: 0,
+                reps = if (isTimed) 0 else (setCfg.targetReps ?: 0),
+                durationSeconds = if (isTimed) setCfg.targetDurationSeconds else null,
                 weightKg = setCfg.targetWeightKg,
-                restSeconds = setCfg.restTimerSeconds ?: restTimerSeconds
+                restSeconds = setCfg.restTimerSeconds ?: restTimerSeconds,
+                implementCount = setCfg.targetImplementCount.coerceIn(1, 2)
             )
         } ?: emptyList()
         return AiExercisePreviewItem(
@@ -3170,7 +3245,9 @@ class KumaAiToolExecutor(
             primaryMuscleCode = exercise.primaryMuscle.name,
             equipmentCode = exercise.equipment.name,
             sets = targetSets,
-            reps = targetReps ?: targetDurationSeconds ?: 0,
+            reps = if (isTimed) 0 else (targetReps ?: 0),
+            durationSeconds = if (isTimed) targetDurationSeconds else null,
+            implementCount = targetImplementCount.coerceIn(1, 2),
             weightKg = targetWeightKg,
             restSeconds = restTimerSeconds,
             setDetails = resolvedSets
@@ -3244,6 +3321,8 @@ class KumaAiToolExecutor(
                     consumedAfter[matchedA] = true
                     val isModified = bItem.sets != aItem.sets ||
                         bItem.reps != aItem.reps ||
+                        bItem.durationSeconds != aItem.durationSeconds ||
+                        bItem.implementCount != aItem.implementCount ||
                         bItem.weightKg != aItem.weightKg ||
                         bItem.restSeconds != aItem.restSeconds ||
                         bItem.setDetails != aItem.setDetails
@@ -3409,14 +3488,25 @@ class KumaAiToolExecutor(
     }
 
     private fun StageRoutineExerciseDto.toRoutineExerciseConfig(ex: Exercise): RoutineExerciseConfig {
+        val isTimed = ex.isIsometricTimed()
+        val implOverride = settingsRepository.settings.value.logging.implementCountOverrides[ex.id]
+        val profileCap = settingsRepository.settings.value.equipment.effectiveActiveProfile().maxImplementCountFor(ex.equipment)
+        val resolvedImpl = if (ex.allowsMultipleImplements) {
+            (targetImplementCount ?: ex.defaultImplementCount(implOverride, profileCap)).coerceIn(1, 2)
+        } else 1
         val defaultRest = restTimerSeconds.coerceIn(15, 300)
-        val uniformWeight = targetWeightKg?.takeIf { it > 0.0 }
+        val uniformWeight = targetWeightKg?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 }
+        val uniformDur = (targetDurationSeconds ?: setConfigs.firstOrNull()?.durationSeconds ?: 45).coerceIn(5, 3600)
         val resolvedSetConfigs = if (setConfigs.isNotEmpty()) {
             setConfigs.take(12).mapIndexed { index, setDto ->
                 RoutineSetConfig(
                     setNumber = index + 1,
-                    targetReps = setDto.reps.coerceIn(1, 50),
-                    targetWeightKg = (setDto.weightKg ?: uniformWeight)?.takeIf { it > 0.0 },
+                    targetReps = if (isTimed) null else setDto.reps.coerceIn(1, 50),
+                    targetDurationSeconds = if (isTimed) (setDto.durationSeconds ?: uniformDur).coerceIn(5, 3600) else null,
+                    targetWeightKg = (setDto.weightKg ?: uniformWeight)?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 },
+                    targetImplementCount = if (ex.allowsMultipleImplements) {
+                        (setDto.implementCount ?: resolvedImpl).coerceIn(1, 2)
+                    } else 1,
                     restTimerSeconds = (setDto.restTimerSeconds ?: defaultRest).coerceIn(15, 300)
                 )
             }
@@ -3426,8 +3516,10 @@ class KumaAiToolExecutor(
             (1..setsCount).map { idx ->
                 RoutineSetConfig(
                     setNumber = idx,
-                    targetReps = repsCount,
+                    targetReps = if (isTimed) null else repsCount,
+                    targetDurationSeconds = if (isTimed) uniformDur else null,
                     targetWeightKg = uniformWeight,
+                    targetImplementCount = resolvedImpl,
                     restTimerSeconds = defaultRest
                 )
             }
@@ -3435,13 +3527,17 @@ class KumaAiToolExecutor(
             emptyList()
         }
         val effectiveSetsCount = resolvedSetConfigs.size.takeIf { it > 0 } ?: targetSets.coerceIn(1, 12)
-        val effectiveReps = resolvedSetConfigs.firstOrNull()?.targetReps ?: targetReps.coerceIn(1, 50)
+        val effectiveReps = if (isTimed) null else (resolvedSetConfigs.firstOrNull()?.targetReps ?: targetReps.coerceIn(1, 50))
+        val effectiveDur = if (isTimed) (resolvedSetConfigs.firstOrNull()?.targetDurationSeconds ?: uniformDur) else null
         val effectiveWeight = uniformWeight ?: resolvedSetConfigs.mapNotNull { it.targetWeightKg }.maxOrNull()
+        val effectiveImpl = resolvedSetConfigs.firstOrNull()?.targetImplementCount ?: resolvedImpl
         return RoutineExerciseConfig(
             exercise = ex,
             targetSets = effectiveSetsCount,
             targetReps = effectiveReps,
+            targetDurationSeconds = effectiveDur,
             targetWeightKg = effectiveWeight,
+            targetImplementCount = effectiveImpl,
             restTimerSeconds = defaultRest,
             setConfigs = resolvedSetConfigs
         )
@@ -3463,11 +3559,15 @@ class KumaAiToolExecutor(
 
             val explicitSets = obj.intVal("targetSets")?.coerceIn(1, 12)
             val explicitReps = obj.intVal("targetReps")?.coerceIn(1, 50)
-            val explicitWeight = obj.doubleVal("targetWeightKg")?.takeIf { it > 0.0 }
+            val explicitDur = (obj.intVal("targetDurationSeconds") ?: obj.intVal("durationSeconds"))?.coerceIn(5, 3600)
+            val explicitWeight = obj.doubleVal("targetWeightKg")?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 }
+            val explicitImpl = (obj.intVal("targetImplementCount") ?: obj.intVal("implementCount"))?.coerceIn(1, 2)
             val explicitRest = obj.intVal("restTimerSeconds")?.coerceIn(15, 300)
 
             val resolvedReps = explicitReps ?: prev?.targetReps ?: 10
+            val resolvedDur = explicitDur ?: prev?.targetDurationSeconds
             val resolvedWeight = explicitWeight ?: prev?.targetWeightKg
+            val resolvedImpl = explicitImpl ?: prev?.targetImplementCount
             val resolvedRest = explicitRest ?: prev?.restTimerSeconds ?: fallbackRest
 
             val rawSetsArray = obj["setConfigs"] as? JsonArray
@@ -3477,13 +3577,21 @@ class KumaAiToolExecutor(
                     val prevSet = prev?.setConfigs?.getOrNull(idx)
                     StageRoutineSetDto(
                         reps = (setObj.intVal("reps") ?: explicitReps ?: prevSet?.targetReps ?: resolvedReps).coerceIn(1, 50),
-                        weightKg = setObj.doubleVal("weightKg")?.takeIf { it > 0.0 }
+                        durationSeconds = (setObj.intVal("durationSeconds") ?: setObj.intVal("targetDurationSeconds"))?.coerceIn(5, 3600)
+                            ?: explicitDur
+                            ?: prevSet?.targetDurationSeconds
+                            ?: resolvedDur,
+                        weightKg = setObj.doubleVal("weightKg")?.takeIf { it.isFinite() && it > 0.0 && it <= 1500.0 }
                             ?: explicitWeight
                             ?: prevSet?.targetWeightKg
                             ?: resolvedWeight,
                         restTimerSeconds = setObj.intVal("restTimerSeconds")?.coerceIn(15, 300)
                             ?: explicitRest
-                            ?: prevSet?.restTimerSeconds
+                            ?: prevSet?.restTimerSeconds,
+                        implementCount = setObj.intVal("implementCount")?.coerceIn(1, 2)
+                            ?: explicitImpl
+                            ?: prevSet?.targetImplementCount
+                            ?: resolvedImpl
                     )
                 }.take(12)
             } else if (prev != null && prev.setConfigs.isNotEmpty()) {
@@ -3491,12 +3599,20 @@ class KumaAiToolExecutor(
                 val kept = prev.setConfigs.take(targetCount).map { prevSet ->
                     StageRoutineSetDto(
                         reps = explicitReps ?: prevSet.targetReps ?: resolvedReps,
+                        durationSeconds = explicitDur ?: prevSet.targetDurationSeconds ?: resolvedDur,
                         weightKg = explicitWeight ?: prevSet.targetWeightKg,
-                        restTimerSeconds = explicitRest ?: prevSet.restTimerSeconds
+                        restTimerSeconds = explicitRest ?: prevSet.restTimerSeconds,
+                        implementCount = explicitImpl ?: prevSet.targetImplementCount ?: resolvedImpl
                     )
                 }
                 if (targetCount > kept.size) {
-                    val template = kept.lastOrNull() ?: StageRoutineSetDto(resolvedReps, resolvedWeight, resolvedRest)
+                    val template = kept.lastOrNull() ?: StageRoutineSetDto(
+                        reps = resolvedReps,
+                        durationSeconds = resolvedDur,
+                        weightKg = resolvedWeight,
+                        restTimerSeconds = resolvedRest,
+                        implementCount = resolvedImpl
+                    )
                     kept + List(targetCount - kept.size) { template }
                 } else {
                     kept
@@ -3518,7 +3634,9 @@ class KumaAiToolExecutor(
                 exerciseId = id,
                 targetSets = resolvedSets,
                 targetReps = resolvedReps,
+                targetDurationSeconds = resolvedDur,
                 targetWeightKg = resolvedWeight,
+                targetImplementCount = resolvedImpl,
                 restTimerSeconds = resolvedRest,
                 setConfigs = parsedSets,
                 preserveEmptySetConfigs = preserveEmpty

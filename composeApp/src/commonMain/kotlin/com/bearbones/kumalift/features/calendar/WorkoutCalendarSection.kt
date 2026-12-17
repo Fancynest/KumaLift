@@ -331,9 +331,12 @@ fun WorkoutCalendarSection(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 dayHeaders.forEach { header ->
-                    Text(
+                    KumaFitText(
                         text = header.take(3),
                         modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        minFontSize = 7.sp,
+                        allowTighterTracking = true,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
@@ -446,6 +449,7 @@ fun WorkoutCalendarSection(
                 isLb = isLb,
                 unitSuffix = unitSuffix,
                 volMultiplier = volMultiplier,
+                language = language,
                 strings = s
             )
 
@@ -617,6 +621,7 @@ private fun MonthlyStatisticsCard(
     isLb: Boolean,
     unitSuffix: String,
     volMultiplier: Double,
+    language: AppLanguage,
     strings: AppStrings
 ) {
     val colors = LocalKumaColors.current
@@ -625,12 +630,7 @@ private fun MonthlyStatisticsCard(
         stats.totalVolumeKg,
         if (isLb) WeightUnit.LB else WeightUnit.KG
     )
-    val totalVolFormatted = if (totalVolDisplay >= 1000L) {
-        val thousands = (totalVolDisplay / 100.0).roundToInt() / 10.0
-        "${thousands}k $unitSuffix"
-    } else {
-        "$totalVolDisplay $unitSuffix"
-    }
+    val totalVolFormatted = "${NumberFormatUtils.formatCompactVolume(totalVolDisplay, language)} $unitSuffix"
 
     val totalMin = stats.totalDurationSeconds / 60
     val totalHours = totalMin / 60

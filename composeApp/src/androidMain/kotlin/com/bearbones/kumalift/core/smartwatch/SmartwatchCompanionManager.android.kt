@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.TimeUnit
 
 actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListener {
     actual val deviceType: SmartwatchDeviceType = SmartwatchDeviceType.WEAR_OS
@@ -54,7 +55,11 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
         _connectionStatus.value = SmartwatchConnectionStatus.CONNECTING
         scope.launch {
             try {
-                val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes)
+                val nodes = Tasks.await(
+                    Wearable.getNodeClient(context).connectedNodes,
+                    5L,
+                    TimeUnit.SECONDS
+                )
                 if (nodes.isNotEmpty()) {
                     _connectionStatus.value = SmartwatchConnectionStatus.CONNECTED
                     KumaLogger.i("SmartwatchCompanionManager", "Wear OS node connected: ${nodes.first().id}")
@@ -90,7 +95,11 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
             try {
                 val json = Json.encodeToString(payload)
                 val bytes = json.toByteArray(Charsets.UTF_8)
-                val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes)
+                val nodes = Tasks.await(
+                    Wearable.getNodeClient(context).connectedNodes,
+                    5L,
+                    TimeUnit.SECONDS
+                )
                 for (node in nodes) {
                     Wearable.getMessageClient(context).sendMessage(node.id, PATH_WORKOUT_UPDATE, bytes)
                 }
@@ -106,7 +115,11 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
         scope.launch {
             try {
                 val bytes = remainingSeconds.toString().toByteArray(Charsets.UTF_8)
-                val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes)
+                val nodes = Tasks.await(
+                    Wearable.getNodeClient(context).connectedNodes,
+                    5L,
+                    TimeUnit.SECONDS
+                )
                 for (node in nodes) {
                     Wearable.getMessageClient(context).sendMessage(node.id, PATH_TIMER_TICK, bytes)
                 }
@@ -121,7 +134,11 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
         val context = AndroidAppProvider.appContext ?: return
         scope.launch {
             try {
-                val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes)
+                val nodes = Tasks.await(
+                    Wearable.getNodeClient(context).connectedNodes,
+                    5L,
+                    TimeUnit.SECONDS
+                )
                 for (node in nodes) {
                     Wearable.getMessageClient(context).sendMessage(node.id, PATH_HAPTIC, ByteArray(0))
                 }
@@ -188,12 +205,16 @@ actual object SmartwatchCompanionManager : MessageClient.OnMessageReceivedListen
         eventListener = null
     }
 
+    private val watchJson = Json { ignoreUnknownKeys = true }
+
     override fun onMessageReceived(event: MessageEvent) {
         if (event.path == PATH_EVENT) {
             try {
-                val json = String(event.data, Charsets.UTF_8)
-                val syncEvent = Json.decodeFromString<SmartwatchSyncEvent>(json)
-                dispatchIncomingEvent(syncEvent)
+                val raw = String(event.data, Charsets.UTF_8)
+                val syncEvent = watchJson.decodeFromString<SmartwatchSyncEvent>(raw)
+                scope.launch {
+                    dispatchIncomingEvent(syncEvent)
+                }
             } catch (e: Exception) {
                 KumaLogger.e("SmartwatchCompanionManager", "Failed to deserialize watch event: ${e.message}")
             }

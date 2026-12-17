@@ -82,6 +82,7 @@ import com.bearbones.kumalift.core.designsystem.BigStat
 import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaEmptyStateBear
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarChart
 import com.bearbones.kumalift.core.designsystem.KumaSessionBarItem
@@ -180,12 +181,7 @@ fun MeScreen(
         VolumeCalculator.calculateWorkoutVolumeKg(it, settings.calculations, settings.profile.bodyweightKg)
     }
     val totalVolumeDisplay = UnitConverters.toDisplayVolume(totalVolumeKg, weightUnit)
-    val totalVolumeFormatted = if (totalVolumeDisplay >= 1000L) {
-        val thousands = (totalVolumeDisplay / 100.0).roundToInt() / 10.0
-        "${NumberFormatUtils.formatDecimal(thousands, language, decimals = 1, trimTrailingZeros = true)}k"
-    } else {
-        NumberFormatUtils.formatIntegerWithSeparators(totalVolumeDisplay, language)
-    }
+    val totalVolumeFormatted = NumberFormatUtils.formatCompactVolume(totalVolumeDisplay, language)
     val totalVolumeText = "$totalVolumeFormatted $unitSuffix"
 
     Box(
@@ -382,33 +378,6 @@ fun MeScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    val metricTitle = when (selectedMetric) {
-                        AnalyticsMetric.DURATION -> s.workoutDurationMetricLabel
-                        AnalyticsMetric.VOLUME -> s.totalVolumeLiftedMetricLabel
-                        AnalyticsMetric.REPS -> s.totalRepetitionsMetricLabel
-                    }
-                    val metricSubtitle = when (selectedMetric) {
-                        AnalyticsMetric.DURATION -> s.profileDurationChartSubtitle
-                        AnalyticsMetric.VOLUME -> s.profileVolumeChartSubtitle
-                        AnalyticsMetric.REPS -> s.profileRepsChartSubtitle
-                    }
-                    val heroMetricValue = if (completedWorkouts.isEmpty()) "—" else when (selectedMetric) {
-                        AnalyticsMetric.DURATION -> {
-                            val avgMins = completedWorkouts
-                                .map { (it.durationSeconds / 60).coerceAtLeast(1) }
-                                .average()
-                                .toInt()
-                            s.avgMinutesLabel(avgMins)
-                        }
-                        AnalyticsMetric.VOLUME -> totalVolumeText
-                        AnalyticsMetric.REPS -> {
-                            val totalReps = completedWorkouts.sumOf { w ->
-                                w.exercises.sumOf { ex -> ex.sets.filter { it.isCompleted }.sumOf { it.reps ?: 0 } }
-                            }
-                            "${formatIntegerChartValue(totalReps.toDouble(), language)} ${s.repsAbbrev}"
-                        }
-                    }
-
                     KumaAnimatedMetricContent(targetState = selectedMetric) { currentMetric ->
                         val titleTxt = when (currentMetric) {
                             AnalyticsMetric.DURATION -> s.workoutDurationMetricLabel
@@ -420,12 +389,9 @@ fun MeScreen(
                             AnalyticsMetric.VOLUME -> s.profileVolumeChartSubtitle
                             AnalyticsMetric.REPS -> s.profileRepsChartSubtitle
                         }
-                        val chartWorkouts = remember(completedWorkouts) {
-                            completedWorkouts.sortedBy { it.startTimeEpochMs }.takeLast(6)
-                        }
                         val heroTxt = if (completedWorkouts.isEmpty()) "—" else when (currentMetric) {
                             AnalyticsMetric.DURATION -> {
-                                val avgMins = chartWorkouts
+                                val avgMins = completedWorkouts
                                     .map { (it.durationSeconds / 60).coerceAtLeast(1) }
                                     .average()
                                     .toInt()
@@ -693,6 +659,7 @@ fun MeScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            KumaEmptyStateBear(size = 80.dp)
                             Text(
                                 text = s.noWorkoutsCompletedYet,
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -1008,6 +975,8 @@ private fun FullMonthlyWorkoutHistoryDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
+                        KumaEmptyStateBear(size = 80.dp)
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = s.noWorkoutsCompletedYet,
                             style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)

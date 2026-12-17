@@ -214,7 +214,11 @@ private fun resolveAiImageModel(rawPath: String): Pair<Any?, Boolean> {
     val trimmed = rawPath.trim()
     if (trimmed.isBlank()) return null to false
     if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
-        return trimmed to false
+        return if (com.bearbones.kumalift.core.ai.AiWebUrlValidator.validateExternalWebUrl(trimmed) == null) {
+            trimmed to false
+        } else {
+            null to false
+        }
     }
     if (trimmed.startsWith("file:///android_asset/", ignoreCase = true)) {
         return trimmed to true

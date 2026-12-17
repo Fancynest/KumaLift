@@ -276,19 +276,22 @@ fun WorkoutShareEditorDialog(
     val saveCardToGallery: (Boolean, String, String) -> Unit = { transparentOnly, fileNamePrefix, successMsg ->
         scope.launch {
             isExporting = true
-            val bmp = captureController.captureBitmap(transparentOnly = transparentOnly)
-            val status = if (bmp != null) {
-                ShareImageExporter.saveBitmapToGallery(bmp, fileNamePrefix)
-            } else {
-                ShareSaveStatus.ERROR_WRITE
+            try {
+                val bmp = captureController.captureBitmap(transparentOnly = transparentOnly)
+                val status = if (bmp != null) {
+                    ShareImageExporter.saveBitmapToGallery(bmp, fileNamePrefix)
+                } else {
+                    ShareSaveStatus.ERROR_WRITE
+                }
+                val msg = when (status) {
+                    ShareSaveStatus.SUCCESS -> successMsg
+                    ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
+                    ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
+                }
+                showFeedback(msg)
+            } finally {
+                isExporting = false
             }
-            val msg = when (status) {
-                ShareSaveStatus.SUCCESS -> successMsg
-                ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
-                ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
-            }
-            showFeedback(msg)
-            isExporting = false
         }
     }
 
@@ -543,16 +546,19 @@ fun WorkoutShareEditorDialog(
                     onClick = {
                         scope.launch {
                             isExporting = true
-                            val bmp = captureController.captureBitmap(transparentOnly = false)
-                            val ok = if (bmp != null) {
-                                ShareImageExporter.shareBitmap(bmp, "kumalift_workout", s.shareWorkoutCardTitle)
-                            } else {
-                                false
+                            try {
+                                val bmp = captureController.captureBitmap(transparentOnly = false)
+                                val ok = if (bmp != null) {
+                                    ShareImageExporter.shareBitmap(bmp, "kumalift_workout", s.shareWorkoutCardTitle)
+                                } else {
+                                    false
+                                }
+                                if (!ok) {
+                                    showFeedback(s.shareFailedToast)
+                                }
+                            } finally {
+                                isExporting = false
                             }
-                            if (!ok) {
-                                showFeedback(s.shareFailedToast)
-                            }
-                            isExporting = false
                         }
                     }
                 ) {

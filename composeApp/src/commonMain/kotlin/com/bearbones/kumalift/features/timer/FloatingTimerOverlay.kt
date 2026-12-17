@@ -87,6 +87,7 @@ import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaMotion
+import com.bearbones.kumalift.core.designsystem.KumaRestTimerBreathGlow
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
@@ -597,10 +598,15 @@ private fun FloatingTimerSetupContent(
                     value = minInput,
                     onValueChange = { raw ->
                         if (raw.isEmpty() || raw.matches(Regex("""^\d{1,2}$"""))) {
-                            minInput = raw
                             val m = raw.toIntOrNull() ?: 0
                             val sec = (secInput.toIntOrNull() ?: 0).coerceAtMost(59)
                             val coerced = (m * 60 + sec).coerceIn(2, 3600)
+                            if (raw.isNotEmpty() && m * 60 + sec > 3600) {
+                                minInput = "${coerced / 60}"
+                                secInput = "${coerced % 60}"
+                            } else {
+                                minInput = raw
+                            }
                             lastPushedSeconds = coerced
                             onManualSecondsChanged(coerced)
                         }
@@ -621,10 +627,16 @@ private fun FloatingTimerSetupContent(
                     value = secInput,
                     onValueChange = { raw ->
                         if (raw.isEmpty() || raw.matches(Regex("""^\d{1,2}$"""))) {
-                            secInput = raw
                             val m = minInput.toIntOrNull() ?: 0
-                            val sec = (raw.toIntOrNull() ?: 0).coerceAtMost(59)
+                            val parsedSec = raw.toIntOrNull() ?: 0
+                            val sec = parsedSec.coerceAtMost(59)
                             val coerced = (m * 60 + sec).coerceIn(2, 3600)
+                            if (raw.isNotEmpty() && (parsedSec > 59 || m * 60 + sec > 3600)) {
+                                minInput = "${coerced / 60}"
+                                secInput = "${coerced % 60}"
+                            } else {
+                                secInput = raw
+                            }
                             lastPushedSeconds = coerced
                             onManualSecondsChanged(coerced)
                         }
@@ -871,6 +883,12 @@ private fun FloatingTimerActiveContent(
                 targetValue = if (isCompleted) 1f else timerState.progressFraction,
                 animationSpec = KumaMotion.effectsSpec(220)
             ).value
+            KumaRestTimerBreathGlow(
+                isVisible = isInteractive,
+                isRunning = timerState.isRunning,
+                isCompleted = isCompleted,
+                modifier = Modifier.size(46.dp)
+            )
             CircularProgressIndicator(
                 progress = { animatedProgress },
                 modifier = Modifier.size(34.dp),

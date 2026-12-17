@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -161,17 +162,28 @@ fun SharePreviewStage(
                             Modifier.width((SHARE_EXPORT_WIDTH_PX / SHARE_CANONICAL_DENSITY).dp)
                         }
                         Box(
-                            modifier = cardSizeModifier.drawWithContent {
-                                val naturalW = size.width.roundToInt().coerceAtLeast(1)
-                                val naturalH = size.height.roundToInt().coerceAtLeast(1)
-                                val capped = calculateCappedExportDimensions(
-                                    naturalWidthPx = naturalW,
-                                    naturalHeightPx = naturalH,
-                                    maxWidthPx = SHARE_EXPORT_WIDTH_PX,
-                                    maxHeightPx = SHARE_MAX_HEIGHT_PX
-                                )
-                                controller.lastCalculatedDimensions = capped
-                                controller.graphicsLayer.record(
+                            modifier = cardSizeModifier
+                                .onSizeChanged { measuredSize ->
+                                    val capped = calculateCappedExportDimensions(
+                                        naturalWidthPx = measuredSize.width.coerceAtLeast(1),
+                                        naturalHeightPx = measuredSize.height.coerceAtLeast(1),
+                                        maxWidthPx = SHARE_EXPORT_WIDTH_PX,
+                                        maxHeightPx = SHARE_MAX_HEIGHT_PX
+                                    )
+                                    if (controller.lastCalculatedDimensions != capped) {
+                                        controller.lastCalculatedDimensions = capped
+                                    }
+                                }
+                                .drawWithContent {
+                                    val naturalW = size.width.roundToInt().coerceAtLeast(1)
+                                    val naturalH = size.height.roundToInt().coerceAtLeast(1)
+                                    val capped = calculateCappedExportDimensions(
+                                        naturalWidthPx = naturalW,
+                                        naturalHeightPx = naturalH,
+                                        maxWidthPx = SHARE_EXPORT_WIDTH_PX,
+                                        maxHeightPx = SHARE_MAX_HEIGHT_PX
+                                    )
+                                    controller.graphicsLayer.record(
                                     size = IntSize(capped.widthPx, capped.heightPx)
                                 ) {
                                     if (capped.isCapped && capped.scaleFactor < 1f) {

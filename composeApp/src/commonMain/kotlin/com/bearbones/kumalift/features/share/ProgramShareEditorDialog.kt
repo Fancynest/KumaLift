@@ -527,18 +527,21 @@ fun ProgramShareEditorDialog(
                             if (isExporting || renderData.columns.isEmpty()) return@Button
                             scope.launch {
                                 isExporting = true
-                                val bmp = captureController.captureBitmap(transparentOnly = false)
-                                val status = if (bmp != null) {
-                                    ShareImageExporter.saveBitmapToGallery(bmp, "kumalift_program")
-                                } else {
-                                    ShareSaveStatus.ERROR_WRITE
+                                try {
+                                    val bmp = captureController.captureBitmap(transparentOnly = false)
+                                    val status = if (bmp != null) {
+                                        ShareImageExporter.saveBitmapToGallery(bmp, "kumalift_program")
+                                    } else {
+                                        ShareSaveStatus.ERROR_WRITE
+                                    }
+                                    feedbackMessage = when (status) {
+                                        ShareSaveStatus.SUCCESS -> s.shareSavedToGalleryToast
+                                        ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
+                                        ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
+                                    }
+                                } finally {
+                                    isExporting = false
                                 }
-                                feedbackMessage = when (status) {
-                                    ShareSaveStatus.SUCCESS -> s.shareSavedToGalleryToast
-                                    ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
-                                    ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
-                                }
-                                isExporting = false
                             }
                         },
                         enabled = !isExporting && renderData.columns.isNotEmpty(),

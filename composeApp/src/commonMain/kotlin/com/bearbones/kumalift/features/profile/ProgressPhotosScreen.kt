@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.graphics.graphicsLayer
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
+import com.bearbones.kumalift.core.designsystem.KumaLottie
+import com.bearbones.kumalift.core.designsystem.KumaLottieAsset
 import com.bearbones.kumalift.core.designsystem.KumaMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -355,11 +357,12 @@ fun ProgressPhotosScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CameraAlt,
-                                        contentDescription = null,
-                                        tint = colors.accentText,
-                                        modifier = Modifier.size(40.dp)
+                                    KumaLottie(
+                                        asset = KumaLottieAsset.PHOTOS_EMPTY,
+                                        modifier = Modifier.size(88.dp),
+                                        isPlaying = true,
+                                        loop = false,
+                                        contentDescription = s.progressPhotosEmptyTitle
                                     )
                                     Text(
                                         text = s.progressPhotosEmptyTitle,

@@ -32,6 +32,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingPlanIntent(incoming: Intent?) {
+        val action = incoming?.action
+        if (action == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" ||
+            action == "android.intent.action.VIEW_PERMISSION_USAGE"
+        ) {
+            return
+        }
         if (com.bearbones.kumalift.widget.KumaWorkoutWidgetIntents.handleIntent(incoming)) {
             return
         }

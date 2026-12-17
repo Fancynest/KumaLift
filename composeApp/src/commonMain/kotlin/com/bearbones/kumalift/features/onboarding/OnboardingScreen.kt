@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,9 +42,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaLottie
+import com.bearbones.kumalift.core.designsystem.KumaLottieAsset
 import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaPrimaryButton
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -131,57 +134,88 @@ fun OnboardingScreen(
             )
         }
 
+        val byId = com.bearbones.kumalift.data.local.ExerciseDataset.allExercises.associateBy { it.id }
+        fun starterConfigs(ids: List<String>, targetReps: Int, targetSets: Int = 3): List<RoutineExerciseConfig> =
+            ids.mapNotNull { id ->
+                byId[id]?.let { ex ->
+                    RoutineExerciseConfig(
+                        exercise = ex,
+                        targetSets = targetSets,
+                        targetReps = targetReps,
+                        restTimerSeconds = if (ex.movementType == com.bearbones.kumalift.domain.model.MovementType.COMPOUND) 120 else 75
+                    )
+                }
+            }
+
         val starterRoutines = when (effectiveGoal) {
-            TrainingGoal.HYPERTROPHY -> listOf(
-                RoutineBlueprint(
-                    id = "starter_push",
-                    title = s.routinePushDayTitle,
-                    splitCategory = "PPL Split",
-                    muscleFocus = "focus_push",
-                    estimatedDurationMinutes = 55,
-                    targetRpeTier = RpeTier.HEAVY.code,
-                    plannedSetsPerExercise = 3,
-                    presetKey = "starter_push",
-                    isUserRenamed = false
-                ),
-                RoutineBlueprint(
-                    id = "starter_pull",
-                    title = s.routinePullDayTitle,
-                    splitCategory = "PPL Split",
-                    muscleFocus = "focus_pull",
-                    estimatedDurationMinutes = 50,
-                    targetRpeTier = RpeTier.HEAVY.code,
-                    plannedSetsPerExercise = 3,
-                    presetKey = "starter_pull",
-                    isUserRenamed = false
+            TrainingGoal.HYPERTROPHY -> {
+                val pushConfigs = starterConfigs(listOf("0025", "0047", "0091", "0334", "0201"), targetReps = 10, targetSets = 3)
+                val pullConfigs = starterConfigs(listOf("0652", "0818", "0027", "0380", "0294"), targetReps = 10, targetSets = 3)
+                listOf(
+                    RoutineBlueprint(
+                        id = "starter_push",
+                        title = s.routinePushDayTitle,
+                        splitCategory = "PPL Split",
+                        muscleFocus = "focus_push",
+                        estimatedDurationMinutes = 55,
+                        targetRpeTier = RpeTier.HEAVY.code,
+                        exerciseTemplates = pushConfigs.map { it.exercise },
+                        exerciseConfigs = pushConfigs,
+                        plannedSetsPerExercise = 3,
+                        presetKey = "starter_push",
+                        isUserRenamed = false
+                    ),
+                    RoutineBlueprint(
+                        id = "starter_pull",
+                        title = s.routinePullDayTitle,
+                        splitCategory = "PPL Split",
+                        muscleFocus = "focus_pull",
+                        estimatedDurationMinutes = 50,
+                        targetRpeTier = RpeTier.HEAVY.code,
+                        exerciseTemplates = pullConfigs.map { it.exercise },
+                        exerciseConfigs = pullConfigs,
+                        plannedSetsPerExercise = 3,
+                        presetKey = "starter_pull",
+                        isUserRenamed = false
+                    )
                 )
-            )
-            TrainingGoal.STRENGTH -> listOf(
-                RoutineBlueprint(
-                    id = "starter_strength_a",
-                    title = s.routineFullBodyTitle,
-                    splitCategory = "Full Body",
-                    muscleFocus = "focus_compound",
-                    estimatedDurationMinutes = 65,
-                    targetRpeTier = RpeTier.HEAVY.code,
-                    plannedSetsPerExercise = 4,
-                    presetKey = "starter_strength_a",
-                    isUserRenamed = false
+            }
+            TrainingGoal.STRENGTH -> {
+                val strengthConfigs = starterConfigs(listOf("0043", "0025", "0027", "0091", "0032"), targetReps = 5, targetSets = 4)
+                listOf(
+                    RoutineBlueprint(
+                        id = "starter_strength_a",
+                        title = s.routineFullBodyTitle,
+                        splitCategory = "Full Body",
+                        muscleFocus = "focus_compound",
+                        estimatedDurationMinutes = 65,
+                        targetRpeTier = RpeTier.HEAVY.code,
+                        exerciseTemplates = strengthConfigs.map { it.exercise },
+                        exerciseConfigs = strengthConfigs,
+                        plannedSetsPerExercise = 4,
+                        presetKey = "starter_strength_a",
+                        isUserRenamed = false
+                    )
                 )
-            )
-            else -> listOf(
-                RoutineBlueprint(
-                    id = "starter_general_full",
-                    title = s.routineUpperLowerTitle,
-                    splitCategory = "Upper / Lower",
-                    muscleFocus = "focus_conditioning",
-                    estimatedDurationMinutes = 45,
-                    targetRpeTier = RpeTier.MODERATE.code,
-                    plannedSetsPerExercise = 3,
-                    presetKey = "starter_general_full",
-                    isUserRenamed = false
+            }
+            else -> {
+                val generalConfigs = starterConfigs(listOf("0025", "0027", "0043", "0085", "0091"), targetReps = 10, targetSets = 3)
+                listOf(
+                    RoutineBlueprint(
+                        id = "starter_general_full",
+                        title = s.routineUpperLowerTitle,
+                        splitCategory = "Upper / Lower",
+                        muscleFocus = "focus_conditioning",
+                        estimatedDurationMinutes = 45,
+                        targetRpeTier = RpeTier.MODERATE.code,
+                        exerciseTemplates = generalConfigs.map { it.exercise },
+                        exerciseConfigs = generalConfigs,
+                        plannedSetsPerExercise = 3,
+                        presetKey = "starter_general_full",
+                        isUserRenamed = false
+                    )
                 )
-            )
+            }
         }
         starterRoutines.forEach { routineRepository.addRoutine(it) }
 
@@ -270,7 +304,20 @@ fun OnboardingScreen(
             ) {
                 when (animatedStep) {
                     1 -> {
-                        // Step 1: Language Picker
+                        // Step 1: Brand Hero + Language Picker
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            KumaLottie(
+                                asset = KumaLottieAsset.ONBOARDING_HERO,
+                                modifier = Modifier.size(124.dp),
+                                isPlaying = true,
+                                loop = false
+                            )
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = s.onboardingStepLanguage,
@@ -564,10 +611,13 @@ fun OnboardingScreen(
                                         },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
+                                        KumaFitText(
                                             text = dayNames[dayNum - 1],
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                                             maxLines = 1,
-                                            softWrap = false,
+                                            minFontSize = 6.sp,
+                                            allowTighterTracking = true,
+                                            textAlign = TextAlign.Center,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = 0.sp,

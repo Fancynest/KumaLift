@@ -130,32 +130,13 @@ fun AnatomyBodyHighlighter(
         Column(modifier = Modifier.fillMaxWidth()) {
             HairlineDivider()
             muscleList.forEach { muscle ->
-                val mStat = statsMap[muscle] ?: MuscleVolumeStats(
-                    muscleGroup = muscle,
-                    weeklySets = 0,
-                    directSets = 0,
-                    indirectSets = 0,
-                    totalVolumeKg = 0.0,
-                    landmark = DefaultVolumeLandmarks.forMuscle(muscle),
-                    status = MuscleVolumeStatus.RECOVERING
-                )
-                val mColor = statusColor(mStat.status)
-                val reducedMotion = LocalKumaReducedMotion.current
-                val isSelected = muscle == selectedMuscle
-                val maxVolume = maxOf(mStat.landmark.mrv, 20)
-                val fillFraction = if (mStat.weeklySets <= 0) 0f else (mStat.weeklySets.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
-                val animatedFill by animateFloatAsState(
-                    targetValue = fillFraction,
-                    animationSpec = if (reducedMotion) tween(90) else KumaMotion.chartProgressSpec()
-                )
-                val animatedBarColor by animateColorAsState(
-                    targetValue = mColor,
-                    animationSpec = KumaMotion.colorSpec(reducedMotion)
-                )
-
-                HairlineRow(
-                    minHeight = 52.dp,
-                    contentPadding = PaddingValues(vertical = 12.dp),
+                val mStat = statsOrDefault(statsMap, muscle)
+                MuscleVolumeSummaryRow(
+                    stat = mStat,
+                    barColor = statusColor(mStat.status),
+                    isSelected = muscle == selectedMuscle,
+                    label = muscle.label(s),
+                    colors = colors,
                     onClick = {
                         selectedMuscle = muscle
                         onMuscleSelected?.invoke(muscle)
@@ -165,48 +146,7 @@ fun AnatomyBodyHighlighter(
                             currentView = BodyView.BACK
                         }
                     }
-                ) {
-                    KumaFitText(
-                        text = muscle.label(s),
-                        maxLines = 2,
-                        minFontSize = 10.sp,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) colors.accentText else colors.textPrimary
-                        ),
-                        modifier = Modifier.widthIn(min = 68.dp, max = 104.dp)
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp)
-                            .height(8.dp)
-                            .clip(PillShape)
-                            .background(colors.border)
-                    ) {
-                        if (animatedFill > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(animatedFill)
-                                    .height(8.dp)
-                                    .clip(PillShape)
-                                    .background(animatedBarColor)
-                            )
-                        }
-                    }
-
-                    KumaFitText(
-                        text = "${mStat.weeklySets} / ${mStat.landmark.mavMin}–${mStat.landmark.mavMax}",
-                        maxLines = 1,
-                        minFontSize = 9.sp,
-                        textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum",
-                            color = if (isSelected) colors.textPrimary else colors.textSecondary
-                        )
-                    )
-                }
+                )
             }
         }
 
@@ -268,19 +208,93 @@ fun AnatomyBodyHighlighter(
             scrollable = true
         )
 
-        val activeStat = statsMap[selectedMuscle] ?: MuscleVolumeStats(
-            muscleGroup = selectedMuscle,
-            weeklySets = 0,
-            directSets = 0,
-            indirectSets = 0,
-            totalVolumeKg = 0.0,
-            landmark = DefaultVolumeLandmarks.forMuscle(selectedMuscle),
-            status = MuscleVolumeStatus.RECOVERING
-        )
+        val activeStat = statsOrDefault(statsMap, selectedMuscle)
 
         MuscleVolumeDetailCard(
             stat = activeStat,
             statusColor = statusColor(activeStat.status)
+        )
+    }
+}
+
+private fun statsOrDefault(
+    statsMap: Map<MuscleGroup, MuscleVolumeStats>,
+    muscle: MuscleGroup
+): MuscleVolumeStats = statsMap[muscle] ?: MuscleVolumeStats(
+    muscleGroup = muscle,
+    weeklySets = 0,
+    directSets = 0,
+    indirectSets = 0,
+    totalVolumeKg = 0.0,
+    landmark = DefaultVolumeLandmarks.forMuscle(muscle),
+    status = MuscleVolumeStatus.RECOVERING
+)
+
+@Composable
+private fun MuscleVolumeSummaryRow(
+    stat: MuscleVolumeStats,
+    barColor: Color,
+    isSelected: Boolean,
+    label: String,
+    colors: com.bearbones.kumalift.core.designsystem.KumaColors,
+    onClick: () -> Unit
+) {
+    val reducedMotion = LocalKumaReducedMotion.current
+    val maxVolume = maxOf(stat.landmark.mrv, 20)
+    val fillFraction = if (stat.weeklySets <= 0) 0f else (stat.weeklySets.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+    val animatedFill by animateFloatAsState(
+        targetValue = fillFraction,
+        animationSpec = if (reducedMotion) tween(90) else KumaMotion.chartProgressSpec()
+    )
+    val animatedBarColor by animateColorAsState(
+        targetValue = barColor,
+        animationSpec = KumaMotion.colorSpec(reducedMotion)
+    )
+
+    HairlineRow(
+        minHeight = 52.dp,
+        contentPadding = PaddingValues(vertical = 12.dp),
+        onClick = onClick
+    ) {
+        KumaFitText(
+            text = label,
+            maxLines = 2,
+            minFontSize = 10.sp,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isSelected) colors.accentText else colors.textPrimary
+            ),
+            modifier = Modifier.widthIn(min = 68.dp, max = 104.dp)
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp)
+                .height(8.dp)
+                .clip(PillShape)
+                .background(colors.border)
+        ) {
+            if (animatedFill > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedFill)
+                        .height(8.dp)
+                        .clip(PillShape)
+                        .background(animatedBarColor)
+                )
+            }
+        }
+
+        KumaFitText(
+            text = "${stat.weeklySets} / ${stat.landmark.mavMin}–${stat.landmark.mavMax}",
+            maxLines = 1,
+            minFontSize = 9.sp,
+            textAlign = TextAlign.End,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFeatureSettings = "tnum",
+                color = if (isSelected) colors.textPrimary else colors.textSecondary
+            )
         )
     }
 }

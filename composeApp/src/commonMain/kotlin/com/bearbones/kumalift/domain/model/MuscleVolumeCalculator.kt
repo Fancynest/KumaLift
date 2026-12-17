@@ -15,7 +15,7 @@ object MuscleVolumeCalculator {
     ): Map<MuscleGroup, MuscleVolumeStats> {
         val minTimeMs = currentEpochMs - windowMs
         val recentWorkouts = completedWorkouts.filter { workout ->
-            val workoutTimeMs = workout.endTimeEpochMs ?: workout.startTimeEpochMs
+            val workoutTimeMs = workout.startTimeEpochMs
             workoutTimeMs in minTimeMs..currentEpochMs
         }
 

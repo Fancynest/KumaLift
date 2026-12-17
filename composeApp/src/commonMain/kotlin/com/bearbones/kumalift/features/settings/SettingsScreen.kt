@@ -52,6 +52,7 @@ import com.bearbones.kumalift.data.export.DataBackupManager
 import com.bearbones.kumalift.data.export.ImportMode
 import com.bearbones.kumalift.data.export.StorageUsage
 import com.bearbones.kumalift.data.repository.kumaIoDispatcher
+import kotlinx.coroutines.sync.withLock
 import com.bearbones.kumalift.domain.model.BackupFrequency
 import com.bearbones.kumalift.features.routines.WorkoutScheduleModal
 import androidx.compose.material.icons.filled.DeleteForever
@@ -102,6 +103,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -145,6 +147,9 @@ import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaLoadingIndicator
+import com.bearbones.kumalift.core.designsystem.KumaLottie
+import com.bearbones.kumalift.core.designsystem.KumaLottieAsset
 import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.KumaTheme
@@ -189,6 +194,7 @@ enum class SettingsDestination {
     ACCOUNT_USERNAME,
     NOTIFICATIONS,
     WORKOUTS,
+    EQUIPMENT,
     UNITS,
     LANGUAGE,
     THEME,
@@ -306,6 +312,12 @@ fun SettingsScreen(
                         onNavigateBack = popDestination
                     )
                 }
+                SettingsDestination.EQUIPMENT -> {
+                    EquipmentSettingsPage(
+                        settingsRepository = settingsRepository,
+                        onNavigateBack = popDestination
+                    )
+                }
                 SettingsDestination.UNITS -> {
                     UnitsSettingsPage(
                         settingsRepository = settingsRepository,
@@ -387,6 +399,8 @@ private fun SettingsMainMenu(
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
+    val settings by settingsRepository.settings.collectAsState()
+    val activeEquipProfile = remember(settings.equipment) { settings.equipment.effectiveActiveProfile() }
     val coroutineScope = rememberCoroutineScope()
 
     Box(
@@ -440,6 +454,13 @@ private fun SettingsMainMenu(
                             icon = Icons.Default.FitnessCenter,
                             title = s.workoutsSettingsRow,
                             onClick = { onNavigateTo(SettingsDestination.WORKOUTS) }
+                        )
+                        SettingsDivider()
+                        SettingsNavigationRow(
+                            icon = Icons.Default.Tune,
+                            title = s.gymEquipmentSettingsRow,
+                            subtitle = "${activeEquipProfile.localizedDisplayName(s)} · ${activeEquipProfile.summaryLine(s)}",
+                            onClick = { onNavigateTo(SettingsDestination.EQUIPMENT) }
                         )
                         SettingsDivider()
                         SettingsNavigationRow(
@@ -545,7 +566,7 @@ private fun SettingsNavigationRow(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = title,
+                contentDescription = null,
                 tint = colors.textSecondary,
                 modifier = Modifier.size(22.dp)
             )
@@ -652,7 +673,7 @@ private fun ProfileSettingsPage(
     }
     var weightValidationError by remember { mutableStateOf(false) }
     var heightValidationError by remember { mutableStateOf(false) }
-    var avatarUriState by remember { mutableStateOf(settings.profile.avatarUri) }
+    var avatarUriState by rememberSaveable { mutableStateOf(settings.profile.avatarUri) }
     var showAvatarPreview by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<String?>(null) }
     val avatarFallbackInitial = nameInput.trim().ifBlank { s.athleteDefault }.take(1).ifBlank { "K" }
@@ -1220,6 +1241,11 @@ private fun NotificationSettingsPage(
     }
     var isCustomPreviewPlaying by remember { mutableStateOf(false) }
     var customSoundError by remember { mutableStateOf<String?>(null) }
+    var audioBlockReason by remember(settings.notifications.soundProfile) {
+        mutableStateOf(
+            com.bearbones.kumalift.core.sound.PlatformSoundPlayer.getAudioBlockReason(settings.notifications.soundProfile)
+        )
+    }
 
     com.bearbones.kumalift.core.navigation.KumaBackHandler(enabled = true) {
         SoundManager.stopSound()
@@ -1234,6 +1260,7 @@ private fun NotificationSettingsPage(
         hasPostNotificationPermission = currentPermission
         hasFullScreenIntentPermission = workoutReminderManager.hasFullScreenIntentPermission()
         hasExactAlarmPermission = workoutReminderManager.hasExactAlarmPermission()
+        audioBlockReason = com.bearbones.kumalift.core.sound.PlatformSoundPlayer.getAudioBlockReason(settings.notifications.soundProfile)
         if (currentPermission && settings.notifications.workoutReminders) {
             workoutReminderManager.syncSettings(settings.notifications, settings.appearance.language)
         }
@@ -1386,6 +1413,9 @@ private fun NotificationSettingsPage(
                             SettingsDivider()
 
                             // 2. In-App Sound Volume Slider (multiples of 10, default 50%)
+                            var draftVolume by remember(settings.notifications.soundVolume) {
+                                mutableStateOf(settings.notifications.soundVolume)
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1410,33 +1440,42 @@ private fun NotificationSettingsPage(
                                         )
                                     }
                                     Text(
-                                        text = if (settings.notifications.soundVolume == 0) "0% (${s.soundProfileSilent})" else "${settings.notifications.soundVolume}%",
+                                        text = if (draftVolume == 0) "0% (${s.soundProfileSilent})" else "$draftVolume%",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (settings.notifications.soundVolume == 0) colors.textSecondary else colors.accentText
+                                        color = if (draftVolume == 0) colors.textSecondary else colors.accentText
                                     )
                                 }
 
-                                var latestSliderVolume by remember(settings.notifications.soundVolume) {
-                                    mutableStateOf(settings.notifications.soundVolume)
-                                }
                                 Slider(
-                                    value = settings.notifications.soundVolume.toFloat(),
+                                    value = draftVolume.toFloat(),
                                     onValueChange = { newVal ->
                                         val snapped = (((newVal + 5f) / 10f).toInt() * 10).coerceIn(0, 100)
-                                        latestSliderVolume = snapped
-                                        if (snapped != settings.notifications.soundVolume) {
-                                            settingsRepository.update {
-                                                it.copy(notifications = it.notifications.copy(soundVolume = snapped))
+                                        if (snapped != draftVolume) {
+                                            draftVolume = snapped
+                                            SoundManager.updateActiveVolume(snapped)
+                                            if (snapped == 0) {
+                                                isCustomPreviewPlaying = false
                                             }
                                         }
                                     },
                                     valueRange = 0f..100f,
                                     steps = 9,
                                     onValueChangeFinished = {
-                                        if (latestSliderVolume > 0) {
+                                        val finalVol = draftVolume
+                                        if (finalVol != settings.notifications.soundVolume) {
+                                            settingsRepository.update {
+                                                it.copy(notifications = it.notifications.copy(soundVolume = finalVol))
+                                            }
+                                        }
+                                        audioBlockReason = com.bearbones.kumalift.core.sound.PlatformSoundPlayer
+                                            .getAudioBlockReason(settings.notifications.soundProfile)
+                                        if (finalVol <= 0) {
+                                            SoundManager.stopSound()
+                                            isCustomPreviewPlaying = false
+                                        } else if (!isCustomPreviewPlaying) {
                                             SoundManager.previewSound(
                                                 com.bearbones.kumalift.core.sound.SoundEvent.TICK,
-                                                latestSliderVolume,
+                                                finalVol,
                                                 settings.notifications.soundProfile
                                             )
                                         }
@@ -1458,6 +1497,26 @@ private fun NotificationSettingsPage(
                                     Text("0%", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                                     Text("50%", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                                     Text("100%", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                }
+
+                                val blockWarningText = when (audioBlockReason) {
+                                    com.bearbones.kumalift.core.sound.AudioBlockReason.SOUND_PROFILE_MUTED -> s.audioBlockedSoundProfile
+                                    com.bearbones.kumalift.core.sound.AudioBlockReason.DEVICE_STREAMS_ZERO -> s.audioBlockedDeviceStreamsZero
+                                    com.bearbones.kumalift.core.sound.AudioBlockReason.NONE -> null
+                                }
+                                if (blockWarningText != null && draftVolume > 0) {
+                                    Text(
+                                        text = blockWarningText,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = colors.warning,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.warning.copy(alpha = 0.12f))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    )
                                 }
                             }
 
@@ -1582,6 +1641,8 @@ private fun NotificationSettingsPage(
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(if (isCustomPreviewPlaying) colors.accentFill else KumaColors.SurfaceDim)
                                                     .clickable {
+                                                        audioBlockReason = com.bearbones.kumalift.core.sound.PlatformSoundPlayer
+                                                            .getAudioBlockReason(settings.notifications.soundProfile)
                                                         if (isCustomPreviewPlaying) {
                                                             SoundManager.stopSound()
                                                             isCustomPreviewPlaying = false
@@ -1714,6 +1775,8 @@ private fun NotificationSettingsPage(
                                         .background(colors.surfaceVariant)
                                         .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                                         .clickable {
+                                            audioBlockReason = com.bearbones.kumalift.core.sound.PlatformSoundPlayer
+                                                .getAudioBlockReason(settings.notifications.soundProfile)
                                             SoundManager.previewSystemDefaultSound(
                                                 settings.notifications.soundVolume,
                                                 settings.notifications.soundProfile
@@ -1929,6 +1992,8 @@ private fun NotificationSettingsPage(
                                                 .background(colors.surfaceVariant)
                                                 .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                                                 .clickable {
+                                                    audioBlockReason = com.bearbones.kumalift.core.sound.PlatformSoundPlayer
+                                                        .getAudioBlockReason(settings.notifications.soundProfile)
                                                     SoundManager.previewSound(
                                                         event,
                                                         settings.notifications.soundVolume,
@@ -2512,14 +2577,14 @@ private fun WorkoutSettingsPage(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             // First day of the week
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
                             ) {
                                 Text(
                                     text = s.firstDayOfWeekTitle,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.padding(end = 4.dp),
                                     style = MaterialTheme.typography.bodyLarge.copy(
                                         color = colors.textPrimary,
                                         fontWeight = FontWeight.Medium
@@ -3023,9 +3088,10 @@ fun <T> UnitOptionGroup(
         ) {
             options.forEach { (option, label) ->
                 val isSelected = option == selected
+                val segmentWeight = label.length.coerceAtLeast(10).toFloat()
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(segmentWeight)
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
@@ -3038,8 +3104,8 @@ fun <T> UnitOptionGroup(
                     KumaFitText(
                         text = label,
                         textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        minFontSize = 9.5.sp,
+                        maxLines = 1,
+                        minFontSize = 8.5.sp,
                         preventMidWordBreak = true,
                         modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.labelMedium.copy(
@@ -3609,10 +3675,22 @@ private fun ExportImportDataPage(
     val settings by settingsRepository.settings.collectAsState()
     val s = LocalStrings.current
     val backupManager = remember(databaseRepo) {
-        databaseRepo?.let { DataBackupManager(it) }
+        databaseRepo?.let {
+            DataBackupManager(
+                databaseRepo = it,
+                soundFileExists = { path -> com.bearbones.kumalift.core.sound.PlatformSoundPlayer.customSoundFileExists(path) }
+            )
+        }
     }
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusIsSuccess by remember { mutableStateOf(false) }
+    var statusSeq by remember { mutableStateOf(0) }
+    fun postStatus(message: String?, success: Boolean = false) {
+        statusIsSuccess = success
+        statusSeq++
+        statusMessage = message
+    }
     var pendingImportContent by remember { mutableStateOf<String?>(null) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
@@ -3635,10 +3713,14 @@ private fun ExportImportDataPage(
             onProceed()
         } else {
             coroutineScope.launch {
-                val (isSame, synced) = withContext(kumaIoDispatcher) {
-                    val same = backupManager.isSameDataBackedUpToday(settings)
-                    val meta = if (same) backupManager.resolveLatestBackupMetadata(settings) else settings
-                    same to meta
+                val (isSame, synced) = try {
+                    withContext(kumaIoDispatcher) {
+                        val same = backupManager.isSameDataBackedUpToday(settings)
+                        val meta = if (same) backupManager.resolveLatestBackupMetadata(settings) else settings
+                        same to meta
+                    }
+                } catch (_: com.bearbones.kumalift.core.backup.BackupException) {
+                    false to settings
                 }
                 if (isSame) {
                     if ((synced.dataBackup.lastBackupEpochMs ?: 0L) > (settings.dataBackup.lastBackupEpochMs ?: 0L)) {
@@ -3660,7 +3742,7 @@ private fun ExportImportDataPage(
     }
 
     val exportBytesLauncher = rememberDataExportBytesLauncher(strings = s) { success, msg ->
-        statusMessage = msg
+        postStatus(msg, success = success)
         if (success) {
             val capturedPendingHash = pendingExportHash
             val fileName = pendingExportFileName
@@ -3699,16 +3781,18 @@ private fun ExportImportDataPage(
                         pendingImportContent = unpackResult.getOrNull()
                     } else {
                         val err = unpackResult?.exceptionOrNull()
-                        statusMessage = when (err) {
-                            is com.bearbones.kumalift.core.backup.BackupException -> err.errorCode.localizedMessage(s)
-                            is UnsupportedOperationException -> s.backupErrorUnsupportedFormat
-                            else -> s.failedToRestoreBackup
-                        }
+                        postStatus(
+                            when (err) {
+                                is com.bearbones.kumalift.core.backup.BackupException -> err.errorCode.localizedMessage(s)
+                                is UnsupportedOperationException -> s.backupErrorUnsupportedFormat
+                                else -> s.failedToRestoreBackup
+                            }
+                        )
                     }
                 }
             }
         } else {
-            statusMessage = s.importCancelledOrNoFile
+            postStatus(s.importCancelledOrNoFile)
         }
     }
 
@@ -3724,7 +3808,7 @@ private fun ExportImportDataPage(
                     )
                 )
             }
-            statusMessage = s.backupFolderConfiguredSuccess
+            postStatus(s.backupFolderConfiguredSuccess, success = true)
         } else {
             if (settings.dataBackup.autoBackupFolderUri == null) {
                 settingsRepository.update { current ->
@@ -3740,12 +3824,19 @@ private fun ExportImportDataPage(
         strings = s,
         mimeType = "text/csv",
         successMessage = s.csvFileSavedSuccess
-    ) { _, msg ->
-        statusMessage = msg
+    ) { success, msg ->
+        postStatus(msg, success = success)
+    }
+
+    val diagnosticLogExportLauncher = rememberDataExportLauncher(
+        strings = s,
+        mimeType = "text/plain"
+    ) { success, msg ->
+        postStatus(msg, success = success)
     }
 
     val exportLauncher = rememberDataExportLauncher(strings = s) { success, msg ->
-        statusMessage = msg
+        postStatus(msg, success = success)
         if (success) {
             val capturedPendingHash = pendingExportHash
             val fileName = pendingExportFileName
@@ -3771,6 +3862,30 @@ private fun ExportImportDataPage(
     val storageUsage by produceState<StorageUsage?>(initialValue = null, backupManager, settings, statusMessage) {
         value = withContext(kumaIoDispatcher) {
             backupManager?.getStorageUsage(settings)
+        }
+    }
+
+    if (isDataOperationRunning || isRunningBackupNow) {
+        Dialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, RoundedCornerShape(20.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                KumaLoadingIndicator(
+                    size = 76.dp,
+                    contentDescription = if (isRunningBackupNow) s.autoBackupRunNow else s.restoreFromBackupTitle
+                )
+            }
         }
     }
 
@@ -3858,19 +3973,21 @@ private fun ExportImportDataPage(
                                     try {
                                         var restoredSettings: UserSettings? = null
                                         val result = withContext(Dispatchers.Default) {
-                                            backupManager?.importBackup(
-                                                jsonString = content,
-                                                mode = ImportMode.MERGE,
-                                                currentSettings = settings,
-                                                strings = s,
-                                                onSettingsRestored = { restoredSettings = it }
-                                            )
+                                            DataBackupManager.backupMutex.withLock {
+                                                backupManager?.importBackup(
+                                                    jsonString = content,
+                                                    mode = ImportMode.MERGE,
+                                                    currentSettings = settings,
+                                                    strings = s,
+                                                    onSettingsRestored = { restoredSettings = it }
+                                                )
+                                            }
                                         }
                                         restoredSettings?.let { settingsRepository.save(it) }
                                         if (result?.success == true) {
                                             onDataMutated(false)
                                         }
-                                        statusMessage = result?.message ?: s.failedToMergeBackup
+                                        postStatus(result?.message ?: s.failedToMergeBackup, success = result?.success == true)
                                     } finally {
                                         isDataOperationRunning = false
                                     }
@@ -3885,11 +4002,10 @@ private fun ExportImportDataPage(
                                 contentColor = colors.onAccentFill
                             )
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.mergeButton,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 2,
+                                minFontSize = 11.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -3903,19 +4019,21 @@ private fun ExportImportDataPage(
                                     try {
                                         var restoredSettings: UserSettings? = null
                                         val result = withContext(Dispatchers.Default) {
-                                            backupManager?.importBackup(
-                                                jsonString = content,
-                                                mode = ImportMode.REPLACE,
-                                                currentSettings = settings,
-                                                strings = s,
-                                                onSettingsRestored = { restoredSettings = it }
-                                            )
+                                            DataBackupManager.backupMutex.withLock {
+                                                backupManager?.importBackup(
+                                                    jsonString = content,
+                                                    mode = ImportMode.REPLACE,
+                                                    currentSettings = settings,
+                                                    strings = s,
+                                                    onSettingsRestored = { restoredSettings = it }
+                                                )
+                                            }
                                         }
                                         restoredSettings?.let { settingsRepository.save(it) }
                                         if (result?.success == true) {
                                             onDataMutated(false)
                                         }
-                                        statusMessage = result?.message ?: s.failedToRestoreBackup
+                                        postStatus(result?.message ?: s.failedToRestoreBackup, success = result?.success == true)
                                     } finally {
                                         isDataOperationRunning = false
                                     }
@@ -3931,11 +4049,10 @@ private fun ExportImportDataPage(
                                 contentColor = colors.error
                             )
                         ) {
-                            Text(
+                            KumaFitText(
                                 text = s.replaceFullButton,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 2,
+                                minFontSize = 11.sp,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -4015,11 +4132,13 @@ private fun ExportImportDataPage(
                                 pendingImportContent = unpackResult.getOrNull()
                             } else {
                                 val err = unpackResult?.exceptionOrNull()
-                                statusMessage = when (err) {
-                                    is com.bearbones.kumalift.core.backup.BackupException -> err.errorCode.localizedMessage(s)
-                                    is UnsupportedOperationException -> s.backupErrorUnsupportedFormat
-                                    else -> BackupErrorCode.WRONG_PASSWORD_OR_CORRUPTED.localizedMessage(s)
-                                }
+                                postStatus(
+                                    when (err) {
+                                        is com.bearbones.kumalift.core.backup.BackupException -> err.errorCode.localizedMessage(s)
+                                        is UnsupportedOperationException -> s.backupErrorUnsupportedFormat
+                                        else -> BackupErrorCode.WRONG_PASSWORD_OR_CORRUPTED.localizedMessage(s)
+                                    }
+                                )
                             }
                         }
                     },
@@ -4084,16 +4203,20 @@ private fun ExportImportDataPage(
                         if (pass.isNotEmpty() && backupManager != null) {
                             coroutineScope.launch {
                                 try {
-                                    val encryptedBytes = withContext(Dispatchers.Default) {
-                                        backupManager.exportPackage(settings, pass)
+                                    val (hash, encryptedBytes) = withContext(Dispatchers.Default) {
+                                        DataBackupManager.backupMutex.withLock {
+                                            backupManager.preparePackageAndHash(settings, pass)
+                                        }
                                     }
                                     val now = currentEpochMillis()
                                     val fileName = "KumaLift_Encrypted_$now.kumalift"
-                                    pendingExportHash = backupManager.computeContentHash(settings)
+                                    pendingExportHash = hash
                                     pendingExportFileName = fileName
                                     exportBytesLauncher(fileName, "application/octet-stream", encryptedBytes)
+                                } catch (_: com.bearbones.kumalift.core.backup.BackupException) {
+                                    postStatus(s.backupErrorMediaProcessing)
                                 } catch (_: UnsupportedOperationException) {
-                                    statusMessage = s.backupErrorUnsupportedFormat
+                                    postStatus(s.backupErrorUnsupportedFormat)
                                 }
                             }
                         }
@@ -4138,10 +4261,12 @@ private fun ExportImportDataPage(
                         coroutineScope.launch {
                             try {
                                 withContext(Dispatchers.Default) {
-                                    databaseRepo?.clearWorkoutHistoryOnly()
+                                    DataBackupManager.backupMutex.withLock {
+                                        databaseRepo?.clearWorkoutHistoryOnly()
+                                    }
                                 }
                                 onDataMutated(false)
-                                statusMessage = s.workoutHistoryClearedSuccess
+                                postStatus(s.workoutHistoryClearedSuccess)
                             } finally {
                                 isDataOperationRunning = false
                             }
@@ -4187,12 +4312,14 @@ private fun ExportImportDataPage(
                             try {
                                 secretStore?.clearGeminiApiKey()
                                 withContext(kumaIoDispatcher) {
-                                    databaseRepo?.wipeAllUserData()
-                                    clearPlatformUserArtifacts()
+                                    DataBackupManager.backupMutex.withLock {
+                                        databaseRepo?.wipeAllUserData()
+                                        clearPlatformUserArtifacts()
+                                    }
                                 }
                                 settingsRepository.save(UserSettings())
                                 onDataMutated(true)
-                                statusMessage = s.allDataDeletedSuccess
+                                postStatus(s.allDataDeletedSuccess)
                             } finally {
                                 isDataOperationRunning = false
                             }
@@ -4433,15 +4560,14 @@ private fun ExportImportDataPage(
                                 }
 
                                 SettingsDivider()
-                                Row(
+                                FlowRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
                                 ) {
                                     Row(
-                                        modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
@@ -4452,8 +4578,7 @@ private fun ExportImportDataPage(
                                         )
                                         Text(
                                             text = s.autoBackupKeepLastLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            maxLines = 2,
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.Medium,
                                                 color = colors.textPrimary
@@ -4532,17 +4657,17 @@ private fun ExportImportDataPage(
                                                             ) + fileSuffix
                                                             showDuplicateBackupDialog = true
                                                         } else {
-                                                            statusMessage = s.autoBackupStatusOk(result.fileName ?: "")
+                                                            postStatus(s.autoBackupStatusOk(result.fileName ?: ""), success = true)
                                                         }
                                                     } else {
                                                         val code = result.errorCode ?: BackupErrorCode.fromCode(result.errorMessage)
-                                                        statusMessage = s.autoBackupStatusFailed(code.localizedMessage(s))
+                                                        postStatus(s.autoBackupStatusFailed(code.localizedMessage(s)))
                                                     }
                                                 }
                                             }
                                         }
                                     } else {
-                                        statusMessage = s.databaseRepoUnavailable
+                                        postStatus(s.databaseRepoUnavailable)
                                     }
                                 }
                             )
@@ -4638,20 +4763,24 @@ private fun ExportImportDataPage(
                                             coroutineScope.launch {
                                                 try {
                                                     val (jsonPayload, contentHash) = withContext(Dispatchers.Default) {
-                                                        backupManager.exportJson(settings) to backupManager.computeContentHash(settings)
+                                                        DataBackupManager.backupMutex.withLock {
+                                                            backupManager.exportJson(settings) to backupManager.computeContentHash(settings)
+                                                        }
                                                     }
                                                     val now = currentEpochMillis()
                                                     val fileName = "kumalift_backup_$now.json"
                                                     pendingExportHash = contentHash
                                                     pendingExportFileName = fileName
                                                     exportLauncher(fileName, jsonPayload)
+                                                } catch (_: com.bearbones.kumalift.core.backup.BackupException) {
+                                                    postStatus(s.backupErrorMediaProcessing)
                                                 } finally {
                                                     isDataOperationRunning = false
                                                 }
                                             }
                                         }
                                     } else {
-                                        statusMessage = s.databaseRepoUnavailable
+                                        postStatus(s.databaseRepoUnavailable)
                                     }
                                 }
                             )
@@ -4667,7 +4796,7 @@ private fun ExportImportDataPage(
                                             showSetPasswordExportDialog = true
                                         }
                                     } else {
-                                        statusMessage = s.databaseRepoUnavailable
+                                        postStatus(s.databaseRepoUnavailable)
                                     }
                                 }
                             )
@@ -4692,16 +4821,18 @@ private fun ExportImportDataPage(
                                             try {
                                                 var restoredSettings: UserSettings? = null
                                                 val result = withContext(Dispatchers.Default) {
-                                                    backupManager.restoreSafetySnapshot(
-                                                        currentSettings = settings,
-                                                        strings = s
-                                                    ) { restoredSettings = it }
+                                                    DataBackupManager.backupMutex.withLock {
+                                                        backupManager.restoreSafetySnapshot(
+                                                            currentSettings = settings,
+                                                            strings = s
+                                                        ) { restoredSettings = it }
+                                                    }
                                                 }
                                                 restoredSettings?.let { settingsRepository.save(it) }
                                                 if (result.success) {
                                                     onDataMutated(false)
                                                 }
-                                                statusMessage = result.message
+                                                postStatus(result.message, success = result.success)
                                             } finally {
                                                 isDataOperationRunning = false
                                             }
@@ -4736,10 +4867,14 @@ private fun ExportImportDataPage(
                                         coroutineScope.launch {
                                             try {
                                                 val csvBundle = withContext(Dispatchers.Default) {
-                                                    backupManager.exportCombinedCsv(settings)
+                                                    DataBackupManager.backupMutex.withLock {
+                                                        backupManager.exportCombinedCsv(settings)
+                                                    }
                                                 }
                                                 val now = currentEpochMillis()
                                                 csvExportLauncher("kumalift_export_$now.csv", csvBundle)
+                                            } catch (_: com.bearbones.kumalift.core.backup.BackupException) {
+                                                postStatus(s.backupErrorMediaProcessing)
                                             } finally {
                                                 isDataOperationRunning = false
                                             }
@@ -4812,9 +4947,9 @@ private fun ExportImportDataPage(
                                             val logs = KumaLogger.getLogs()
                                             if (logs.isNotBlank()) {
                                                 val now = currentEpochMillis()
-                                                exportLauncher("kumalift_diagnostic_$now.log", logs)
+                                                diagnosticLogExportLauncher("kumalift_diagnostic_$now.log", logs)
                                             } else {
-                                                statusMessage = s.noDiagnosticLogsYet
+                                                postStatus(s.noDiagnosticLogsYet)
                                             }
                                         }
                                     )
@@ -4829,7 +4964,7 @@ private fun ExportImportDataPage(
                                             onConfirm = {
                                                 showClearDiagnosticLogDialog = false
                                                 KumaLogger.clear()
-                                                statusMessage = s.diagnosticLogCleared
+                                                postStatus(s.diagnosticLogCleared)
                                             },
                                             onDismiss = { showClearDiagnosticLogDialog = false }
                                         )
@@ -4892,19 +5027,36 @@ private fun ExportImportDataPage(
                     if (statusMessage != null) {
                         lastStatus = statusMessage!!
                     }
+                    val bannerColor = if (statusIsSuccess) colors.accentText else colors.error
                     KumaAnimatedVisibility(visible = statusMessage != null) {
                         KumaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            borderColor = colors.accentText
+                            borderColor = bannerColor
                         ) {
-                            Text(
-                                text = statusMessage ?: lastStatus,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = colors.accentText,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                modifier = Modifier.padding(16.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (statusIsSuccess) {
+                                    KumaLottie(
+                                        asset = KumaLottieAsset.SYNC_DONE,
+                                        modifier = Modifier.size(38.dp),
+                                        isPlaying = true,
+                                        loop = false,
+                                        restartKey = statusSeq,
+                                        contentDescription = null
+                                    )
+                                }
+                                Text(
+                                    text = statusMessage ?: lastStatus,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = bannerColor,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }

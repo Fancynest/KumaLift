@@ -5,6 +5,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +89,7 @@ import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.core.util.formatHoldDurationCompact
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.Equipment
+import com.bearbones.kumalift.domain.model.EquipmentSettings
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.IntensityScale
 import com.bearbones.kumalift.domain.model.SetType
@@ -101,6 +104,8 @@ fun WeightInputDialog(
     equipment: Equipment? = null,
     implementCount: Int = 1,
     language: AppLanguage = AppLanguage.SYSTEM,
+    equipmentSettings: EquipmentSettings = EquipmentSettings(),
+    onSelectEquipmentProfile: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
@@ -134,6 +139,11 @@ fun WeightInputDialog(
         PlateCalculatorDialog(
             initialWeightKg = initialKg,
             unit = unit,
+            language = language,
+            equipmentContext = equipment,
+            initialImplementCount = implementCount,
+            equipmentSettings = equipmentSettings,
+            onSelectProfile = onSelectEquipmentProfile,
             onDismiss = { showPlateCalcModal = false },
             onConfirm = { calculatedWeightKg ->
                 val converted = UnitConverters.toDisplayWeight(calculatedWeightKg, unit)
@@ -666,15 +676,15 @@ fun RpePickerDialog(
     }
 
     val rpePresets = listOf(
-        10.0 to "0 RIR",
-        9.5 to "0–1 RIR",
-        9.0 to "1 RIR",
-        8.5 to "1–2 RIR",
-        8.0 to "2 RIR",
-        7.5 to "2–3 RIR",
-        7.0 to "3 RIR",
-        6.5 to "3–4 RIR",
-        6.0 to "4+ RIR"
+        10.0 to s.rirRangeBadge("0"),
+        9.5 to s.rirRangeBadge("0–1"),
+        9.0 to s.rirRangeBadge("1"),
+        8.5 to s.rirRangeBadge("1–2"),
+        8.0 to s.rirRangeBadge("2"),
+        7.5 to s.rirRangeBadge("2–3"),
+        7.0 to s.rirRangeBadge("3"),
+        6.5 to s.rirRangeBadge("3–4"),
+        6.0 to s.rirRangeBadge("4+")
     )
 
     KumaAlertDialog(
@@ -684,7 +694,7 @@ fun RpePickerDialog(
         title = {
             Column {
                 Text(
-                    text = if (isRir) s.selectRpeTitle.replace("RPE", "RIR") else s.selectRpeTitle,
+                    text = if (isRir) s.selectRirTitle else s.selectRpeTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
@@ -692,7 +702,7 @@ fun RpePickerDialog(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = if (isRir) "0–9 RIR" else s.rpeScaleHint,
+                    text = if (isRir) s.rirScaleHint else s.rpeScaleHint,
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = colors.textSecondary
                     )
@@ -729,7 +739,7 @@ fun RpePickerDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isRir) "$rirLabel · $rpeDisplay RPE" else "$rpeDisplay · $rirLabel",
+                                text = if (isRir) "$rirLabel · $rpeDisplay ${s.rpeColumnHeader}" else "$rpeDisplay · $rirLabel",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSelected) colors.onAccentFill else colors.textPrimary
@@ -757,10 +767,11 @@ fun RpePickerDialog(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(if (isRir) "RIR" else s.rpeColumnHeader, style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(if (isRir) s.rirColumnHeader else s.rpeColumnHeader, style = MaterialTheme.typography.labelSmall) },
                     placeholder = { Text(if (isRir) "2" else "8.0", style = MaterialTheme.typography.bodyLarge.copy(color = KumaColors.TextMuted)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    isError = textValue.isNotBlank() && selectedRpe == null,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = colors.textPrimary,
                         unfocusedTextColor = colors.textPrimary,
@@ -1042,8 +1053,9 @@ fun PrevInputDialog(
                 Button(
                     onClick = {
                         val parsedWeight = NumberFormatUtils.parseDecimalInput(weightText)
+                            ?.takeIf { it.isFinite() && it in 0.0..1500.0 }
                         val weightKg = parsedWeight?.let { UnitConverters.toStorageWeightKg(it, unit) }
-                        val reps = repsText.toIntOrNull()
+                        val reps = repsText.toIntOrNull()?.takeIf { it in 0..999 }
                         onConfirm(weightKg, reps)
                     },
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
@@ -1077,7 +1089,7 @@ fun CustomRestTimerDialog(
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
 
-    val initialSec = initialSeconds.coerceAtLeast(15)
+    val initialSec = initialSeconds.coerceIn(5, 1800)
     var totalSeconds by remember { mutableStateOf(initialSec) }
     var minText by remember { mutableStateOf("${initialSec / 60}") }
     var secText by remember { mutableStateOf("${initialSec % 60}") }
@@ -1268,8 +1280,12 @@ fun ExerciseRestTimerDialog(
     val s = LocalStrings.current
     val colors = LocalKumaColors.current
 
-    var selectedTab by remember { mutableStateOf(0) } // 0 = All Sets, 1 = Per Set
-    val baseSec = initialExerciseSeconds.coerceAtLeast(15)
+    val baseSec = initialExerciseSeconds.coerceIn(5, 1800)
+    var selectedTab by remember {
+        mutableStateOf(
+            if (sets.map { (id, _, _) -> initialSetTimers[id] ?: baseSec }.distinct().size > 1) 1 else 0
+        )
+    } // 0 = All Sets, 1 = Per Set
     var globalSeconds by remember { mutableStateOf(baseSec) }
     val setTimerMap = remember {
         mutableStateOf(
@@ -1511,7 +1527,7 @@ fun ExerciseRestTimerDialog(
                                                 .size(48.dp)
                                                 .clip(CircleShape)
                                                 .clickable {
-                                                    val newSec = (currentSec - 15).coerceAtLeast(15)
+                                                    val newSec = (currentSec - 15).coerceAtLeast(5)
                                                     val map = setTimerMap.value.toMutableMap()
                                                     map[setId] = newSec
                                                     setTimerMap.value = map
@@ -1571,7 +1587,7 @@ fun ExerciseRestTimerDialog(
                                                 .size(48.dp)
                                                 .clip(CircleShape)
                                                 .clickable {
-                                                    val newSec = (currentSec + 15).coerceAtMost(600)
+                                                    val newSec = (currentSec + 15).coerceAtMost(1800)
                                                     val map = setTimerMap.value.toMutableMap()
                                                     map[setId] = newSec
                                                     setTimerMap.value = map
@@ -1642,12 +1658,13 @@ fun ExerciseRestTimerDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val clampedGlobal = globalSeconds.coerceIn(5, 1800)
                     val finalMap = if (selectedTab == 0) {
-                        sets.associate { (id, _, _) -> id to globalSeconds }
+                        sets.associate { (id, _, _) -> id to clampedGlobal }
                     } else {
-                        setTimerMap.value
+                        setTimerMap.value.mapValues { (_, sec) -> sec?.coerceIn(5, 1800) }
                     }
-                    onConfirm(globalSeconds.coerceIn(5, 1800), finalMap)
+                    onConfirm(clampedGlobal, finalMap)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accentFill,
@@ -1945,14 +1962,16 @@ fun ImplementCountToggle(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 22.dp)
+                    .heightIn(min = 24.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(if (isSelected) colors.accentFill.copy(alpha = 0.22f) else Color.Transparent)
                     .clickable {
                         if (!isSelected) onSelectCount(count)
                     }
-                    .padding(horizontal = 0.dp, vertical = 2.dp)
+                    .padding(horizontal = 1.dp, vertical = 3.dp)
                     .semantics {
+                        role = androidx.compose.ui.semantics.Role.Tab
+                        selected = isSelected
                         contentDescription = a11yLabel
                     },
                 contentAlignment = Alignment.Center
@@ -1962,7 +1981,7 @@ fun ImplementCountToggle(
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
-                    minFontSize = 4.sp,
+                    minFontSize = 3.sp,
                     allowTighterTracking = true,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 8.5.sp,

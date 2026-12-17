@@ -109,8 +109,11 @@ fun AiSettingsPage(
     var apiKeyInput by remember { mutableStateOf(secretStore.getGeminiApiKey()) }
     val hasStoredKey by secretStore.hasApiKeyFlow.collectAsState()
     var keyVisible by remember { mutableStateOf(false) }
-    var preferencesInput by remember(settings.ai.preferencesNote) {
-        mutableStateOf(settings.ai.preferencesNote)
+    var preferencesInput by remember { mutableStateOf(settings.ai.preferencesNote) }
+    LaunchedEffect(settings.ai.preferencesNote) {
+        if (preferencesInput != settings.ai.preferencesNote) {
+            preferencesInput = settings.ai.preferencesNote
+        }
     }
 
     var isTesting by remember { mutableStateOf(false) }
@@ -345,8 +348,7 @@ fun AiSettingsPage(
 
                         OutlinedButton(
                             onClick = {
-                                secretStore.saveGeminiApiKey(apiKeyInput)
-                                val keyToTest = secretStore.getGeminiApiKey()
+                                val keyToTest = apiKeyInput.trim()
                                 isTesting = true
                                 testStatusMessage = s.aiTestingConnectionStatus
                                 testStatusSuccess = null
@@ -357,6 +359,7 @@ fun AiSettingsPage(
                                     )
                                     isTesting = false
                                     if (res.isSuccess) {
+                                        secretStore.saveGeminiApiKey(keyToTest)
                                         val info = res.getOrNull()
                                         if (info != null && info.availableModels.isNotEmpty()) {
                                             availableModels = info.availableModels

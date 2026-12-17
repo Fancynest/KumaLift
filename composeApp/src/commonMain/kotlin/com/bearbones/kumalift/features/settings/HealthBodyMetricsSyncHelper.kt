@@ -54,7 +54,8 @@ class HealthBodyMetricsSyncController(
     val syncNow: () -> Unit,
     val statusMessage: String?,
     val isSyncing: Boolean,
-    val clearMessage: () -> Unit
+    val clearMessage: () -> Unit,
+    val lastSyncSucceeded: Boolean = false
 )
 
 internal fun applyAutoFillSyncDecision(
@@ -146,6 +147,7 @@ fun rememberHealthBodyMetricsSyncController(
     val scope = rememberCoroutineScope()
     var isSyncing by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var lastSyncSucceeded by remember { mutableStateOf(false) }
     var pendingDecision by remember { mutableStateOf<HealthBodySyncDecision?>(null) }
 
     fun executeSync() {
@@ -153,11 +155,13 @@ fun rememberHealthBodyMetricsSyncController(
         val initialSettings = settingsRepository.settings.value
         val blockedMessage = resolveManualBodySyncBlockedMessage(initialSettings, s.healthSyncDisabledHint)
         if (blockedMessage != null) {
+            lastSyncSucceeded = false
             statusMessage = blockedMessage
             return
         }
         scope.launch {
             isSyncing = true
+            lastSyncSucceeded = false
             statusMessage = null
             val payload = HealthSyncManager.readLatestBodyMetrics()
             onStatusUpdated(payload.status)
@@ -170,11 +174,13 @@ fun rememberHealthBodyMetricsSyncController(
             val lengthStr = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
 
             if (payload.status == HealthSyncStatus.UNAVAILABLE) {
+                lastSyncSucceeded = false
                 statusMessage = s.healthUnavailableStatus
                 isSyncing = false
                 return@launch
             }
             if (!payload.hasWeightReadPermission && !payload.hasHeightReadPermission) {
+                lastSyncSucceeded = false
                 statusMessage = s.healthPermissionRequiredStatus
                 isSyncing = false
                 return@launch
@@ -206,12 +212,15 @@ fun rememberHealthBodyMetricsSyncController(
                         )
                         "$disp $lengthStr"
                     }
+                    lastSyncSucceeded = true
                     statusMessage = s.healthSyncAutoFilledSummary(wTxt, hTxt)
                 }
                 decision.alreadyUpToDate -> {
+                    lastSyncSucceeded = true
                     statusMessage = s.healthSyncAlreadyUpToDate
                 }
                 else -> {
+                    lastSyncSucceeded = false
                     statusMessage = s.healthSyncNoNewBodyRecords
                 }
             }
@@ -224,6 +233,7 @@ fun rememberHealthBodyMetricsSyncController(
         if (HealthSyncManager.hasWeightReadPermission() || HealthSyncManager.hasHeightReadPermission()) {
             executeSync()
         } else {
+            lastSyncSucceeded = false
             statusMessage = s.healthPermissionRequiredStatus
         }
     }
@@ -234,6 +244,7 @@ fun rememberHealthBodyMetricsSyncController(
             settingsRepository = settingsRepository,
             onResolved = { resolvedMsg ->
                 pendingDecision = null
+                lastSyncSucceeded = true
                 statusMessage = resolvedMsg
             },
             onDismiss = { pendingDecision = null }
@@ -250,7 +261,11 @@ fun rememberHealthBodyMetricsSyncController(
         },
         statusMessage = statusMessage,
         isSyncing = isSyncing,
-        clearMessage = { statusMessage = null }
+        clearMessage = {
+            lastSyncSucceeded = false
+            statusMessage = null
+        },
+        lastSyncSucceeded = lastSyncSucceeded
     )
 }
 

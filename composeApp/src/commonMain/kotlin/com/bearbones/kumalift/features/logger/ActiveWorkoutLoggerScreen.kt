@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,10 +45,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.yield
 import com.bearbones.kumalift.core.designsystem.KumaAlertDialog
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedIcon
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedVisibility
@@ -75,12 +82,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -135,11 +144,14 @@ import com.bearbones.kumalift.core.notification.rememberWorkoutReminderManager
 import com.bearbones.kumalift.core.timer.RestTimerCoordinator
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.KumaSetCheckbox
+import com.bearbones.kumalift.core.designsystem.LocalKumaCelebrationController
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
+import com.bearbones.kumalift.core.localization.localizedEquipmentDetail
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
+import com.bearbones.kumalift.core.localization.routineRestBadgeLabel
 import com.bearbones.kumalift.core.timer.RestTimer
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
@@ -151,15 +163,20 @@ import com.bearbones.kumalift.features.library.ExerciseDetailScreen
 import com.bearbones.kumalift.features.library.ExerciseDetailTab
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.Equipment
+import com.bearbones.kumalift.domain.model.EquipmentSettings
 import com.bearbones.kumalift.domain.model.Exercise
+import com.bearbones.kumalift.domain.model.GymEquipmentProfile
 import com.bearbones.kumalift.domain.model.IntensityScale
 import com.bearbones.kumalift.domain.model.LoggingSettings
 import com.bearbones.kumalift.domain.model.MovementType
+import com.bearbones.kumalift.domain.model.PlateCalculator
 import com.bearbones.kumalift.domain.model.SetLog
 import com.bearbones.kumalift.domain.model.SetType
 import com.bearbones.kumalift.domain.model.UserSettings
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.WorkoutExercise
+import com.bearbones.kumalift.features.settings.GymProfilePickerDialog
+import com.bearbones.kumalift.features.settings.localizedDisplayName
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -174,7 +191,9 @@ fun ActiveWorkoutLoggerScreen(
     onAddExerciseClick: () -> Unit
 ) {
     val activeWorkout by workoutRepository.activeWorkout.collectAsState()
+    val completedWorkouts by workoutRepository.completedWorkouts.collectAsState()
     val repoExercises by (exerciseRepository?.exercises ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsState()
+    val allPersonalRecords by (personalRecordRepository?.personalRecords ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsState()
     val settings = settingsRepository?.settings?.collectAsState()?.value ?: UserSettings()
     val s = LocalStrings.current
     val restTimer = remember { RestTimerCoordinator.getOrCreateTimer() }
@@ -193,19 +212,42 @@ fun ActiveWorkoutLoggerScreen(
         cachedInspectedExercise = inspectedExercise
     }
     var showConfirmFinishDialog by remember { mutableStateOf(false) }
+    var showEmptyFinishDialog by remember { mutableStateOf(false) }
     var showLeaveLoggerDialog by remember { mutableStateOf(false) }
     var showCancelWorkoutDialog by remember { mutableStateOf(false) }
+    var smartGymTargetExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var smartGymOpenAlternatives by rememberSaveable { mutableStateOf(false) }
+    var showProfilePickerDialog by remember { mutableStateOf(false) }
+
+    val activeEquipmentProfile = remember(settings.equipment) { settings.equipment.effectiveActiveProfile() }
+    val onSelectEquipmentProfile = remember(settingsRepository) {
+        settingsRepository?.let { repo ->
+            { id: String -> repo.selectEquipmentProfile(id) }
+        }
+    }
 
     val connectedBleDevice by BleHeartRateManager.connectedDevice.collectAsState()
     val currentBleBpm by BleHeartRateManager.currentHeartRateBpm.collectAsState()
     val workout = activeWorkout
+    var showDeferredReturnBanner by rememberSaveable(workout?.id) { mutableStateOf(false) }
+
+    LaunchedEffect(workout?.exercises) {
+        if (workout?.exercises?.none { it.isDeferred } == true) {
+            showDeferredReturnBanner = false
+        }
+    }
 
     // T10: Handle back navigation in active workout logger
     KumaBackHandler(enabled = true) {
-        if (inspectedExerciseId != null) {
+        if (smartGymTargetExerciseId != null) {
+            smartGymTargetExerciseId = null
+            smartGymOpenAlternatives = false
+        } else if (inspectedExerciseId != null) {
             inspectedExerciseId = null
         } else if (showConfirmFinishDialog) {
             showConfirmFinishDialog = false
+        } else if (showEmptyFinishDialog) {
+            showEmptyFinishDialog = false
         } else if (showCancelWorkoutDialog) {
             showCancelWorkoutDialog = false
         } else if (showLeaveLoggerDialog) {
@@ -237,16 +279,46 @@ fun ActiveWorkoutLoggerScreen(
     KeepScreenOn(keepOn = workout != null && settings.logging.keepScreenOn)
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val celebrationController = LocalKumaCelebrationController.current
     val doFinishWorkout = {
-        if (workout != null) {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-            restTimer.dismiss()
-            workoutRepository.finishWorkout(
-                sessionRpe = 8.5
+        val currentWorkout = workoutRepository.activeWorkout.value ?: workout
+        if (currentWorkout != null) {
+            val previousCompleted = workoutRepository.completedWorkouts.value
+            val finished = workoutRepository.finishWorkout(
+                sessionRpe = 8.5,
+                requireCompletedSets = true
             )
-            SoundManager.trigger(SoundEvent.WORKOUT_DONE, settings)
-            onFinishWorkout()
+            if (finished != null) {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                restTimer.dismiss()
+                com.bearbones.kumalift.domain.model.KumaStreakMilestones
+                    .detectNewStreakMilestone(
+                        previousWorkouts = previousCompleted,
+                        finishedWorkout = finished
+                    )
+                    ?.let { milestoneDays ->
+                        celebrationController?.showStreakMilestone(milestoneDays)
+                    }
+                SoundManager.trigger(SoundEvent.WORKOUT_DONE, settings)
+                onFinishWorkout()
+            } else {
+                showEmptyFinishDialog = true
+            }
         }
+    }
+    val handleFinishClick = {
+        val currentWorkout = workoutRepository.activeWorkout.value ?: workout
+        when {
+            currentWorkout == null -> Unit
+            currentWorkout.totalCompletedSets == 0 -> showEmptyFinishDialog = true
+            settings.logging.confirmFinish -> showConfirmFinishDialog = true
+            else -> doFinishWorkout()
+        }
+    }
+    val discardWorkoutSession = {
+        restTimer.dismiss()
+        workoutRepository.cancelWorkout()
+        onNavigateBack()
     }
 
     val computeElapsed = {
@@ -410,11 +482,7 @@ fun ActiveWorkoutLoggerScreen(
                         tintColor = KumaColors.ElectricLime,
                         pressScale = 0.95f
                     ) {
-                        if (settings.logging.confirmFinish) {
-                            showConfirmFinishDialog = true
-                        } else {
-                            doFinishWorkout()
-                        }
+                        handleFinishClick()
                     }
                     Box(
                         modifier = Modifier
@@ -554,21 +622,53 @@ fun ActiveWorkoutLoggerScreen(
                                 @Composable
                                 fun WorkoutTitleBlock(modifier: Modifier = Modifier) {
                                     Column(modifier = modifier) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (LocalKumaColors.current.isDark) LocalKumaColors.current.accentFill else LocalKumaColors.current.accentChart)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = s.activeWorkoutBadge,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = LocalKumaColors.current.accentText,
-                                                    letterSpacing = 0.8.sp
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (LocalKumaColors.current.isDark) LocalKumaColors.current.accentFill else LocalKumaColors.current.accentChart)
                                                 )
-                                            )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = s.activeWorkoutBadge,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        color = LocalKumaColors.current.accentText,
+                                                        letterSpacing = 0.8.sp
+                                                    )
+                                                )
+                                            }
+                                            if (settingsRepository != null && settings.equipment.resolvedProfiles().size > 1) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(PillShape)
+                                                        .background(LocalKumaColors.current.surfaceVariant)
+                                                        .clickable { showProfilePickerDialog = true }
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = activeEquipmentProfile.localizedDisplayName(s),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            color = LocalKumaColors.current.textPrimary,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                                        contentDescription = null,
+                                                        tint = LocalKumaColors.current.textSecondary,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
@@ -735,8 +835,13 @@ fun ActiveWorkoutLoggerScreen(
                         }
                     }
 
+                    val activeExercises = workout.exercises.filterNot { it.isDeferred }
+                    val deferredExercises = workout.exercises.filter { it.isDeferred }
+                    val isDeloadBannerVisible = workout.title.contains("[Deload]", ignoreCase = true)
+                    val isDeferredBannerVisible = showDeferredReturnBanner && deferredExercises.isNotEmpty()
+
                     // Deload Week Banner if active or workout marked [Deload]
-                    if (workout.title.contains("[Deload]", ignoreCase = true)) {
+                    if (isDeloadBannerVisible) {
                         item {
                             val bannerColors = LocalKumaColors.current
                             Row(
@@ -768,17 +873,141 @@ fun ActiveWorkoutLoggerScreen(
                         }
                     }
 
-                    // Exercise Cards List
-                    items(workout.exercises, key = { it.id }) { we ->
+                    // Deferred Return Banner (Smart Gym Mode)
+                    if (isDeferredBannerVisible) {
+                        item(key = "deferred_return_banner") {
+                            val firstDeferred = deferredExercises.first()
+                            val bannerColors = LocalKumaColors.current
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(bannerColors.surface)
+                                    .border(1.dp, bannerColors.border, RoundedCornerShape(16.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(bannerColors.accentFill)
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        val bannerExerciseTitle = if (deferredExercises.size > 1) {
+                                            "${firstDeferred.exercise.name} (+${deferredExercises.size - 1})"
+                                        } else {
+                                            firstDeferred.exercise.name
+                                        }
+                                        Text(
+                                            text = s.deferredBannerTitle(bannerExerciseTitle),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = bannerColors.textPrimary
+                                            )
+                                        )
+                                        Text(
+                                            text = s.deferredBannerSubtitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = bannerColors.textSecondary
+                                            )
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 44.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(bannerColors.accentFill)
+                                                .clickable(role = Role.Button) {
+                                                    workoutRepository.resumeDeferredExerciseInActiveWorkout(firstDeferred.id)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = s.resumeDeferredAction,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = bannerColors.onAccentFill
+                                                )
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 44.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(bannerColors.surfaceVariant)
+                                                .border(1.dp, bannerColors.border, RoundedCornerShape(12.dp))
+                                                .clickable(role = Role.Button) {
+                                                    smartGymTargetExerciseId = firstDeferred.id
+                                                    smartGymOpenAlternatives = true
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = s.replaceShortAction,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = bannerColors.textPrimary
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Active Exercise Cards List
+                    items(activeExercises, key = { it.id }) { we ->
                         val handleSetCompleted: (String) -> Unit = { setId ->
-                            val updatedExercise = workoutRepository.activeWorkout.value?.exercises
-                                ?.find { it.id == we.id || it.exercise.id == we.exercise.id }
+                            val liveAfter = workoutRepository.activeWorkout.value
+                            val updatedExercise = liveAfter?.exercises?.find { it.id == we.id }
+                                ?: liveAfter?.exercises?.find { it.exercise.id == we.exercise.id }
                             val updatedSet = updatedExercise?.sets?.find { it.id == setId }
-                            val isPr = updatedSet?.isPr == true
+                            if (updatedSet != null && updatedSet.isPr) {
+                                val resolvedExercise = (updatedExercise ?: we).exercise
+                                celebrationController?.showPersonalRecord(
+                                    exerciseName = resolvedExercise.name,
+                                    achievementText = com.bearbones.kumalift.domain.model.KumaStreakMilestones
+                                        .formatPrCelebrationDetail(
+                                            set = updatedSet,
+                                            exercise = resolvedExercise,
+                                            strings = s,
+                                            weightUnit = settings.units.weightUnit,
+                                            language = settings.appearance.language
+                                        )
+                                )
+                            }
                             SoundManager.trigger(
-                                if (isPr) SoundEvent.PR else SoundEvent.SET_DONE,
+                                if (updatedSet?.isPr == true) SoundEvent.PR else SoundEvent.SET_DONE,
                                 settings
                             )
+
+                            val hadDeferredBannerBefore = showDeferredReturnBanner
+                            val hasDeferredNow = liveAfter?.exercises?.any { it.isDeferred } == true
+                            if (hasDeferredNow) {
+                                showDeferredReturnBanner = true
+                            }
+                            val bannerJustAppeared = !hadDeferredBannerBefore && hasDeferredNow
 
                             if (settings.logging.restTimerAutoStart) {
                                 val liveExercise = updatedExercise ?: we
@@ -799,23 +1028,37 @@ fun ActiveWorkoutLoggerScreen(
 
                             if (settings.logging.smartSupersetScrolling) {
                                 val liveWorkout = workoutRepository.activeWorkout.value ?: workout
+                                val liveActive = liveWorkout.exercises.filterNot { it.isDeferred }
                                 val targetExIdx = findNextSupersetScrollTargetIndex(
-                                    exercises = liveWorkout.exercises,
+                                    exercises = liveActive,
                                     currentExerciseId = we.id
                                 )
                                 if (targetExIdx != null) {
-                                    val headerCount = 2 + if (liveWorkout.title.contains("[Deload]", ignoreCase = true)) 1 else 0
+                                    val liveHasDeferredBanner = (showDeferredReturnBanner || bannerJustAppeared) &&
+                                        liveWorkout.exercises.any { it.isDeferred }
+                                    val headerCount = 2 +
+                                        (if (liveWorkout.title.contains("[Deload]", ignoreCase = true)) 1 else 0) +
+                                        (if (liveHasDeferredBanner) 1 else 0)
                                     coroutineScope.launch {
+                                        if (bannerJustAppeared) yield()
                                         listState.animateScrollToItem(headerCount + targetExIdx)
                                     }
                                 }
                             }
                         }
 
+                        val previousSets = remember(completedWorkouts, we.exercise.id) {
+                            workoutRepository.getPreviousCompletedSetsForExercise(we.exercise.id)
+                        }
+                        val exercisePrs = remember(allPersonalRecords, we.exercise.id) {
+                            allPersonalRecords.filter { it.exerciseId == we.exercise.id }
+                        }
                         Box(modifier = Modifier.animateItem()) {
                             ExerciseLoggingCard(
                                 workoutExercise = we,
-                                previousSessionSets = workoutRepository.getPreviousCompletedSetsForExercise(we.exercise.id),
+                                allExercises = repoExercises,
+                                exercisePrs = exercisePrs,
+                                previousSessionSets = previousSets,
                                 settings = settings,
                                 holdTimerState = holdTimerState,
                                 onToggleSet = { setId ->
@@ -906,8 +1149,122 @@ fun ActiveWorkoutLoggerScreen(
                             },
                             onViewExercise = {
                                 inspectedExerciseId = we.exercise.id
+                            },
+                            onOpenSmartGymMode = {
+                                smartGymTargetExerciseId = we.id
+                                smartGymOpenAlternatives = false
+                            },
+                            onSelectEquipmentProfile = onSelectEquipmentProfile,
+                            onUndoSessionReplacement = {
+                                workoutRepository.undoSessionReplacement(we.id)
                             }
                         )
+                        }
+                    }
+
+                    // Deferred Exercises Section (Smart Gym Mode)
+                    if (deferredExercises.isNotEmpty()) {
+                        item(key = "deferred_exercises_section") {
+                            val defColors = LocalKumaColors.current
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = s.deferredSectionHeader(deferredExercises.size).uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = defColors.textSecondary,
+                                        letterSpacing = 0.6.sp
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                deferredExercises.forEach { defWe ->
+                                    val remainingSets = defWe.sets.count { !it.isCompleted }.takeIf { it > 0 } ?: defWe.sets.size
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(defColors.surface)
+                                            .border(1.dp, defColors.border, RoundedCornerShape(16.dp))
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = defWe.exercise.name,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = defColors.textPrimary
+                                                )
+                                            )
+                                            Text(
+                                                text = "${defWe.exercise.localizedEquipmentDetail(s)} · $remainingSets ${s.setsAbbrev}",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    color = defColors.textSecondary
+                                                )
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 44.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(defColors.accentFill)
+                                                    .clickable(role = Role.Button) {
+                                                        workoutRepository.resumeDeferredExerciseInActiveWorkout(defWe.id)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = s.continueDeferredAction,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = defColors.onAccentFill
+                                                    )
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 44.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(defColors.surfaceVariant)
+                                                    .border(1.dp, defColors.border, RoundedCornerShape(12.dp))
+                                                    .clickable(role = Role.Button) {
+                                                        smartGymTargetExerciseId = defWe.id
+                                                        smartGymOpenAlternatives = true
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = s.replaceShortAction,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = defColors.textPrimary
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -948,13 +1305,7 @@ fun ActiveWorkoutLoggerScreen(
                                     .heightIn(min = 52.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(KumaColors.ElectricLime)
-                                    .clickable {
-                                        if (settings.logging.confirmFinish) {
-                                            showConfirmFinishDialog = true
-                                        } else {
-                                            doFinishWorkout()
-                                        }
-                                    }
+                                    .clickable { handleFinishClick() }
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1092,13 +1443,7 @@ fun ActiveWorkoutLoggerScreen(
                             backgroundColor = toolbarColors.accentFill,
                             contentColor = toolbarColors.onAccentFill,
                             fontWeight = FontWeight.ExtraBold,
-                            onClick = {
-                                if (settings.logging.confirmFinish) {
-                                    showConfirmFinishDialog = true
-                                } else {
-                                    doFinishWorkout()
-                                }
-                            }
+                            onClick = { handleFinishClick() }
                         )
                     }
                 }
@@ -1135,7 +1480,9 @@ fun ActiveWorkoutLoggerScreen(
                         Text(
                             text = s.finish,
                             color = LocalKumaColors.current.accentText,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 },
@@ -1143,7 +1490,60 @@ fun ActiveWorkoutLoggerScreen(
                     TextButton(onClick = { showConfirmFinishDialog = false }) {
                         Text(
                             text = s.cancel,
-                            color = KumaColors.TextMuted
+                            color = KumaColors.TextMuted,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                },
+                containerColor = KumaColors.SurfaceContainerHigh
+            )
+        }
+
+        if (showEmptyFinishDialog) {
+            val noExercises = (workoutRepository.activeWorkout.value ?: workout)?.exercises.isNullOrEmpty()
+            KumaAlertDialog(
+                onDismissRequest = { showEmptyFinishDialog = false },
+                originKey = "logger_finish_dialog",
+                title = {
+                    Text(
+                        text = s.emptyWorkoutFinishDialogTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = KumaColors.TextWhite
+                        )
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (noExercises) s.emptyWorkoutNoExercisesMessage else s.emptyWorkoutNoCompletedSetsMessage,
+                        style = MaterialTheme.typography.bodyMedium.copy(color = KumaColors.TextSecondary)
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showEmptyFinishDialog = false
+                            discardWorkoutSession()
+                        }
+                    ) {
+                        Text(
+                            text = s.discardWorkoutAction,
+                            color = KumaColors.ErrorRed,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showEmptyFinishDialog = false }) {
+                        Text(
+                            text = s.stayButton,
+                            color = LocalKumaColors.current.accentText,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 },
@@ -1218,15 +1618,15 @@ fun ActiveWorkoutLoggerScreen(
                     TextButton(
                         onClick = {
                             showCancelWorkoutDialog = false
-                            restTimer.dismiss()
-                            workoutRepository.cancelWorkout()
-                            onNavigateBack()
+                            discardWorkoutSession()
                         }
                     ) {
                         Text(
-                            text = s.cancelWorkoutButton,
+                            text = s.discardWorkoutAction,
                             color = KumaColors.ErrorRed,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 },
@@ -1234,11 +1634,58 @@ fun ActiveWorkoutLoggerScreen(
                     TextButton(onClick = { showCancelWorkoutDialog = false }) {
                         Text(
                             text = s.cancel,
-                            color = KumaColors.TextMuted
+                            color = KumaColors.TextMuted,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 },
                 containerColor = KumaColors.SurfaceContainerHigh
+            )
+        }
+
+        val smartGymTargetWe = smartGymTargetExerciseId?.let { targetId ->
+            workout?.exercises?.find { it.id == targetId }
+        }
+        if (smartGymTargetWe != null && workout != null) {
+            val activeQueue = workout.exercises.filterNot { it.isDeferred }
+            val activeIdx = activeQueue.indexOfFirst { it.id == smartGymTargetWe.id }
+            val nextActiveName = if (activeIdx >= 0 && activeIdx < activeQueue.lastIndex) {
+                activeQueue[activeIdx + 1].exercise.name
+            } else null
+
+            SmartGymModeSheet(
+                currentExercise = smartGymTargetWe.exercise,
+                nextActiveExerciseName = nextActiveName,
+                allExercises = repoExercises.ifEmpty { com.bearbones.kumalift.data.local.ExerciseDataset.allExercises },
+                activeProfile = activeEquipmentProfile,
+                initialStep = if (smartGymOpenAlternatives) SmartGymSheetStep.ALTERNATIVES else SmartGymSheetStep.ACTIONS,
+                onDefer = {
+                    workoutRepository.deferExerciseInActiveWorkout(smartGymTargetWe.id)
+                },
+                onSwapWithNext = {
+                    workoutRepository.swapExerciseWithNextInActiveWorkout(smartGymTargetWe.id)
+                },
+                onSelectReplacement = { chosen, preferredImpl ->
+                    workoutRepository.replaceExerciseForSession(
+                        workoutExerciseId = smartGymTargetWe.id,
+                        newExercise = chosen,
+                        preferredImplementCount = preferredImpl
+                    )
+                },
+                onDismiss = {
+                    smartGymTargetExerciseId = null
+                    smartGymOpenAlternatives = false
+                }
+            )
+        }
+
+        if (showProfilePickerDialog && settingsRepository != null) {
+            GymProfilePickerDialog(
+                profiles = settings.equipment.resolvedProfiles(),
+                activeProfileId = activeEquipmentProfile.id,
+                onSelectProfile = { profileId -> settingsRepository.selectEquipmentProfile(profileId) },
+                onDismiss = { showProfilePickerDialog = false }
             )
         }
 
@@ -1274,6 +1721,8 @@ fun ActiveWorkoutLoggerScreen(
 fun ExerciseLoggingCard(
     workoutExercise: WorkoutExercise,
     settings: UserSettings,
+    allExercises: List<Exercise> = com.bearbones.kumalift.data.local.ExerciseDataset.allExercises,
+    exercisePrs: List<com.bearbones.kumalift.domain.model.PersonalRecord> = emptyList(),
     previousSessionSets: List<SetLog> = emptyList(),
     holdTimerState: com.bearbones.kumalift.core.timer.HoldCountdownState = com.bearbones.kumalift.core.timer.HoldCountdownState(),
     onToggleSet: (String) -> Unit,
@@ -1300,7 +1749,10 @@ fun ExerciseLoggingCard(
     onReplaceExercise: (Exercise) -> Unit = {},
     onApplyProgression: (Double, Int?) -> Unit = { _, _ -> },
     onToggleSuperset: () -> Unit = {},
-    onViewExercise: () -> Unit = {}
+    onViewExercise: () -> Unit = {},
+    onOpenSmartGymMode: () -> Unit = {},
+    onSelectEquipmentProfile: ((String) -> Unit)? = null,
+    onUndoSessionReplacement: () -> Unit = {}
 ) {
     val exercise = workoutExercise.exercise
     val isTimed = exercise.isIsometricTimed()
@@ -1343,7 +1795,7 @@ fun ExerciseLoggingCard(
     if (showAlternativesModal) {
         SmartAlternativeDialog(
             currentExercise = exercise,
-            allExercises = com.bearbones.kumalift.data.local.ExerciseDataset.allExercises,
+            allExercises = allExercises.ifEmpty { com.bearbones.kumalift.data.local.ExerciseDataset.allExercises },
             onSelectAlternative = { newEx ->
                 onReplaceExercise(newEx)
                 showAlternativesModal = false
@@ -1371,18 +1823,34 @@ fun ExerciseLoggingCard(
 
     val currentTopWeight = workoutExercise.sets.firstOrNull { it.weightKg > 0.0 }?.weightKg
         ?: previousSessionSets.firstOrNull { it.weightKg > 0.0 }?.weightKg
-        ?: 60.0
+        ?: if (isTimed || exercise.equipment == Equipment.BODYWEIGHT) 0.0 else 60.0
+
+    val activeEquipProfile = remember(settings.equipment) { settings.equipment.effectiveActiveProfile() }
+    val repDbSet = if (exercise.equipment == Equipment.DUMBBELL && activeEquipProfile.hasLoadableDumbbell) {
+        workoutExercise.sets.firstOrNull { !it.isCompleted && it.weightKg > 0.0 }
+            ?: workoutExercise.sets.firstOrNull { it.weightKg > 0.0 }
+    } else null
 
     if (showPlateCalcModal) {
+        val calcWeightKg = repDbSet?.weightKg ?: currentTopWeight
+        val calcImplCount = if (exercise.allowsMultipleImplements) {
+            repDbSet?.implementCount
+                ?: workoutExercise.sets.firstOrNull { it.setType != SetType.WARMUP }?.implementCount
+                ?: activeEquipProfile.maxImplementCountFor(exercise.equipment)
+        } else 1
         PlateCalculatorDialog(
-            initialWeightKg = currentTopWeight,
+            initialWeightKg = calcWeightKg,
             unit = settings.units.weightUnit,
             language = settings.appearance.language,
+            equipmentContext = exercise.equipment,
+            initialImplementCount = calcImplCount,
+            equipmentSettings = settings.equipment,
+            onSelectProfile = onSelectEquipmentProfile,
             onDismiss = { showPlateCalcModal = false },
             onConfirm = { calculatedWeight ->
-                val firstWorkingSet = workoutExercise.sets.firstOrNull { it.setType != SetType.WARMUP }
-                if (firstWorkingSet != null) {
-                    onUpdateSet(firstWorkingSet.id, calculatedWeight, firstWorkingSet.reps)
+                val targetSet = repDbSet ?: workoutExercise.sets.firstOrNull { it.setType != SetType.WARMUP }
+                if (targetSet != null) {
+                    onUpdateSet(targetSet.id, calculatedWeight, targetSet.reps)
                 }
                 showPlateCalcModal = false
             }
@@ -1459,17 +1927,43 @@ fun ExerciseLoggingCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        KumaBadge(text = "${exercise.equipment.label(s)} · ${exercise.primaryMuscle.label(s)}")
-                        if (exercise.currentPrWeightKg != null && exercise.currentPrWeightKg > 0.0) {
-                            KumaBadge(
-                                text = "${s.prBadge}: ${UnitConverters.formatWeight(exercise.currentPrWeightKg, settings.units.weightUnit)}",
-                                isPr = true
-                            )
-                        } else if (exercise.currentPrWeightKg == 0.0 && (exercise.currentPrReps ?: 0) > 0) {
-                            KumaBadge(
-                                text = "${s.prBadge}: ${exercise.currentPrReps} ${s.repsAbbrev}",
-                                isPr = true
-                            )
+                        KumaBadge(text = "${exercise.localizedEquipmentDetail(s)} · ${exercise.localizedMuscleSubtitle(s)}")
+                        val prBadgeLabel = remember(exercise, exercisePrs, settings.units.weightUnit, settings.appearance.language, s) {
+                            val timedPr = exercisePrs
+                                .filter { it.isTimedPr || com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(it.prTier) }
+                                .maxByOrNull { it.durationSeconds ?: 0 }
+                            val weightedPr = exercisePrs
+                                .filter { !it.isTimedPr && !com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(it.prTier) && it.weightKg > 0.0 }
+                                .maxByOrNull { it.weightKg }
+                            val bwRepsPr = exercisePrs
+                                .filter { !it.isTimedPr && !com.bearbones.kumalift.domain.model.PersonalRecord.isTimedPrTier(it.prTier) && it.weightKg <= 0.0 && it.reps > 0 }
+                                .maxByOrNull { it.reps }
+                            when {
+                                timedPr != null && (timedPr.durationSeconds ?: 0) > 0 -> {
+                                    val durText = formatHoldDurationCompact(timedPr.durationSeconds ?: 0)
+                                    val wSuffix = timedPr.weightKg.takeIf { it > 0.0 }?.let { wKg ->
+                                        " @ ${UnitConverters.formatWeight(wKg, settings.units.weightUnit, settings.appearance.language)}"
+                                    }.orEmpty()
+                                    "${s.prBadge}: $durText$wSuffix"
+                                }
+                                weightedPr != null -> {
+                                    val implTag = if (exercise.allowsMultipleImplements) {
+                                        " (${s.implementCountChip(weightedPr.implementCount, exercise.equipment == Equipment.KETTLEBELL)})"
+                                    } else ""
+                                    "${s.prBadge}: ${UnitConverters.formatWeight(weightedPr.weightKg, settings.units.weightUnit, settings.appearance.language)}$implTag"
+                                }
+                                bwRepsPr != null -> "${s.prBadge}: ${bwRepsPr.reps} ${s.repsAbbrev}"
+                                exercise.currentPrWeightKg != null && exercise.currentPrWeightKg > 0.0 -> {
+                                    "${s.prBadge}: ${UnitConverters.formatWeight(exercise.currentPrWeightKg, settings.units.weightUnit, settings.appearance.language)}"
+                                }
+                                exercise.currentPrWeightKg == 0.0 && (exercise.currentPrReps ?: 0) > 0 -> {
+                                    "${s.prBadge}: ${exercise.currentPrReps} ${s.repsAbbrev}"
+                                }
+                                else -> null
+                            }
+                        }
+                        if (prBadgeLabel != null) {
+                            KumaBadge(text = prBadgeLabel, isPr = true)
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1513,6 +2007,52 @@ fun ExerciseLoggingCard(
                             )
                         )
                     }
+                    if (repDbSet != null && settings.logging.plateCalculatorEnabled) {
+                        val dispUnit = settings.units.weightUnit
+                        val isLbUnit = dispUnit == WeightUnit.LB
+                        val uLabel = if (isLbUnit) s.unitLb else s.unitKg
+                        val handleW = activeEquipProfile.handleWeight(dispUnit)
+                        val targetDisp = UnitConverters.toDisplayWeight(repDbSet.weightKg, dispUnit)
+                        val dbSol = PlateCalculator.calculateWithInventory(
+                            targetWeight = targetDisp,
+                            barWeight = handleW,
+                            plateInventory = activeEquipProfile.platesForUnit(dispUnit),
+                            setsOfHandles = repDbSet.implementCount.coerceIn(1, 2)
+                        )
+                        val recipeText = if (dbSol.platesPerSide.isEmpty()) {
+                            s.bareHandleShort
+                        } else {
+                            dbSol.platesPerSide.joinToString(" + ") {
+                                "${it.countPerSide}×${NumberFormatUtils.formatDecimal(it.weightKg, settings.appearance.language, 2, trimTrailingZeros = true)}"
+                            } + s.perSideSuffix
+                        }
+                        val handleText = "${NumberFormatUtils.formatDecimal(handleW, settings.appearance.language, 2, trimTrailingZeros = true)} $uLabel"
+                        val captionText = if (dbSol.isExactMatch) {
+                            "${s.loadableDbRecipeCaption(handleText, recipeText)} ›"
+                        } else {
+                            val totalText = "${NumberFormatUtils.formatDecimal(dbSol.totalCalculatedWeightKg, settings.appearance.language, 2, trimTrailingZeros = true)} $uLabel"
+                            val suffix = if (dbSol.isCappedByStock) {
+                                s.maxAchievableLabel(totalText)
+                            } else {
+                                s.nearestLoadableLabel(totalText)
+                            }
+                            "${s.loadableDbRecipeCaption(handleText, recipeText)} · $suffix ›"
+                        }
+                        Text(
+                            text = captionText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (dbSol.isExactMatch) LocalKumaColors.current.accentText else LocalKumaColors.current.warning,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showPlateCalcModal = true }
+                                .padding(vertical = 2.dp)
+                        )
+                    }
                 }
 
                 ExerciseOptionsMenuButton(
@@ -1525,6 +2065,118 @@ fun ExerciseLoggingCard(
                     onToggleSuperset = onToggleSuperset,
                     onRemoveExercise = { showRemoveExerciseConfirm = true }
                 )
+            }
+
+            val replacedFrom = workoutExercise.replacedFromExercise
+            if (replacedFrom != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = s.replacingExerciseLabel(replacedFrom.name),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = LocalKumaColors.current.textSecondary
+                        ),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(PillShape)
+                            .clickable(role = Role.Button, onClick = onUndoSessionReplacement)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = s.restoreOriginalAction,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = LocalKumaColors.current.accentText
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Utility row below title: uniform/custom rest info on left, Smart Gym Mode pill on right
+            val cardColors = LocalKumaColors.current
+            val allSetsCompleted = workoutExercise.sets.isNotEmpty() && workoutExercise.sets.all { it.isCompleted }
+            val defaultExerciseRestSec = workoutExercise.restTimerSeconds.takeIf { it > 0 }
+                ?: if (settings.logging.restTimerSeparateByType) {
+                    if (exercise.movementType == MovementType.COMPOUND) settings.logging.restTimerCompoundSec
+                    else settings.logging.restTimerIsolationSec
+                } else {
+                    settings.logging.restTimerDefaultSec
+                }.coerceAtLeast(1)
+            val setRestSeconds = workoutExercise.sets.map {
+                it.restTimerSeconds?.takeIf { sec -> sec > 0 } ?: defaultExerciseRestSec
+            }
+            val uniformRestSec = if (setRestSeconds.isEmpty()) {
+                defaultExerciseRestSec
+            } else {
+                setRestSeconds.distinct().singleOrNull()
+            }
+            val restLabel = s.routineRestBadgeLabel(uniformRestSec)
+
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .padding(end = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = restLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = cardColors.textSecondary,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
+
+                if (!allSetsCompleted) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(PillShape)
+                            .background(cardColors.surfaceVariant)
+                            .border(1.dp, cardColors.border, PillShape)
+                            .clickable(role = Role.Button, onClick = onOpenSmartGymMode)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Group,
+                            contentDescription = null,
+                            tint = cardColors.textSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = s.equipmentBusyAction,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                color = cardColors.textSecondary
+                            )
+                        )
+                    }
+                }
             }
 
             // Progression Overload Advisor Banner
@@ -1758,7 +2410,7 @@ fun ExerciseLoggingCard(
                 )
                 if (settings.logging.trackIntensity) {
                     KumaFitText(
-                        text = if (settings.logging.intensityScale == IntensityScale.RIR) "RIR" else "RPE",
+                        text = if (settings.logging.intensityScale == IntensityScale.RIR) s.rirColumnHeader else s.rpeColumnHeader,
                         maxLines = 1,
                         minFontSize = 6.5.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
@@ -1787,6 +2439,7 @@ fun ExerciseLoggingCard(
                     set = set,
                     exercise = exercise,
                     settings = settings,
+                    defaultRestSeconds = defaultExerciseRestSec,
                     isTimed = isTimed,
                     isHoldingThisSet = isHoldingThisSet,
                     holdElapsedSec = if (isHoldingThisSet) holdTimerState.elapsedSeconds else null,
@@ -1806,7 +2459,8 @@ fun ExerciseLoggingCard(
                         if (isTimed) onUpdateSetPreviousDuration(set.id, prevW, prevVal)
                         else onUpdateSetPrevious(set.id, prevW, prevVal)
                     },
-                    onRestTimerChange = { newRest -> onUpdateSetRestTimer(set.id, newRest) }
+                    onRestTimerChange = { newRest -> onUpdateSetRestTimer(set.id, newRest) },
+                    onSelectEquipmentProfile = onSelectEquipmentProfile
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -2077,6 +2731,7 @@ fun SetRowItem(
     set: SetLog,
     exercise: Exercise,
     settings: UserSettings,
+    defaultRestSeconds: Int = 90,
     isTimed: Boolean = exercise.isIsometricTimed(),
     isHoldingThisSet: Boolean = false,
     holdElapsedSec: Int? = null,
@@ -2091,7 +2746,8 @@ fun SetRowItem(
     onSetTypeChange: (SetType) -> Unit,
     onRpeChange: (Double?) -> Unit,
     onPreviousChange: (Double?, Int?) -> Unit = { _, _ -> },
-    onRestTimerChange: (Int?) -> Unit = {}
+    onRestTimerChange: (Int?) -> Unit = {},
+    onSelectEquipmentProfile: ((String) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val bg = if (set.isCompleted) KumaColors.SurfaceContainer.copy(alpha = 0.5f) else KumaColors.SurfaceContainer
@@ -2109,7 +2765,7 @@ fun SetRowItem(
 
     if (showRestTimerDialog) {
         CustomRestTimerDialog(
-            initialSeconds = set.restTimerSeconds ?: 90,
+            initialSeconds = set.restTimerSeconds ?: defaultRestSeconds,
             title = s.setRestTimerTitleWithNumber(set.setNumber),
             onDismiss = { showRestTimerDialog = false },
             onConfirm = { newSec ->
@@ -2153,6 +2809,8 @@ fun SetRowItem(
             equipment = exercise.equipment,
             implementCount = set.implementCount,
             language = settings.appearance.language,
+            equipmentSettings = settings.equipment,
+            onSelectEquipmentProfile = onSelectEquipmentProfile,
             onDismiss = { showWeightDialog = false },
             onConfirm = { newWeight ->
                 val newStorageKg = UnitConverters.toStorageWeightKg(newWeight, unit)
@@ -2639,12 +3297,15 @@ fun FloatingRestTimerCard(
                 },
                 PillShape
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
-            modifier = Modifier.clickable(enabled = timerState.isVisible) {
+            modifier = Modifier
+                .widthIn(min = 48.dp)
+                .heightIn(min = 48.dp)
+                .clickable(enabled = timerState.isVisible) {
                 if (isCompleted) {
                     onDismiss()
                 } else {
@@ -2657,6 +3318,12 @@ fun FloatingRestTimerCard(
                 targetValue = if (isCompleted) 1f else displayState.progressFraction,
                 animationSpec = tween(durationMillis = 220)
             ).value
+            com.bearbones.kumalift.core.designsystem.KumaRestTimerBreathGlow(
+                isVisible = timerState.isVisible,
+                isRunning = displayState.isRunning,
+                isCompleted = isCompleted,
+                modifier = Modifier.size(46.dp)
+            )
             CircularProgressIndicator(
                 progress = { animatedTimerProgress },
                 modifier = Modifier.size(32.dp),
@@ -2715,6 +3382,8 @@ fun FloatingRestTimerCard(
                 val (minusInteraction, minusScale) = rememberKumaPressScale(enabled = timerState.isVisible, targetScale = 0.92f)
                 Box(
                     modifier = Modifier
+                        .widthIn(min = 48.dp)
+                        .heightIn(min = 40.dp)
                         .kumaScale(minusScale)
                         .clip(PillShape)
                         .background(colors.surfaceVariant)
@@ -2724,7 +3393,8 @@ fun FloatingRestTimerCard(
                             indication = null,
                             onClick = onMinus
                         )
-                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "-${s.secondsShort(subtractStepSec)}",
@@ -2740,6 +3410,8 @@ fun FloatingRestTimerCard(
             val (addInteraction, addScale) = rememberKumaPressScale(enabled = timerState.isVisible, targetScale = 0.92f)
             Box(
                 modifier = Modifier
+                    .widthIn(min = 48.dp)
+                    .heightIn(min = 40.dp)
                     .kumaScale(addScale)
                     .clip(PillShape)
                     .background(colors.surfaceVariant)
@@ -2749,7 +3421,8 @@ fun FloatingRestTimerCard(
                         indication = null,
                         onClick = onAdd
                     )
-                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "+${s.secondsShort(addStepSec)}",
@@ -2764,7 +3437,7 @@ fun FloatingRestTimerCard(
             IconButton(
                 onClick = onDismiss,
                 enabled = timerState.isVisible,
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,

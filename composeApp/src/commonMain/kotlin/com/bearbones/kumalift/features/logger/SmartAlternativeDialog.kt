@@ -92,7 +92,10 @@ fun SmartAlternativeDialog(
         Equipment.CABLE,
         Equipment.MACHINE,
         Equipment.BODYWEIGHT,
-        Equipment.SMITH_MACHINE
+        Equipment.SMITH_MACHINE,
+        Equipment.KETTLEBELL,
+        Equipment.BAND,
+        Equipment.OTHER
     )
 
     KumaAlertDialog(
@@ -153,73 +156,68 @@ fun SmartAlternativeDialog(
             }
         },
         text = {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Equipment Filter Chips
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    equipmentFilters.forEach { equip ->
-                        val isSelected = equip == selectedEquipmentFilter
-                        val label = equip?.label(s) ?: s.allEquipmentLabel
-                        val (chipInteraction, chipScale) = rememberKumaPressScale(targetScale = 0.94f)
-                        val chipBg by animateColorAsState(
-                            targetValue = if (isSelected) colors.surfaceBright else colors.surfaceVariant,
-                            animationSpec = KumaMotion.colorSpec(reducedMotion)
-                        )
-                        val chipBorder by animateColorAsState(
-                            targetValue = if (isSelected) colors.accentFill else colors.border,
-                            animationSpec = KumaMotion.colorSpec(reducedMotion)
-                        )
-                        val chipText by animateColorAsState(
-                            targetValue = if (isSelected) colors.accentText else colors.textSecondary,
-                            animationSpec = KumaMotion.colorSpec(reducedMotion)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .kumaScale(chipScale)
-                                .clip(PillShape)
-                                .background(chipBg)
-                                .border(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = chipBorder,
-                                    shape = PillShape
-                                )
-                                .clickable(
-                                    interactionSource = chipInteraction,
-                                    indication = LocalIndication.current
-                                ) { selectedEquipmentFilter = equip }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = chipText,
-                                    fontSize = 11.sp
-                                )
+                item(key = "equipment_filters") {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        equipmentFilters.forEach { equip ->
+                            val isSelected = equip == selectedEquipmentFilter
+                            val label = equip?.label(s) ?: s.allEquipmentLabel
+                            val (chipInteraction, chipScale) = rememberKumaPressScale(targetScale = 0.94f)
+                            val chipBg by animateColorAsState(
+                                targetValue = if (isSelected) colors.surfaceBright else colors.surfaceVariant,
+                                animationSpec = KumaMotion.colorSpec(reducedMotion)
                             )
+                            val chipBorder by animateColorAsState(
+                                targetValue = if (isSelected) colors.accentFill else colors.border,
+                                animationSpec = KumaMotion.colorSpec(reducedMotion)
+                            )
+                            val chipText by animateColorAsState(
+                                targetValue = if (isSelected) colors.accentText else colors.textSecondary,
+                                animationSpec = KumaMotion.colorSpec(reducedMotion)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .kumaScale(chipScale)
+                                    .clip(PillShape)
+                                    .background(chipBg)
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = chipBorder,
+                                        shape = PillShape
+                                    )
+                                    .clickable(
+                                        interactionSource = chipInteraction,
+                                        indication = LocalIndication.current
+                                    ) { selectedEquipmentFilter = equip }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = chipText,
+                                        fontSize = 11.sp
+                                    )
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
-
-                // Alternatives List
-                AnimatedContent(
-                    targetState = alternatives.isEmpty(),
-                    transitionSpec = { KumaMotion.fadeThrough(reducedMotion) }
-                ) { isEmpty ->
-                    if (isEmpty) {
+                if (alternatives.isEmpty()) {
+                    item(key = "empty_alternatives") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -231,33 +229,28 @@ fun SmartAlternativeDialog(
                                 style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
                             )
                         }
-                    } else {
-                        LazyColumn(
+                    }
+                } else {
+                    items(alternatives, key = { it.exercise.id }) { item ->
+                        val (reasonColor, reasonText) = when (item.matchReasonCode) {
+                            "same_pattern" -> Pair(colors.recoveryFresh, s.matchReasonSamePattern)
+                            "same_muscle" -> Pair(colors.info, s.matchReasonSameMuscle)
+                            else -> Pair(colors.warning, s.matchReasonSecondary)
+                        }
+                        val (rowInteraction, rowScale) = rememberKumaPressScale(targetScale = 0.98f)
+
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 340.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(alternatives, key = { it.exercise.id }) { item ->
-                                val (reasonColor, reasonText) = when (item.matchReasonCode) {
-                                    "same_pattern" -> Pair(colors.recoveryFresh, s.matchReasonSamePattern)
-                                    "same_muscle" -> Pair(colors.info, s.matchReasonSameMuscle)
-                                    else -> Pair(colors.warning, s.matchReasonSecondary)
-                                }
-                                val (rowInteraction, rowScale) = rememberKumaPressScale(targetScale = 0.98f)
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .animateItem()
-                                        .kumaScale(rowScale)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colors.surfaceVariant)
-                                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                                        .clickable(
-                                            interactionSource = rowInteraction,
-                                            indication = LocalIndication.current
-                                        ) {
+                                .animateItem()
+                                .kumaScale(rowScale)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceVariant)
+                                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                                .clickable(
+                                    interactionSource = rowInteraction,
+                                    indication = LocalIndication.current
+                                ) {
                                             onSelectAlternative(item.exercise)
                                             onDismiss()
                                         }
@@ -352,8 +345,6 @@ fun SmartAlternativeDialog(
                         }
                     }
                 }
-            }
-        }
             }
         }
     )

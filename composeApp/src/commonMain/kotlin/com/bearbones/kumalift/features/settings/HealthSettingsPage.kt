@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.bearbones.kumalift.core.designsystem.KumaCard
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaLottie
+import com.bearbones.kumalift.core.designsystem.KumaLottieAsset
 import com.bearbones.kumalift.core.designsystem.KumaPageTopBar
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
@@ -504,13 +506,28 @@ fun HealthSettingsPage(
                         }
 
                         bodySyncController.statusMessage?.let { msg ->
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = colors.accentText,
-                                    fontWeight = FontWeight.Medium
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (bodySyncController.lastSyncSucceeded) {
+                                    KumaLottie(
+                                        asset = KumaLottieAsset.SYNC_DONE,
+                                        modifier = Modifier.size(28.dp),
+                                        isPlaying = true,
+                                        loop = false,
+                                        restartKey = msg,
+                                        contentDescription = null
+                                    )
+                                }
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = if (bodySyncController.lastSyncSucceeded) colors.accentText else colors.error,
+                                        fontWeight = FontWeight.Medium
+                                    )
                                 )
-                            )
+                            }
                         }
 
                         Text(

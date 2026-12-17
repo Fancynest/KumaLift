@@ -32,13 +32,13 @@ object MuscleRecoveryTracker {
         val windowMs = RECOVERY_WINDOW_HOURS * 3600_000L
         val minTimeMs = currentEpochMs - windowMs
 
-        val recentWorkouts = completedWorkouts.filter { (it.endTimeEpochMs ?: it.startTimeEpochMs) >= minTimeMs }
+        val recentWorkouts = completedWorkouts.filter { it.startTimeEpochMs >= minTimeMs }
 
         // Map of MuscleGroup -> (recentSetsCount, mostRecentTimestamp)
         val muscleStats = mutableMapOf<MuscleGroup, Pair<Int, Long>>()
 
         for (workout in recentWorkouts) {
-            val workoutTime = workout.endTimeEpochMs ?: workout.startTimeEpochMs
+            val workoutTime = workout.startTimeEpochMs
             for (exerciseLog in workout.exercises) {
                 val workingSetsCount = exerciseLog.sets.count { it.isCompleted && it.setType != SetType.WARMUP }
                 if (workingSetsCount == 0) continue

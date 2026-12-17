@@ -178,12 +178,22 @@ object ProgressionAdvisor {
             val deltaDisp = formatUnitWeight(deltaKg, weightUnit)
             val lastDisp = formatUnitWeight(lastWeight, weightUnit)
             val rpeNote = if (avgRpe != null) " (RPE ${((avgRpe * 10).roundToInt() / 10.0)})" else ""
+            val hitRangeEn = if (minReps >= upperRep) {
+                if (minReps == upperRep) "$upperRep reps" else "$minReps+ reps (target $upperRep)"
+            } else {
+                "$minReps-$upperRep reps"
+            }
+            val hitRangeId = if (minReps >= upperRep) {
+                if (minReps == upperRep) "$upperRep rep" else "$minReps+ rep (target $upperRep)"
+            } else {
+                "$minReps-$upperRep rep"
+            }
             return ProgressionAdvice.IncreaseWeight(
                 deltaKg = deltaKg,
                 suggestedWeightKg = newWeight,
                 targetReps = lowerRep,
-                details = "Hit $minReps-$upperRep reps at $lastDisp$rpeNote",
-                detailsId = "Tercapai $minReps-$upperRep rep pada $lastDisp$rpeNote",
+                details = "Hit $hitRangeEn at $lastDisp$rpeNote",
+                detailsId = "Tercapai $hitRangeId pada $lastDisp$rpeNote",
                 previousE1RmKg = previousE1Rm,
                 projectedE1RmKg = projectedE1Rm,
                 messageId = "Siap naik beban! Tambah +$deltaDisp (target repetisi tercapai di sesi sebelumnya)",

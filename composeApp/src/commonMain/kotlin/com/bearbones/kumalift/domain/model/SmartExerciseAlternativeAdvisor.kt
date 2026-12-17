@@ -10,19 +10,30 @@ object SmartExerciseAlternativeAdvisor {
 
     /**
      * Finds biomechanically viable alternatives for [targetExercise] from [allExercises],
-     * optionally filtered by desired [equipmentFilter].
+     * optionally filtered by desired [equipmentFilter] or [singleDumbbellOnly].
      */
     fun findAlternatives(
         targetExercise: Exercise,
         allExercises: List<Exercise>,
         equipmentFilter: Equipment? = null,
-        limit: Int = 10
+        limit: Int = 10,
+        singleDumbbellOnly: Boolean = false,
+        preferDifferentEquipment: Boolean = false,
+        matchLoggingType: Boolean = true,
+        allowedEquipment: Set<Equipment>? = null
     ): List<ScoredAlternative> {
         val candidates = allExercises.filter { it.id != targetExercise.id }
+        val targetIsTimed = targetExercise.isIsometricTimed()
 
         return candidates
             .filter { candidate ->
-                if (equipmentFilter != null) candidate.equipment == equipmentFilter else true
+                val matchesEquipmentPool = allowedEquipment == null || candidate.equipment in allowedEquipment
+                val matchesSpecificFilter = when {
+                    singleDumbbellOnly -> candidate.equipment == Equipment.DUMBBELL
+                    equipmentFilter != null -> candidate.equipment == equipmentFilter
+                    else -> true
+                }
+                matchesEquipmentPool && matchesSpecificFilter
             }
             .map { candidate ->
                 var score = 0
@@ -51,15 +62,83 @@ object SmartExerciseAlternativeAdvisor {
                     score += 20
                 }
 
-                // Equipment variation bonus (+5)
-                if (candidate.equipment != targetExercise.equipment) {
-                    score += 5
+                // Apply equipment and logging bonuses only when the candidate shares muscle/pattern relevance
+                val hasBiomechOverlap = score >= 20
+                if (hasBiomechOverlap) {
+                    if (candidate.equipment != targetExercise.equipment) {
+                        score += if (preferDifferentEquipment && equipmentFilter == null && !singleDumbbellOnly) 15 else 5
+                    }
+
+                    // 1 DB filter ranks unilateral / single-dumbbell defaults first without pulling unrelated muscles
+                    if (singleDumbbellOnly && candidate.defaultImplementCount() == 1) {
+                        score += 25
+                    }
+                }
+
+                // Match REPS vs TIME logging mode in both directions
+                if (matchLoggingType) {
+                    val candidateIsTimed = candidate.isIsometricTimed()
+                    if (targetIsTimed != candidateIsTimed) {
+                        score -= 35
+                    } else if (targetIsTimed && hasBiomechOverlap) {
+                        score += 30
+                    }
                 }
 
                 ScoredAlternative(candidate, score, reason)
             }
             .filter { it.score >= 20 }
-            .sortedByDescending { it.score }
+            .sortedWith(compareByDescending<ScoredAlternative> { it.score }.thenBy { it.exercise.name })
             .take(limit)
+    }
+
+    /**
+     * Searches the exercise library for manual session-only replacement picks.
+     */
+    fun searchManualAlternatives(
+        targetExercise: Exercise,
+        allExercises: List<Exercise>,
+        query: String,
+        equipmentFilter: Equipment? = null,
+        singleDumbbellOnly: Boolean = false,
+        limit: Int = 30,
+        localizedMuscleLabel: (MuscleGroup) -> String = { it.name },
+        localizedEquipmentLabel: (Equipment) -> String = { it.name },
+        allowedEquipment: Set<Equipment>? = null
+    ): List<Exercise> {
+        val trimmedQuery = query.trim().lowercase()
+        val targetIsTimed = targetExercise.isIsometricTimed()
+
+        return allExercises
+            .asSequence()
+            .filter { it.id != targetExercise.id }
+            .filter { candidate ->
+                val matchesEquipmentPool = allowedEquipment == null || candidate.equipment in allowedEquipment
+                val matchesSpecificFilter = when {
+                    singleDumbbellOnly -> candidate.equipment == Equipment.DUMBBELL
+                    equipmentFilter != null -> candidate.equipment == equipmentFilter
+                    else -> true
+                }
+                matchesEquipmentPool && matchesSpecificFilter
+            }
+            .filter { candidate ->
+                if (trimmedQuery.isEmpty()) return@filter true
+                candidate.name.contains(trimmedQuery, ignoreCase = true) ||
+                    candidate.subMuscle.contains(trimmedQuery, ignoreCase = true) ||
+                    candidate.primaryMuscle.name.contains(trimmedQuery, ignoreCase = true) ||
+                    localizedMuscleLabel(candidate.primaryMuscle).contains(trimmedQuery, ignoreCase = true) ||
+                    candidate.secondaryMuscleDetails.contains(trimmedQuery, ignoreCase = true) ||
+                    candidate.equipment.name.contains(trimmedQuery, ignoreCase = true) ||
+                    localizedEquipmentLabel(candidate.equipment).contains(trimmedQuery, ignoreCase = true) ||
+                    candidate.equipmentDetail.contains(trimmedQuery, ignoreCase = true)
+            }
+            .sortedWith(
+                compareByDescending<Exercise> { it.primaryMuscle == targetExercise.primaryMuscle }
+                    .thenByDescending { singleDumbbellOnly && it.defaultImplementCount() == 1 }
+                    .thenByDescending { it.isIsometricTimed() == targetIsTimed }
+                    .thenBy { it.name.lowercase() }
+            )
+            .take(limit)
+            .toList()
     }
 }

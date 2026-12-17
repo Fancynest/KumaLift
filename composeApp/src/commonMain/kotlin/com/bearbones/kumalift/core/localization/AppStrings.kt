@@ -258,6 +258,10 @@ interface AppStrings {
     val addExerciseButton: String
     val finishWorkoutModalTitle: String
     val finishWorkoutModalMessage: String
+    val emptyWorkoutFinishDialogTitle: String
+    val emptyWorkoutNoExercisesMessage: String
+    val emptyWorkoutNoCompletedSetsMessage: String
+    val discardWorkoutAction: String
     val minimizeWorkoutModalTitle: String
     val minimizeWorkoutModalMessage: String
     val stayButton: String
@@ -269,6 +273,7 @@ interface AppStrings {
     val repsColumnHeader: String
     val timeColumnHeader: String
     val rpeColumnHeader: String
+    val rirColumnHeader: String
     val checkColumnHeader: String
     val addSetButton: String
     val restTimerHeader: String
@@ -741,12 +746,15 @@ interface AppStrings {
 
     val bareBarbellLabel: String
     fun supersetBadge(id: String): String
+    fun supersetShortBadge(id: String): String
+    val addSupersetButton: String
     val supersetGroupAction: String
     val supersetUngroupAction: String
     val dragToReorder: String
     fun exerciseCountLabel(count: Int): String
     val progressiveLabel: String
     fun secondsRestLabel(seconds: Int): String
+    val customRestLabel: String
 
     val restTimerNotificationTitle: String
     val restTimerNotificationText: String
@@ -793,7 +801,10 @@ interface AppStrings {
     val previousWeightLabel: String
     val previousRepsLabel: String
     val selectRpeTitle: String
+    val selectRirTitle: String
     val rpeScaleHint: String
+    val rirScaleHint: String
+    fun rirRangeBadge(range: String): String
     val clearValueButton: String
     val customRestTimerMinutes: String
     val customRestTimerSeconds: String
@@ -1545,4 +1556,143 @@ interface AppStrings {
     fun implementCountChip(count: Int, isKettlebell: Boolean): String
     fun implementCountChoiceDesc(count: Int, equipmentLabel: String): String
     fun totalLoadCaption(formattedTotalWeight: String): String
+
+    // Personal Exercise Library & Custom Exercise Media
+    val customExerciseMediaLabel: String
+    val customExerciseMediaSub: String
+    val uploadMediaAction: String
+    val replaceMediaAction: String
+    val removeMediaAction: String
+    val animatedGifBadge: String
+    val mediaErrorUnsupported: String
+    val mediaErrorTooLarge: String
+    val mediaErrorReadFailed: String
+    val customEquipmentLabel: String
+    val customEquipmentPlaceholder: String
+    val customPrimaryMuscleLabel: String
+    val customPrimaryMusclePlaceholder: String
+    val customPrimaryMuscleSubPlaceholder: String
+    val customSecondaryMusclesPlaceholder: String
+    val exerciseDescriptionLabel: String
+    val exerciseDescriptionPlaceholder: String
+    val howToPerformSectionLabel: String
+    val howToPerformSectionSub: String
+    val addInstructionStepButton: String
+    val instructionStepPlaceholder: String
+    val moveStepUpDesc: String
+    val moveStepDownDesc: String
+    val removeStepDesc: String
+    val customInstructionsHeader: String
+    val noCustomInstructionsTitle: String
+    val noCustomInstructionsSubtitle: String
+    val addInstructionsButton: String
+    val exerciseDescriptionHeader: String
+    val customFilterBadge: String
+    val deleteExerciseTitle: String
+    val deleteExerciseMessage: String
+    val deleteExerciseButton: String
+    val backupErrorMediaProcessing: String
+    val audioBlockedSoundProfile: String
+    val audioBlockedDeviceStreamsZero: String
+
+    // Lottie Celebrations & Streak Milestones
+    val celebrationPrTitle: String
+    fun celebrationPrWeightedDetail(weightText: String, reps: Int): String
+    fun celebrationPrBodyweightDetail(reps: Int): String
+    fun celebrationPrDurationDetail(seconds: Int): String
+    val celebrationStreakTitle: String
+    fun celebrationStreakDaysHeadline(days: Int): String
+    val celebrationStreakSubtitle: String
+    val celebrationTapToDismiss: String
+
+    // Smart Gym Mode (Session-only gym crowd handling)
+    val equipmentBusyAction: String
+    val equipmentBusySubtitle: String
+    val deferExerciseTitle: String
+    val deferExerciseSubtitle: String
+    val replaceExerciseSessionTitle: String
+    val replaceExerciseSessionSubtitle: String
+    val swapOrderTitle: String
+    fun swapOrderSubtitle(nextExerciseName: String): String
+    val swapOrderLastHint: String
+    val sessionOnlyReplaceHint: String
+    val singleDumbbellFilterLabel: String
+    val searchLibraryFallbackAction: String
+    val backToSuggestionsAction: String
+    val searchExercisePlaceholder: String
+    val noMatchingExercisesLabel: String
+    val resetFilterAction: String
+    fun replacingExerciseLabel(originalName: String): String
+    val restoreOriginalAction: String
+    fun deferredSectionHeader(count: Int): String
+    fun deferredBannerTitle(exerciseName: String): String
+    val deferredBannerSubtitle: String
+    val resumeDeferredAction: String
+    val continueDeferredAction: String
+    val replaceShortAction: String
+
+    // Gym Equipment Profile & Bounded Plate Stock
+    val gymEquipmentSettingsRow: String
+    fun gymEquipmentSummaryWithDb(equipCount: Int, dbCount: Int): String
+    fun gymEquipmentSummaryNoDb(equipCount: Int): String
+    val equipmentProfilesSection: String
+    val addProfileAction: String
+    val availableEquipmentSection: String
+    val dumbbellKettlebellSection: String
+    val barbellAndPlatesSection: String
+    val unlimitedShortAction: String
+    val dumbbellStyleLabel: String
+    val dumbbellStyleFixed: String
+    val dumbbellStyleLoadable: String
+    val dumbbellStyleBoth: String
+    val dumbbellCountLabel: String
+    val dumbbellHandleWeightLabel: String
+    val kettlebellCountLabel: String
+    val primaryBarLabel: String
+    fun platePairsCount(pairs: Int): String
+    val plateEmptyLabel: String
+    val chooseActiveProfileTitle: String
+    val addProfileFromTemplateTitle: String
+    val customProfileNameHint: String
+    val renameProfileAction: String
+    val deleteProfileAction: String
+    val createProfileAction: String
+    val templateCommercialName: String
+    val templateCommercialDesc: String
+    val templateHomeGymName: String
+    val templateHomeGymDesc: String
+    val templateSingleDbName: String
+    val templateSingleDbDesc: String
+    val templateHotelName: String
+    val templateHotelDesc: String
+    val templateCalisthenicsName: String
+    val templateCalisthenicsDesc: String
+    val loadableDumbbellHandleName: String
+    fun maxAchievableLabel(formattedWeight: String): String
+    fun nearestLoadableLabel(formattedWeight: String): String
+    val customChipLabel: String
+    val addPlateAction: String
+    val customPlateDialogTitle: String
+    val customBarDialogTitle: String
+    val customHandleDialogTitle: String
+    fun weightInputLabel(unitLabel: String): String
+    val optionalBarNameHint: String
+    val initialPairsLabel: String
+    val removeCustomBarDesc: String
+    val removeCustomPlateDesc: String
+    fun stockPairsUsage(used: Int, maxPairs: Int): String
+    val stockUnlimitedLabel: String
+    fun countPerSideFormat(count: Int): String
+    val unmountMountReplayAction: String
+    val remountingStatusAction: String
+    fun loadableDbRecipeCaption(handleFormatted: String, recipe: String): String
+    val bareHandleShort: String
+    val perSideSuffix: String
+    val myGymFilterBadge: String
+    fun smartGymMatchesProfile(profileName: String): String
+    val smartGymAllEquipmentToggle: String
+    val prioritizeSingleDbBadge: String
 }
+
+fun AppStrings.routineRestBadgeLabel(uniformSeconds: Int?): String =
+    if (uniformSeconds != null) secondsRestLabel(uniformSeconds) else customRestLabel

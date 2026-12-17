@@ -83,6 +83,9 @@ fun Exercise.localizedMuscleSubtitle(s: AppStrings): String {
     val primary = primaryMuscle.label(s)
     if (subMuscle.isBlank()) return primary
     val sub = s.subMuscleLabel(subMuscle)
+    if (isCustomExercise && primaryMuscle == MuscleGroup.FULL_BODY) {
+        return sub
+    }
     return if (!sub.equals(primary, ignoreCase = true)) "$primary · $sub" else primary
 }
 
@@ -104,6 +107,24 @@ val Exercise.localizedEquipmentDetail: String
     get() = localizedEquipmentDetail(LocalStrings.current)
 
 fun Exercise.localizedSecondaryMuscles(s: AppStrings): String {
+    if (isCustomExercise) {
+        val combined = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        secondaryMuscles.forEach { m ->
+            val label = m.label(s)
+            if (seen.add(label.lowercase())) combined += label
+        }
+        if (secondaryMuscleDetails.isNotBlank()) {
+            secondaryMuscleDetails.split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .forEach { detail ->
+                    val label = s.secondaryMuscleDetailLabel(detail)
+                    if (seen.add(label.lowercase())) combined += label
+                }
+        }
+        return if (combined.isNotEmpty()) combined.joinToString(", ") else s.stabilizerMusclesDefault
+    }
     if (secondaryMuscleDetails.isNotBlank()) {
         return secondaryMuscleDetails.split(",")
             .map { it.trim() }

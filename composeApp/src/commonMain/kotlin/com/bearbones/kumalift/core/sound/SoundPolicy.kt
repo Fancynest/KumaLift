@@ -24,6 +24,22 @@ enum class ChannelVariant {
     SILENT
 }
 
+enum class AudioBlockReason {
+    NONE,
+    SOUND_PROFILE_MUTED,
+    DEVICE_STREAMS_ZERO
+}
+
+internal fun resolveAudioBlockReason(
+    soundProfile: SoundProfile,
+    alarmVolume: Int,
+    mediaVolume: Int
+): AudioBlockReason = when {
+    soundProfile != SoundProfile.KUMA -> AudioBlockReason.SOUND_PROFILE_MUTED
+    alarmVolume <= 0 && mediaVolume <= 0 -> AudioBlockReason.DEVICE_STREAMS_ZERO
+    else -> AudioBlockReason.NONE
+}
+
 data class SoundDecision(
     val playInAppSound: Boolean,
     val soundEventToPlay: SoundEvent? = null,
@@ -56,8 +72,8 @@ class SoundPolicy(
         countdownBeeps: Boolean,
         appInForeground: Boolean,
         screenInteractive: Boolean,
-        ringerMode: RingerMode,
-        doNotDisturbActive: Boolean,
+        @Suppress("UNUSED_PARAMETER") ringerMode: RingerMode,
+        @Suppress("UNUSED_PARAMETER") doNotDisturbActive: Boolean,
         notificationPermissionGranted: Boolean,
         currentTimeMs: Long = 0L,
         secondsRemaining: Int? = null,
@@ -101,11 +117,11 @@ class SoundPolicy(
             }
 
             SoundEvent.TICK -> {
-                // Rule 3: TICK only in last 3s, only countdownBeeps true, only foreground + interactive,
-                // only profile == KUMA, not phone SILENT and not DND. Allowed during VIBRATE over Media stream.
+                // Rule 3: TICK only in last 3s, countdownBeeps true, foreground + interactive, profile == KUMA.
+                // Independent from system DND/Ringer because playback uses in-app audio settings.
                 val inLast3Seconds = secondsRemaining == null || secondsRemaining in 1..3
                 if (inLast3Seconds && countdownBeeps && isForegroundAndInteractive &&
-                    soundProfile == SoundProfile.KUMA && ringerMode != RingerMode.SILENT && !doNotDisturbActive
+                    soundProfile == SoundProfile.KUMA
                 ) {
                     shouldPlaySound = true
                 }
@@ -114,13 +130,12 @@ class SoundPolicy(
             }
 
             SoundEvent.SET_DONE, SoundEvent.PR, SoundEvent.WORKOUT_DONE -> {
-                // Rule 4: In-app feedback over Media stream: soundAlerts true, profile == KUMA, foreground + interactive,
-                // not phone SILENT and not DND. Haptic allowed if profile != SILENT and not ringer SILENT and not DND.
+                // Rule 4: In-app feedback obeys KumaLift SoundProfile & soundAlerts independently of DND/Ringer.
                 if (isForegroundAndInteractive) {
-                    if (soundAlerts && soundProfile == SoundProfile.KUMA && ringerMode != RingerMode.SILENT && !doNotDisturbActive) {
+                    if (soundAlerts && soundProfile == SoundProfile.KUMA) {
                         shouldPlaySound = true
                     }
-                    if (soundProfile != SoundProfile.SILENT && ringerMode != RingerMode.SILENT && !doNotDisturbActive) {
+                    if (soundProfile != SoundProfile.SILENT) {
                         shouldVibrate = true
                     }
                 }
@@ -149,15 +164,6 @@ class SoundPolicy(
                         SoundProfile.SILENT -> ChannelVariant.SILENT
                     }
                 }
-            }
-        }
-
-        // Global override: RingerMode SILENT or DND active suppresses in-app feedback clicks and ticks,
-        // while REST_END timer alarm obeys its own SoundProfile. Vibrate ringer does not mute Media playback.
-        if (event != SoundEvent.REST_END) {
-            if (ringerMode == RingerMode.SILENT || doNotDisturbActive) {
-                shouldPlaySound = false
-                shouldVibrate = false
             }
         }
 

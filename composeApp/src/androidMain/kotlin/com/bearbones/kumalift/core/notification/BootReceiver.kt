@@ -14,8 +14,10 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             val pendingResult = goAsync()
             val appContext = context.applicationContext ?: context
+            com.bearbones.kumalift.core.timer.AndroidAppProvider.appContext = appContext
             CoroutineScope(Dispatchers.IO).launch {
                 try {
+                    com.bearbones.kumalift.core.timer.RestTimerCoordinator.rehydrateIfNeeded()
                     AndroidWorkoutReminderScheduler.rescheduleFromStorage(appContext)
                     val repo = AndroidDatabaseProvider.getRepository(appContext)
                     repo.loadUserSettings()?.let { settings ->

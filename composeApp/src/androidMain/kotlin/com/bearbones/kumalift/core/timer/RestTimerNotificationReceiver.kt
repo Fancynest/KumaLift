@@ -22,12 +22,8 @@ class RestTimerNotificationReceiver : BroadcastReceiver() {
             ACTION_REST_TIMER_ADD_60 -> {
                 PlatformSoundPlayer.cancelRestFinishedNotification()
                 RestTimerExpiredActivity.finishIfOpen()
-                val active = RestTimerCoordinator.activeRestTimer
-                if (active != null) {
-                    active.start(60, active.state.value.exerciseName)
-                } else {
-                    scheduleStandAloneMinuteTimer(appCtx, null)
-                }
+                val timer = RestTimerCoordinator.rehydrateIfNeeded()
+                timer.start(60, timer.state.value.exerciseName)
             }
             ACTION_REST_TIMER_PAUSE -> {
                 RestTimerCoordinator.pause()
@@ -64,6 +60,7 @@ class RestTimerNotificationReceiver : BroadcastReceiver() {
                     null
                 }
                 try {
+                    RestTimerCoordinator.markPersistedTimerHandled()
                     val active = RestTimerCoordinator.activeRestTimer
                     if (active != null) {
                         RestTimerCoordinator.onAlarmExpired()

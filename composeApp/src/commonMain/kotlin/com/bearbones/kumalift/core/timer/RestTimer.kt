@@ -138,7 +138,9 @@ object RestTimerCoordinator {
                     totalSeconds = snapshot.totalSeconds,
                     exerciseName = snapshot.exerciseName,
                     nowEpochMs = nowEpochMs,
-                    nowElapsedMs = nowElapsedMs
+                    nowElapsedMs = nowElapsedMs,
+                    targetEndEpochMs = snapshot.targetEndEpochMs,
+                    targetEndElapsedMs = snapshot.targetEndElapsedMs.takeIf { it > 0L } ?: nowElapsedMs
                 )
                 if (resyncPlatform) {
                     notifyRestTimerCompleted(snapshot.exerciseName, snapshot.targetEndEpochMs)
@@ -297,14 +299,16 @@ class RestTimer(private val scope: CoroutineScope) {
         totalSeconds: Int,
         exerciseName: String?,
         nowEpochMs: Long,
-        nowElapsedMs: Long
+        nowElapsedMs: Long,
+        targetEndEpochMs: Long = nowEpochMs,
+        targetEndElapsedMs: Long = nowElapsedMs
     ) {
         countdownJob?.cancel()
         val gen = ++runGeneration
         lastTickedSecond = -1
         val safeTotal = totalSeconds.coerceAtLeast(1)
-        targetEndEpochMs = nowEpochMs
-        targetEndElapsedMs = nowElapsedMs
+        this.targetEndEpochMs = targetEndEpochMs
+        this.targetEndElapsedMs = targetEndElapsedMs
         _state.value = RestTimerState(
             totalSeconds = safeTotal,
             remainingSeconds = 0,
@@ -434,13 +438,20 @@ class RestTimer(private val scope: CoroutineScope) {
             val newExerciseName = rebuildTimerContextLabel(current.exerciseName, newTotal)
             val nowEpoch = currentEpochMillis()
             val nowElapsed = monotonicElapsedRealtimeMs()
-            if (newRemaining <= 0 && current.status == TimerStatus.RUNNING) {
-                if (_state.compareAndSet(current, current.copy(totalSeconds = newTotal, exerciseName = newExerciseName))) {
-                    targetEndEpochMs = nowEpoch
-                    targetEndElapsedMs = nowElapsed
-                    lastTickedSecond = -1
-                    completeFromRunningIfNeeded(runGeneration)
-                    return
+            if (newRemaining <= 0 && (current.status == TimerStatus.RUNNING || current.status == TimerStatus.PAUSED)) {
+                if (current.status == TimerStatus.RUNNING) {
+                    if (_state.compareAndSet(current, current.copy(totalSeconds = newTotal, exerciseName = newExerciseName))) {
+                        targetEndEpochMs = nowEpoch
+                        targetEndElapsedMs = nowElapsed
+                        lastTickedSecond = -1
+                        completeFromRunningIfNeeded(runGeneration)
+                        return
+                    }
+                } else {
+                    if (_state.compareAndSet(current, current.copy(totalSeconds = newTotal, remainingSeconds = 0, exerciseName = newExerciseName))) {
+                        resume()
+                        return
+                    }
                 }
             } else {
                 val updated = current.copy(

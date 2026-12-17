@@ -15,6 +15,7 @@ import com.bearbones.kumalift.core.notification.PlatformNotificationChannels
 import com.bearbones.kumalift.core.timer.AndroidAppProvider
 import com.bearbones.kumalift.domain.model.AppLanguage
 import com.bearbones.kumalift.domain.model.RestTimerSoundSource
+import com.bearbones.kumalift.domain.model.SoundProfile
 import com.bearbones.kumalift.domain.model.SoundVolume
 
 actual object PlatformSoundPlayer {
@@ -43,12 +44,16 @@ actual object PlatformSoundPlayer {
 
     actual fun playCustomSound(filePath: String, volumePercent: Int) {
         val context = AndroidAppProvider.appContext ?: return
-        KumaSoundPlayer.playCustomSound(context, filePath, KumaSoundPlayer.resolveAudioGain(volumePercent))
+        KumaSoundPlayer.playCustomSound(context, filePath, volumePercent)
     }
 
     actual fun playSystemDefaultSound(volumePercent: Int) {
         val context = AndroidAppProvider.appContext ?: return
-        KumaSoundPlayer.playSystemDefaultSound(context, KumaSoundPlayer.resolveAudioGain(volumePercent))
+        KumaSoundPlayer.playSystemDefaultSound(context, volumePercent)
+    }
+
+    actual fun updateActiveVolume(volumePercent: Int) {
+        KumaSoundPlayer.updateActiveVolume(AndroidAppProvider.appContext, volumePercent)
     }
 
     actual fun stopRestTimerSound() {
@@ -79,6 +84,14 @@ actual object PlatformSoundPlayer {
             }
         } catch (_: Throwable) {}
     }
+
+    actual fun customSoundFileExists(path: String): Boolean =
+        try {
+            val file = java.io.File(path)
+            file.exists() && file.isFile
+        } catch (_: Throwable) {
+            false
+        }
 
     actual fun cancelRestFinishedNotification() {
         val context = AndroidAppProvider.appContext ?: return
@@ -158,6 +171,18 @@ actual object PlatformSoundPlayer {
     actual fun isDoNotDisturbActive(): Boolean {
         val context = AndroidAppProvider.appContext ?: return false
         return AppForegroundTracker.isDoNotDisturbActive(context)
+    }
+
+    actual fun getAudioBlockReason(soundProfile: SoundProfile): AudioBlockReason {
+        val context = AndroidAppProvider.appContext ?: return AudioBlockReason.NONE
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val alarmVol = try { audioManager?.getStreamVolume(android.media.AudioManager.STREAM_ALARM) ?: 1 } catch (_: Throwable) { 1 }
+        val mediaVol = try { audioManager?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: 1 } catch (_: Throwable) { 1 }
+        return resolveAudioBlockReason(
+            soundProfile = soundProfile,
+            alarmVolume = alarmVol,
+            mediaVolume = mediaVol
+        )
     }
 
     actual fun hasNotificationPermission(): Boolean {

@@ -56,12 +56,17 @@ class RestTimerForegroundService : Service() {
                     } else {
                         startForeground(NOTIF_ID_REST_TIMER_ONGOING, fgNotification)
                     }
+                    isForegroundActive = true
                 } catch (_: Throwable) {
+                    isForegroundActive = false
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                if (!isStillFuture || notification == null) {
-                    stopForegroundCompat()
+                if (stopRequested || !isStillFuture || notification == null) {
+                    val detach = detachOnStop
+                    detachOnStop = false
+                    isForegroundActive = false
+                    stopForegroundCompat(detach = detach)
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -72,14 +77,24 @@ class RestTimerForegroundService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun stopForegroundCompat() {
+    private fun stopForegroundCompat(detach: Boolean = false) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopForeground(if (detach) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
             } else {
-                stopForeground(true)
+                stopForeground(!detach)
             }
         } catch (_: Throwable) {}
+    }
+
+    override fun onDestroy() {
+        val detach = detachOnStop
+        detachOnStop = false
+        if (isForegroundActive) {
+            stopForegroundCompat(detach = detach)
+        }
+        isForegroundActive = false
+        super.onDestroy()
     }
 
     companion object {
@@ -88,8 +103,19 @@ class RestTimerForegroundService : Service() {
         private const val EXTRA_TARGET_END_MS = "extra_target_end_ms"
         private const val EXTRA_EXERCISE_NAME = "extra_exercise_name"
 
+        @Volatile
+        private var isForegroundActive = false
+
+        @Volatile
+        private var stopRequested = false
+
+        @Volatile
+        private var detachOnStop = false
+
         fun startOrUpdate(context: Context, targetEndEpochMs: Long, exerciseName: String?): Boolean {
             return try {
+                stopRequested = false
+                detachOnStop = false
                 val intent = Intent(context, RestTimerForegroundService::class.java).apply {
                     action = ACTION_START
                     putExtra(EXTRA_TARGET_END_MS, targetEndEpochMs)
@@ -102,9 +128,15 @@ class RestTimerForegroundService : Service() {
             }
         }
 
-        fun stop(context: Context) {
+        fun stop(context: Context, detachNotification: Boolean = false) {
+            detachOnStop = detachNotification
+            stopRequested = true
+            if (!isForegroundActive) return
             try {
                 context.stopService(Intent(context, RestTimerForegroundService::class.java))
+                if (!detachNotification) {
+                    isForegroundActive = false
+                }
             } catch (_: Throwable) {}
         }
     }

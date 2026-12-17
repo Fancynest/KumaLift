@@ -101,6 +101,11 @@ actual fun readPersistedRestTimer(): PersistedRestTimerSnapshot? {
             val bootNow = currentBootCount(context)
             val sameBoot = savedBootCount >= 0 && bootNow >= 0 && savedBootCount == bootNow
             val elapsedMs = if (sameBoot) prefs.getLong(PREF_REST_TIMER_ELAPSED_MS, 0L) else 0L
+            lastTotalSeconds = totalSec
+            if (elapsedMs > 0L) {
+                lastTargetElapsedMs = elapsedMs
+            }
+            lastOngoingExerciseName = exercise
             PersistedRestTimerSnapshot(
                 targetEndEpochMs = endMs,
                 targetEndElapsedMs = elapsedMs,
@@ -410,7 +415,7 @@ actual fun notifyRestTimerStopped() {
     lastTargetElapsedMs = 0L
     clearPendingRestTimer(context)
     cancelRestTimerAlarm(context)
-    RestTimerForegroundService.stop(context)
+    RestTimerForegroundService.stop(context, detachNotification = true)
     cancelSmartbandRestMirror(context)
     try {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -427,7 +432,7 @@ actual fun notifyRestTimerPaused(remainingSeconds: Int, exerciseName: String?) {
     lastTargetElapsedMs = 0L
     persistPausedRestTimer(context, remainingSeconds, lastTotalSeconds, exerciseName)
     cancelRestTimerAlarm(context)
-    RestTimerForegroundService.stop(context)
+    RestTimerForegroundService.stop(context, detachNotification = true)
     cancelSmartbandRestMirror(context)
     val settings = getUserSettings()
     if (!shouldShowOngoingRestNotification(settings)) {
@@ -548,6 +553,7 @@ actual fun notifyRestTimerCompleted(exerciseName: String?, targetEndEpochMs: Lon
 
     val settings = getUserSettings()
     if (!shouldPostRestCompletionAlert(settings)) {
+        RestTimerForegroundService.stop(context)
         cancelOngoingRestNotificationOnly(context)
         PlatformSoundPlayer.cancelRestFinishedNotification()
         com.bearbones.kumalift.core.widget.KumaWidgetNotifier.notifyWidgetDataChanged()

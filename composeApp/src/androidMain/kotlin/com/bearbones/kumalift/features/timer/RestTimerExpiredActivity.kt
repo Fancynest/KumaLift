@@ -49,7 +49,7 @@ class RestTimerExpiredActivity : ComponentActivity() {
         val presetTotalSeconds = intent?.getIntExtra(EXTRA_PRESET_TOTAL_SEC, 90) ?: 90
         val exerciseName = intent?.getStringExtra(EXTRA_EXERCISE_NAME).orEmpty()
 
-        val appStrings = resolveStringsForActivity()
+        val (appStrings, inAppReduceMotion) = resolveActivityUiPreferences()
         val holder = RestTimerExpiredStateHolder(
             appContext = applicationContext,
             targetElapsedMs = targetElapsedMs,
@@ -69,7 +69,7 @@ class RestTimerExpiredActivity : ComponentActivity() {
             }
         )
 
-        val reducedMotion = isReducedMotionEnabled()
+        val reducedMotion = inAppReduceMotion || isReducedMotionEnabled()
 
         setContent {
             val uiState by holder.uiState.collectAsState()
@@ -124,12 +124,13 @@ class RestTimerExpiredActivity : ComponentActivity() {
         }
     }
 
-    private fun resolveStringsForActivity() = try {
+    private fun resolveActivityUiPreferences() = try {
         val loaded = RestTimerCoordinator.userSettingsProvider?.invoke()
             ?: AndroidDatabaseProvider.getRepository(applicationContext).loadUserSettings()
-        resolveAppStrings(loaded?.appearance?.language ?: AppLanguage.SYSTEM)
+        resolveAppStrings(loaded?.appearance?.language ?: AppLanguage.SYSTEM) to
+            (loaded?.appearance?.reduceMotion == true)
     } catch (_: Throwable) {
-        resolveAppStrings(AppLanguage.SYSTEM)
+        resolveAppStrings(AppLanguage.SYSTEM) to false
     }
 
     companion object {

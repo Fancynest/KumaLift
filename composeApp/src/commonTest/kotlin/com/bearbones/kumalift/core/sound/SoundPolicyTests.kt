@@ -364,7 +364,7 @@ class SoundPolicyTests {
         assertTrue(dVibrate.playInAppSound)
         assertTrue(dVibrate.vibrate)
 
-        // RINGER_MODE SILENT: nothing
+        // RINGER_MODE SILENT: in-app feedback still follows SoundProfile == KUMA (independent of system ringer)
         val dSilent = policy.decide(
             event = SoundEvent.SET_DONE,
             soundProfile = SoundProfile.KUMA,
@@ -376,12 +376,12 @@ class SoundPolicyTests {
             ringerMode = RingerMode.SILENT,
             doNotDisturbActive = false,
             notificationPermissionGranted = true,
-            currentTimeMs = 2000L
+            currentTimeMs = 3000L
         )
-        assertFalse(dSilent.playInAppSound)
-        assertFalse(dSilent.vibrate)
+        assertTrue(dSilent.playInAppSound)
+        assertTrue(dSilent.vibrate)
 
-        // DND active: nothing
+        // DND active: in-app feedback & countdown ticks remain audible when SoundProfile == KUMA
         val dDnd = policy.decide(
             event = SoundEvent.SET_DONE,
             soundProfile = SoundProfile.KUMA,
@@ -393,10 +393,26 @@ class SoundPolicyTests {
             ringerMode = RingerMode.NORMAL,
             doNotDisturbActive = true,
             notificationPermissionGranted = true,
-            currentTimeMs = 3000L
+            currentTimeMs = 5000L
         )
-        assertFalse(dDnd.playInAppSound)
-        assertFalse(dDnd.vibrate)
+        assertTrue(dDnd.playInAppSound)
+        assertTrue(dDnd.vibrate)
+
+        val tickDuringDnd = policy.decide(
+            event = SoundEvent.TICK,
+            soundProfile = SoundProfile.KUMA,
+            soundAlerts = true,
+            restTimerAlert = true,
+            countdownBeeps = true,
+            appInForeground = true,
+            screenInteractive = true,
+            ringerMode = RingerMode.SILENT,
+            doNotDisturbActive = true,
+            notificationPermissionGranted = true,
+            currentTimeMs = 6000L,
+            secondsRemaining = 2
+        )
+        assertTrue(tickDuringDnd.playInAppSound)
     }
 
     @Test

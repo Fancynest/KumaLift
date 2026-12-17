@@ -34,9 +34,7 @@ object SoundManager {
 
         if (event == SoundEvent.REST_END) {
             val volumePercent = settings.notifications.soundVolume
-            val volumeMultiplier = (volumePercent / 100f).coerceIn(0f, 1f)
-
-            if (decision.playInAppSound && volumeMultiplier > 0f) {
+            if (decision.playInAppSound && volumePercent > 0) {
                 PlatformSoundPlayer.playRestTimerSound(
                     volumePercent,
                     settings.notifications.restTimerSoundSource,
@@ -68,14 +66,11 @@ object SoundManager {
     fun isPreviewAudioAllowed(
         soundProfile: com.bearbones.kumalift.domain.model.SoundProfile,
         volumePercent: Int,
-        ringerMode: RingerMode = PlatformSoundPlayer.getRingerMode(),
-        doNotDisturbActive: Boolean = PlatformSoundPlayer.isDoNotDisturbActive()
+        @Suppress("UNUSED_PARAMETER") ringerMode: RingerMode = PlatformSoundPlayer.getRingerMode(),
+        @Suppress("UNUSED_PARAMETER") doNotDisturbActive: Boolean = PlatformSoundPlayer.isDoNotDisturbActive()
     ): Boolean {
         if (volumePercent <= 0) return false
         if (soundProfile != com.bearbones.kumalift.domain.model.SoundProfile.KUMA) return false
-        // In-app previews play over Media Volume so phone Vibrate mode should not silence explicit previews.
-        if (ringerMode == RingerMode.SILENT) return false
-        if (doNotDisturbActive) return false
         return true
     }
 
@@ -85,13 +80,9 @@ object SoundManager {
         soundProfile: com.bearbones.kumalift.domain.model.SoundProfile =
             com.bearbones.kumalift.domain.model.SoundProfile.KUMA
     ) {
-        val ringer = PlatformSoundPlayer.getRingerMode()
-        val dnd = PlatformSoundPlayer.isDoNotDisturbActive()
-        if (isPreviewAudioAllowed(soundProfile, volumePercent, ringer, dnd)) {
+        if (isPreviewAudioAllowed(soundProfile, volumePercent)) {
             PlatformSoundPlayer.playSound(event, volumePercent)
-        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE &&
-            ringer != RingerMode.SILENT && !dnd
-        ) {
+        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE) {
             PlatformSoundPlayer.playHaptic()
         }
     }
@@ -102,14 +93,10 @@ object SoundManager {
         soundProfile: com.bearbones.kumalift.domain.model.SoundProfile =
             com.bearbones.kumalift.domain.model.SoundProfile.KUMA
     ): Boolean {
-        val ringer = PlatformSoundPlayer.getRingerMode()
-        val dnd = PlatformSoundPlayer.isDoNotDisturbActive()
-        if (isPreviewAudioAllowed(soundProfile, volumePercent, ringer, dnd)) {
+        if (isPreviewAudioAllowed(soundProfile, volumePercent)) {
             PlatformSoundPlayer.playCustomSound(filePath, volumePercent)
             return true
-        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE &&
-            ringer != RingerMode.SILENT && !dnd
-        ) {
+        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE) {
             PlatformSoundPlayer.playHaptic()
         }
         return false
@@ -120,18 +107,18 @@ object SoundManager {
         soundProfile: com.bearbones.kumalift.domain.model.SoundProfile =
             com.bearbones.kumalift.domain.model.SoundProfile.KUMA
     ) {
-        val ringer = PlatformSoundPlayer.getRingerMode()
-        val dnd = PlatformSoundPlayer.isDoNotDisturbActive()
-        if (isPreviewAudioAllowed(soundProfile, volumePercent, ringer, dnd)) {
+        if (isPreviewAudioAllowed(soundProfile, volumePercent)) {
             PlatformSoundPlayer.playSystemDefaultSound(volumePercent)
-        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE &&
-            ringer != RingerMode.SILENT && !dnd
-        ) {
+        } else if (soundProfile == com.bearbones.kumalift.domain.model.SoundProfile.SILENT_VIBRATE) {
             PlatformSoundPlayer.playHaptic()
         }
     }
 
     var onPlaybackStopped: (() -> Unit)? = null
+
+    fun updateActiveVolume(volumePercent: Int) {
+        PlatformSoundPlayer.updateActiveVolume(volumePercent)
+    }
 
     fun stopSound() {
         PlatformSoundPlayer.stopRestTimerSound()

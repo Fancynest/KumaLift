@@ -13,6 +13,7 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -30,13 +31,21 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +56,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -346,24 +356,21 @@ fun KumaSetCheckbox(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val reducedMotion = LocalKumaReducedMotion.current
+    val reducedMotion = KumaTheme.reducedMotion
     val (interactionSource, pressScale) = rememberKumaPressScale(targetScale = 0.88f)
-    val containerColor = animateColorAsState(
-        targetValue = if (isCompleted) KumaColors.ElectricLime else KumaColors.SurfaceContainer,
-        animationSpec = KumaMotion.effectsSpec(170)
-    ).value
-    val borderColor = animateColorAsState(
-        targetValue = if (isCompleted) Color.Transparent else KumaColors.BorderDefault,
-        animationSpec = KumaMotion.effectsSpec(170)
-    ).value
+    val triggerState = remember { KumaCompletionTriggerState(isCompleted) }
+    val playCount = triggerState.sync(isCompleted)
+
     // 48x48 touch target
     Box(
         modifier = modifier
             .size(48.dp)
-            .clickable(
+            .toggleable(
+                value = isCompleted,
+                role = Role.Checkbox,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = {
+                onValueChange = {
                     haptic.performHapticFeedback(
                         if (!isCompleted) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
                     )
@@ -375,37 +382,42 @@ fun KumaSetCheckbox(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .kumaScale(pressScale)
-                .clip(RoundedCornerShape(8.dp))
-                .background(containerColor)
-                .border(
-                    width = if (isCompleted) 0.dp else 1.5.dp,
-                    color = borderColor,
-                    shape = RoundedCornerShape(8.dp)
-                ),
+                .kumaScale(pressScale),
             contentAlignment = Alignment.Center
         ) {
+            // Unchecked circular frame stays anchored cleanly underneath for draw-on and 120ms uncheck fade-back.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(KumaColors.SurfaceContainer)
+                    .border(
+                        width = 1.5.dp,
+                        color = KumaColors.BorderDefault,
+                        shape = CircleShape
+                    )
+            )
             AnimatedVisibility(
                 visible = isCompleted,
-                enter = if (reducedMotion) {
-                    fadeIn(tween(90))
-                } else {
-                    scaleIn(
-                        initialScale = 0.72f,
-                        animationSpec = KumaMotion.tactilePressSpring()
-                    ) + fadeIn(tween(130, easing = KumaMotion.EaseOutQuint))
-                },
+                enter = EnterTransition.None,
                 exit = if (reducedMotion) {
                     fadeOut(tween(80))
                 } else {
-                    scaleOut(targetScale = 0.72f, animationSpec = tween(90)) + fadeOut(tween(90))
-                }
+                    scaleOut(
+                        targetScale = 0.76f,
+                        animationSpec = tween(durationMillis = 160, easing = KumaMotion.EaseOutQuint)
+                    ) + fadeOut(
+                        animationSpec = tween(durationMillis = 160, easing = KumaMotion.EaseOutQuint)
+                    )
+                },
+                modifier = Modifier.fillMaxSize()
             ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = KumaColors.OnElectricLime,
-                    modifier = Modifier.size(22.dp)
+                KumaLottie(
+                    asset = KumaLottieAsset.CHECKMARK,
+                    modifier = Modifier.fillMaxSize(),
+                    isPlaying = playCount > 0,
+                    loop = false,
+                    restartKey = playCount
                 )
             }
         }
@@ -604,7 +616,10 @@ fun KumaPageTopBar(
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class
+)
 @Composable
 fun KumaAlertDialog(
     onDismissRequest: () -> Unit,
@@ -642,14 +657,13 @@ fun KumaAlertDialog(
                             text()
                         }
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                     ) {
                         if (dismissButton != null) {
                             dismissButton()
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
                         confirmButton()
                     }
@@ -689,7 +703,8 @@ fun KumaDeleteConfirmationDialog(
     cancelText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    originKey: Any? = null
+    originKey: Any? = null,
+    isDestructive: Boolean = true
 ) {
     val colors = LocalKumaColors.current
     KumaAlertDialog(
@@ -701,7 +716,7 @@ fun KumaDeleteConfirmationDialog(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    color = colors.error
+                    color = if (isDestructive) colors.error else colors.textPrimary
                 )
             )
         },
@@ -717,8 +732,8 @@ fun KumaDeleteConfirmationDialog(
             Button(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.error,
-                    contentColor = colors.onError
+                    containerColor = if (isDestructive) colors.error else colors.accentFill,
+                    contentColor = if (isDestructive) colors.onError else colors.onAccentFill
                 )
             ) {
                 Text(
@@ -888,7 +903,9 @@ fun KumaUnderlineTabRow(
                             .widthIn(min = 48.dp)
                             .heightIn(min = 48.dp)
                             .kumaScale(tabScale)
-                            .clickable(
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
                                 interactionSource = tabInteraction,
                                 indication = LocalIndication.current
                             ) { onSelect(idx) }
@@ -940,7 +957,9 @@ fun KumaUnderlineTabRow(
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
                                     .kumaScale(tabScale)
-                                    .clickable(
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.Tab,
                                         interactionSource = tabInteraction,
                                         indication = LocalIndication.current
                                     ) { onSelect(idx) }
@@ -1011,26 +1030,34 @@ fun KumaSwitch(
     Box(
         modifier = modifier
             .kumaScale(pressScale)
-            .size(width = 50.dp, height = 30.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(trackColor)
-            .border(width = 2.dp, color = borderColor, shape = RoundedCornerShape(15.dp))
-            .clickable(
+            .heightIn(min = 48.dp)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
                 interactionSource = interactionSource,
                 indication = null
             ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
             },
-        contentAlignment = Alignment.CenterStart
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(thumbSize)
-                .clip(RoundedCornerShape(50))
-                .background(thumbColor)
-        )
+                .size(width = 50.dp, height = 30.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(trackColor)
+                .border(width = 2.dp, color = borderColor, shape = RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(thumbSize)
+                    .clip(RoundedCornerShape(50))
+                    .background(thumbColor)
+            )
+        }
     }
 }
 

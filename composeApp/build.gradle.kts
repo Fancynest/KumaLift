@@ -49,6 +49,7 @@ kotlin {
             implementation("androidx.graphics:graphics-shapes:1.0.1")
             implementation(libs.androidx.glance.appwidget)
             implementation(libs.androidx.glance.material3)
+            implementation(libs.lottie.compose)
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -76,6 +77,12 @@ kotlin {
         androidUnitTest.dependencies {
             implementation(libs.sqldelight.sqlite)
         }
+        androidInstrumentedTest.dependencies {
+            implementation("androidx.compose.ui:ui-test-junit4-android:1.7.5")
+            implementation("androidx.test.ext:junit:1.2.1")
+            implementation("androidx.test:runner:1.6.2")
+            implementation("androidx.test.espresso:espresso-core:3.6.1")
+        }
     }
 }
 
@@ -89,6 +96,7 @@ android {
         targetSdk = 35
         versionCode = 15
         versionName = "1.0.14"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets {
         getByName("main") {
@@ -122,6 +130,7 @@ android {
 
 dependencies {
     debugImplementation(compose.uiTooling)
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.7.5")
 }
 
 sqldelight {

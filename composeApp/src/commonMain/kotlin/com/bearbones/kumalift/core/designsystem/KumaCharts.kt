@@ -153,7 +153,7 @@ fun KumaSessionBarChart(
                             animationSpec = KumaMotion.spatialSpec()
                         ).value
                         val barColor = androidx.compose.animation.animateColorAsState(
-                            targetValue = if (active) accentColor else colors.surfaceBright,
+                            targetValue = if (active) accentColor else colors.chartSeriesMuted,
                             animationSpec = KumaMotion.effectsSpec(180)
                         ).value
                         val barDp = (barPlotHeight * heightFraction).coerceAtLeast(if (safeValue > 0.0) 6.dp else 0.dp)

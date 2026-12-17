@@ -15,6 +15,8 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -660,7 +662,9 @@ private fun GlassNavTabRow(
                     .clip(RoundedCornerShape(16.dp))
                     .then(
                         if (interactive) {
-                            Modifier.clickable(
+                            Modifier.selectable(
+                                selected = dest.isSelected,
+                                role = Role.Tab,
                                 interactionSource = interactionSource,
                                 indication = LocalIndication.current
                             ) {
@@ -677,7 +681,7 @@ private fun GlassNavTabRow(
             ) {
                 Icon(
                     imageVector = dest.icon,
-                    contentDescription = if (interactive) dest.label else null,
+                    contentDescription = null,
                     tint = iconColor,
                     modifier = Modifier
                         .size(22.dp)

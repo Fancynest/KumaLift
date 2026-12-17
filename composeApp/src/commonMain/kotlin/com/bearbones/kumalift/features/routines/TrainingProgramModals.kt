@@ -594,6 +594,7 @@ fun CreateEditProgramModal(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeleteProgramConfirmationDialog(
     program: TrainingProgram,
@@ -612,7 +613,9 @@ fun DeleteProgramConfirmationDialog(
             modifier = Modifier.fillMaxWidth(0.95f)
         ) {
             Column(
-                modifier = Modifier.padding(20.dp)
+                modifier = Modifier
+                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 Text(
                     text = s.deleteProgramTitle,
@@ -633,11 +636,15 @@ fun DeleteProgramConfirmationDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = requestClose) {
+                    TextButton(
+                        onClick = requestClose,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(
                             text = s.cancel,
                             style = MaterialTheme.typography.labelLarge.copy(
@@ -647,10 +654,9 @@ fun DeleteProgramConfirmationDialog(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
                     Button(
                         onClick = onConfirm,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = KumaColors.ErrorRed,
                             contentColor = LocalKumaColors.current.onError

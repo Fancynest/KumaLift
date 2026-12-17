@@ -60,6 +60,9 @@ import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
+import com.bearbones.kumalift.core.localization.localizedEquipmentDetail
+import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
+import com.bearbones.kumalift.core.localization.routineRestBadgeLabel
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
 import com.bearbones.kumalift.domain.model.AppLanguage
@@ -305,6 +308,7 @@ fun RoutineDetailScreen(
                             // Start Workout Action Button
                             Button(
                                 onClick = { onStartWorkout(routine) },
+                                enabled = routine.effectiveConfigs.isNotEmpty(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp),
@@ -464,7 +468,7 @@ private fun RoutineExerciseDetailCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${ex.equipment.label(s)} · ${ex.primaryMuscle.label(s)}",
+                        text = "${ex.localizedEquipmentDetail(s)} · ${ex.localizedMuscleSubtitle(s)}",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = colors.textSecondary,
                             fontSize = 13.sp
@@ -491,7 +495,7 @@ private fun RoutineExerciseDetailCard(
                         "${durList.joinToString("-") { "$it" }} ${s.durationSecColumnHeader.lowercase()}"
                     }
                 } else if (config.setConfigs.isNotEmpty()) {
-                    val repsList = config.setConfigs.map { it.targetReps ?: 0 }
+                    val repsList = effectiveSets.map { it.targetReps ?: config.targetReps ?: 8 }
                     if (repsList.distinct().size == 1) {
                         "${repsList.first()} ${s.repsAbbrev}"
                     } else {
@@ -527,7 +531,7 @@ private fun RoutineExerciseDetailCard(
                     )
                 }
                 ConfigBadge(
-                    label = s.secondsRestLabel(config.restTimerSeconds),
+                    label = s.routineRestBadgeLabel(config.resolveUniformRestSeconds()),
                     containerColor = KumaColors.SurfaceContainer
                 )
             }

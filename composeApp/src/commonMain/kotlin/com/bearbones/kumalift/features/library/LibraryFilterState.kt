@@ -27,27 +27,38 @@ class LibraryFilterState(
     initialSearchQuery: String = "",
     initialMuscle: MuscleGroup? = null,
     initialEquipment: Equipment? = null,
-    initialMovementType: MovementType? = null
+    initialMovementType: MovementType? = null,
+    initialOnlyCustom: Boolean = false,
+    initialOnlyMyGym: Boolean = false
 ) {
     var searchQuery: String by mutableStateOf(initialSearchQuery)
     var selectedMuscle: MuscleGroup? by mutableStateOf(initialMuscle)
     var selectedEquipment: Equipment? by mutableStateOf(initialEquipment)
     var selectedMovementType: MovementType? by mutableStateOf(initialMovementType)
+    var onlyCustom: Boolean by mutableStateOf(initialOnlyCustom)
+    var onlyMyGym: Boolean by mutableStateOf(initialOnlyMyGym)
 
     val isActive: Boolean
         get() = searchQuery.isNotBlank() ||
             selectedMuscle != null ||
             selectedEquipment != null ||
-            selectedMovementType != null
+            selectedMovementType != null ||
+            onlyCustom ||
+            onlyMyGym
 
     fun reset() {
         searchQuery = ""
         selectedMuscle = null
         selectedEquipment = null
         selectedMovementType = null
+        onlyCustom = false
+        onlyMyGym = false
     }
 
-    fun matches(exercise: Exercise): Boolean {
+    fun matches(
+        exercise: Exercise,
+        availableEquipment: Set<Equipment>? = null
+    ): Boolean {
         val query = searchQuery.trim()
         val matchesQuery = query.isBlank() ||
             exercise.name.contains(query, ignoreCase = true) ||
@@ -55,34 +66,45 @@ class LibraryFilterState(
             exercise.primaryMuscle.label(IdStrings).contains(query, ignoreCase = true) ||
             exercise.primaryMuscle.name.contains(query, ignoreCase = true) ||
             exercise.subMuscle.contains(query, ignoreCase = true) ||
+            exercise.secondaryMuscleDetails.contains(query, ignoreCase = true) ||
             exercise.equipment.label(EnStrings).contains(query, ignoreCase = true) ||
             exercise.equipment.label(IdStrings).contains(query, ignoreCase = true) ||
+            exercise.equipmentDetail.contains(query, ignoreCase = true) ||
             exercise.equipment.code.contains(query, ignoreCase = true) ||
+            exercise.description.contains(query, ignoreCase = true) ||
             exercise.movementType.label(EnStrings).contains(query, ignoreCase = true) ||
             exercise.movementType.label(IdStrings).contains(query, ignoreCase = true)
 
         val matchesMuscle = selectedMuscle == null || exercise.primaryMuscle == selectedMuscle
         val matchesEquipment = selectedEquipment == null || exercise.equipment == selectedEquipment
         val matchesMovementType = selectedMovementType == null || exercise.movementType == selectedMovementType
+        val matchesCustom = !onlyCustom || exercise.isCustomExercise
+        val matchesMyGym = !onlyMyGym || availableEquipment == null || exercise.equipment in availableEquipment
 
-        return matchesQuery && matchesMuscle && matchesEquipment && matchesMovementType
+        return matchesQuery && matchesMuscle && matchesEquipment && matchesMovementType && matchesCustom && matchesMyGym
     }
 
     companion object {
         val Saver: Saver<LibraryFilterState, Any> = listSaver(
             save = { state ->
-                listOf(
-                    state.searchQuery,
-                    state.selectedMuscle?.name,
-                    state.selectedEquipment?.name,
-                    state.selectedMovementType?.name
-                )
+                buildList {
+                    add(state.searchQuery)
+                    add(state.selectedMuscle?.name)
+                    add(state.selectedEquipment?.name)
+                    add(state.selectedMovementType?.name)
+                    if (state.onlyCustom || state.onlyMyGym) {
+                        add(state.onlyCustom.toString())
+                        if (state.onlyMyGym) add("true")
+                    }
+                }
             },
             restore = { list ->
                 val query = list.getOrNull(0) as? String ?: ""
                 val muscleName = list.getOrNull(1) as? String
                 val equipmentName = list.getOrNull(2) as? String
                 val movementTypeName = list.getOrNull(3) as? String
+                val onlyCustomVal = (list.getOrNull(4) as? String)?.toBooleanStrictOrNull() ?: false
+                val onlyMyGymVal = (list.getOrNull(5) as? String)?.toBooleanStrictOrNull() ?: false
 
                 // Requirement 9.D: Safely restore enums by name, guarding against missing/deprecated entries
                 val muscle = muscleName?.let { name ->
@@ -99,7 +121,9 @@ class LibraryFilterState(
                     initialSearchQuery = query,
                     initialMuscle = muscle,
                     initialEquipment = equipment,
-                    initialMovementType = movementType
+                    initialMovementType = movementType,
+                    initialOnlyCustom = onlyCustomVal,
+                    initialOnlyMyGym = onlyMyGymVal
                 )
             }
         )

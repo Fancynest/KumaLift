@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.HelpOutline
@@ -91,6 +92,9 @@ import com.bearbones.kumalift.core.designsystem.formatCompactChartValue
 import com.bearbones.kumalift.core.designsystem.formatIntegerChartValue
 import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearance
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaLottie
+import com.bearbones.kumalift.core.designsystem.KumaLottieAsset
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.PillShape
 import com.bearbones.kumalift.core.localization.AppStrings
@@ -417,6 +421,7 @@ fun ExerciseDetailScreen(
     onNavigateBack: () -> Unit,
     onAddExercise: (() -> Unit)? = null,
     onEditExercise: (() -> Unit)? = null,
+    onDeleteExercise: (() -> Unit)? = null,
     onSaveNote: ((String) -> Unit)? = null
 ) {
     val s = LocalStrings.current
@@ -434,6 +439,7 @@ fun ExerciseDetailScreen(
     var showHelpDialog by remember { mutableStateOf<String?>(null) }
     var showTipDialog by rememberSaveable { mutableStateOf(false) }
     var showStrengthProfileDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     val steps = remember(exercise, s) {
         exercise.getEffectiveSteps(s)
@@ -486,6 +492,25 @@ fun ExerciseDetailScreen(
                         .weight(1f)
                         .padding(end = 12.dp)
                 )
+
+                if (onDeleteExercise != null && exercise.isCustomExercise) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = if (onEditExercise != null || onAddExercise != null) 8.dp else 0.dp)
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(KumaColors.SurfaceContainer)
+                            .clickable { showDeleteConfirmDialog = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = s.deleteExerciseButton,
+                            tint = colors.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
 
                 if (onEditExercise != null) {
                     Box(
@@ -630,6 +655,25 @@ fun ExerciseDetailScreen(
                                         color = colors.textSecondary
                                     )
                                 )
+
+                                if (exercise.description.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = s.exerciseDescriptionHeader,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = colors.accentText,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = exercise.description,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = colors.textPrimary.copy(alpha = 0.9f),
+                                            lineHeight = 20.sp
+                                        )
+                                    )
+                                }
                             }
                         }
 
@@ -766,9 +810,16 @@ fun ExerciseDetailScreen(
                                                         .padding(horizontal = 8.dp, vertical = 8.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
+                                                    val isTimedExercise = exercise.isIsometricTimed()
+                                                    val secUnit = if (s.minAbbrev == "mnt") "dtk" else "sec"
+                                                    val timedRangeText = when (currentGoal) {
+                                                        TrainingGoal.STRENGTH -> "20–30 $secUnit"
+                                                        TrainingGoal.ENDURANCE -> "45–60+ $secUnit"
+                                                        else -> "30–45 $secUnit"
+                                                    }
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                         KumaFitText(
-                                                            text = s.repsColumnHeader,
+                                                            text = if (isTimedExercise) s.timeColumnHeader else s.repsColumnHeader,
                                                             modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
                                                             minFontSize = 9.sp,
@@ -777,7 +828,7 @@ fun ExerciseDetailScreen(
                                                             color = KumaColors.TextMuted
                                                         )
                                                         KumaFitText(
-                                                            text = goalRec.repsRangeText,
+                                                            text = if (isTimedExercise) timedRangeText else goalRec.repsRangeText,
                                                             modifier = Modifier.fillMaxWidth(),
                                                             maxLines = 1,
                                                             minFontSize = 9.5.sp,
@@ -1235,36 +1286,64 @@ fun ExerciseDetailScreen(
                                             .padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .sizeIn(minWidth = 46.dp, minHeight = 46.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (tierLabel != null) colors.accentFill.copy(alpha = 0.14f)
-                                                    else KumaColors.SurfaceContainer
-                                                )
-                                                .border(
-                                                    2.dp,
-                                                    if (tierLabel != null) colors.recoveryFresh else colors.accentText,
-                                                    CircleShape
-                                                )
-                                                .padding(horizontal = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            KumaFitText(
-                                                text = badgeText,
-                                                maxLines = 1,
-                                                minFontSize = 9.sp,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (tierLabel != null) colors.recoveryFresh else colors.accentText
-                                                )
+                                        if (strengthAssessment.tier != null && tierLabel != null) {
+                                            KumaLottie(
+                                                asset = KumaLottieAsset.TIER_BADGE,
+                                                modifier = Modifier.size(56.dp),
+                                                isPlaying = true,
+                                                loop = false,
+                                                restartKey = strengthAssessment.tier
                                             )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .sizeIn(minWidth = 46.dp, minHeight = 46.dp)
+                                                    .clip(CircleShape)
+                                                    .background(KumaColors.SurfaceContainer)
+                                                    .border(
+                                                        2.dp,
+                                                        colors.accentText,
+                                                        CircleShape
+                                                    )
+                                                    .padding(horizontal = 6.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                KumaFitText(
+                                                    text = badgeText,
+                                                    maxLines = 1,
+                                                    minFontSize = 9.sp,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = colors.accentText
+                                                    )
+                                                )
+                                            }
                                         }
 
                                         Spacer(modifier = Modifier.width(14.dp))
 
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (tierLabel != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(PillShape)
+                                                        .background(colors.accentTint)
+                                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                                ) {
+                                                    KumaFitText(
+                                                        text = "$badgeText · $tierLabel",
+                                                        maxLines = 1,
+                                                        minFontSize = 9.sp,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = colors.accentTextOnTint
+                                                        )
+                                                    )
+                                                }
+                                            }
                                             Text(
                                                 text = strengthSubtitle,
                                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -1303,7 +1382,7 @@ fun ExerciseDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = s.stepByStepHeader,
+                                    text = if (exercise.isCustomExercise) s.customInstructionsHeader else s.stepByStepHeader,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = colors.textSecondary
                                     )
@@ -1311,33 +1390,82 @@ fun ExerciseDetailScreen(
                             }
                         }
 
-                        // Numbered Step-by-Step Instructions
-                        itemsIndexed(steps) { index, stepText ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Text(
-                                    text = "${index + 1}.",
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.textPrimary,
-                                        fontSize = 16.sp
-                                    ),
-                                    modifier = Modifier.width(28.dp)
-                                )
+                        if (exercise.isCustomExercise && steps.isEmpty()) {
+                            item {
+                                KumaCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = s.noCustomInstructionsTitle,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.textPrimary
+                                            )
+                                        )
+                                        Text(
+                                            text = s.noCustomInstructionsSubtitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = colors.textSecondary
+                                            )
+                                        )
+                                        if (onEditExercise != null) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Button(
+                                                onClick = onEditExercise,
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = colors.accentFill,
+                                                    contentColor = colors.onAccentFill
+                                                ),
+                                                shape = PillShape,
+                                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    text = s.addInstructionsButton,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // Numbered Step-by-Step Instructions
+                            itemsIndexed(steps) { index, stepText ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        text = "${index + 1}.",
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.textPrimary,
+                                            fontSize = 16.sp
+                                        ),
+                                        modifier = Modifier.width(28.dp)
+                                    )
 
-                                Text(
-                                    text = stepText,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = colors.textPrimary.copy(alpha = 0.9f),
-                                        fontSize = 15.sp,
-                                        lineHeight = 22.sp
-                                    ),
-                                    modifier = Modifier.weight(1f)
-                                )
+                                    Text(
+                                        text = stepText,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = colors.textPrimary.copy(alpha = 0.9f),
+                                            fontSize = 15.sp,
+                                            lineHeight = 22.sp
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
 
@@ -1561,6 +1689,46 @@ fun ExerciseDetailScreen(
                     )
                 ) {
                     Text(s.understandButton, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirmDialog && onDeleteExercise != null && exercise.isCustomExercise) {
+        KumaAlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            title = {
+                Text(
+                    text = s.deleteExerciseTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                )
+            },
+            text = {
+                Text(
+                    text = s.deleteExerciseMessage,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDeleteExercise()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.error,
+                        contentColor = colors.onError
+                    )
+                ) {
+                    Text(s.deleteExerciseButton, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text(s.cancel, style = MaterialTheme.typography.labelLarge.copy(color = colors.textSecondary))
                 }
             }
         )

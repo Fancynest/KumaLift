@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -69,6 +68,7 @@ import com.bearbones.kumalift.core.designsystem.HairlineDivider
 import com.bearbones.kumalift.core.designsystem.HairlineRow
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
+import com.bearbones.kumalift.core.designsystem.KumaEmptyStateBear
 import com.bearbones.kumalift.core.designsystem.KumaFitText
 import com.bearbones.kumalift.core.designsystem.KumaMotion
 import com.bearbones.kumalift.core.designsystem.KumaOriginOverlayHost
@@ -220,7 +220,7 @@ fun RoutinesScreen(
             timeZone = tz
         )
     }
-    val completedDaysCount = weekSummary.completedSessionsCount
+    val completedDaysCount = weekSummary.completedDaysCount
     val targetDays = weekSummary.targetWeeklyDays
     val adherencePct = weekSummary.adherencePct
     val progressFraction = weekSummary.progressFraction
@@ -557,12 +557,7 @@ fun RoutinesScreen(
                                 .padding(vertical = 36.dp, horizontal = metrics.cardPadding),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.FitnessCenter,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(48.dp)
-                            )
+                            KumaEmptyStateBear(size = 84.dp)
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = s.noRoutinesInProgramYet,
@@ -594,6 +589,8 @@ fun RoutinesScreen(
                                 .padding(vertical = 30.dp, horizontal = 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            KumaEmptyStateBear(size = 76.dp)
+                            Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = s.noRoutinesMessage,
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -650,6 +647,7 @@ fun RoutinesScreen(
                 message = s.cancelWorkoutDialogMessage,
                 confirmText = s.startWorkoutButton,
                 cancelText = s.cancel,
+                isDestructive = false,
                 onConfirm = {
                     pendingStartRoutine = null
                     workoutRepository.startWorkoutFromRoutine(targetRoutine)
@@ -738,6 +736,11 @@ fun RoutinesScreen(
                         implementCountOverrides = currentImplementOverrides,
                         onImplementCountOverride = { exId, count ->
                             settingsRepository?.setExerciseImplementCount(exId, count)
+                        },
+                        equipmentSettings = userSettingsState?.value?.equipment ?: com.bearbones.kumalift.domain.model.EquipmentSettings(),
+                        plateCalculatorEnabled = userSettingsState?.value?.logging?.plateCalculatorEnabled ?: true,
+                        onSelectEquipmentProfile = settingsRepository?.let { repo ->
+                            { profileId -> repo.selectEquipmentProfile(profileId) }
                         },
                         onNavigateBack = {
                             showCreateRoutineScreen = false
@@ -1157,7 +1160,7 @@ fun RoutineCardItem(
                                 text = {
                                     Text(
                                         text = s.delete,
-                                        color = colors.accentText
+                                        color = colors.error
                                     )
                                 },
                                 onClick = {

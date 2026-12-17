@@ -13,6 +13,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,6 +80,7 @@ import com.bearbones.kumalift.core.designsystem.rememberKumaBottomScrollClearanc
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
+import com.bearbones.kumalift.core.localization.localizedEquipmentDetail
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
 import com.bearbones.kumalift.core.navigation.KumaBackHandler
 import com.bearbones.kumalift.core.util.NumberFormatUtils
@@ -89,6 +92,8 @@ import com.bearbones.kumalift.domain.model.Equipment
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.MovementType
 import com.bearbones.kumalift.domain.model.MuscleGroup
+import com.bearbones.kumalift.features.settings.GymProfilePickerDialog
+import com.bearbones.kumalift.features.settings.localizedDisplayName
 
 private enum class LibraryOverlayTarget {
     DETAIL,
@@ -106,7 +111,9 @@ fun ExerciseLibraryScreen(
     listState: LazyListState = rememberLazyListState(),
     isTabActive: Boolean = true,
     onSubViewActiveChanged: ((Boolean) -> Unit)? = null,
-    onExerciseSelected: ((Exercise) -> Unit)? = null
+    onExerciseSelected: ((Exercise) -> Unit)? = null,
+    onCustomExerciseMutated: ((Exercise) -> Unit)? = null,
+    onDeleteCustomExercise: ((Exercise) -> Unit)? = null
 ) {
     var selectedExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
     var cachedDetailExerciseId by remember { mutableStateOf<String?>(null) }
@@ -184,8 +191,19 @@ fun ExerciseLibraryScreen(
                                     onExerciseSelected?.invoke(detailedExercise)
                                 }
                             } else null,
-                            onEditExercise = if (detailedExercise.id.startsWith("custom_")) {
+                            onEditExercise = if (detailedExercise.isCustomExercise) {
                                 { editingExerciseId = detailedExercise.id }
+                            } else null,
+                            onDeleteExercise = if (detailedExercise.isCustomExercise) {
+                                {
+                                    val deleted = exerciseRepository.deleteCustomExercise(detailedExercise.id)
+                                    if (deleted != null) {
+                                        com.bearbones.kumalift.core.media.PlatformExerciseMediaStorage.deleteMediaFile(deleted.gifUrl)
+                                        onDeleteCustomExercise?.invoke(deleted)
+                                    }
+                                    editingExerciseId = null
+                                    selectedExerciseId = null
+                                }
                             } else null,
                             onSaveNote = { note ->
                                 exerciseRepository.updatePinnedNote(detailedExercise.id, note)
@@ -196,15 +214,22 @@ fun ExerciseLibraryScreen(
                 LibraryOverlayTarget.CREATE -> {
                     CreateExerciseScreen(
                         onNavigateBack = { isCreatingExercise = false },
-                        onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType, loggingType ->
+                        onSaveExercise = { draft ->
                             val created = exerciseRepository.addCustomExercise(
-                                name = name,
-                                primaryMuscle = primaryMuscle,
-                                equipment = equipment,
-                                secondaryMuscles = secondaryMuscles,
-                                movementType = movementType,
-                                loggingType = loggingType
+                                name = draft.name,
+                                primaryMuscle = draft.primaryMuscle,
+                                equipment = draft.equipment,
+                                secondaryMuscles = draft.secondaryMuscles,
+                                movementType = draft.movementType,
+                                loggingType = draft.loggingType,
+                                subMuscle = draft.subMuscle,
+                                secondaryMuscleDetails = draft.secondaryMuscleDetails,
+                                equipmentDetail = draft.equipmentDetail,
+                                description = draft.description,
+                                instructionSteps = draft.instructionSteps,
+                                mediaPath = draft.mediaPath
                             )
+                            onCustomExerciseMutated?.invoke(created)
                             isCreatingExercise = false
                             selectedExerciseId = created.id
                         }
@@ -217,17 +242,35 @@ fun ExerciseLibraryScreen(
                         CreateExerciseScreen(
                             initialExercise = existing,
                             onNavigateBack = { editingExerciseId = null },
-                            onSaveExercise = { name, primaryMuscle, equipment, secondaryMuscles, movementType, loggingType ->
-                                exerciseRepository.updateCustomExercise(
+                            onSaveExercise = { draft ->
+                                val updated = exerciseRepository.updateCustomExercise(
                                     exerciseId = existing.id,
-                                    name = name,
-                                    primaryMuscle = primaryMuscle,
-                                    equipment = equipment,
-                                    secondaryMuscles = secondaryMuscles,
-                                    movementType = movementType,
-                                    loggingType = loggingType
+                                    name = draft.name,
+                                    primaryMuscle = draft.primaryMuscle,
+                                    equipment = draft.equipment,
+                                    secondaryMuscles = draft.secondaryMuscles,
+                                    movementType = draft.movementType,
+                                    loggingType = draft.loggingType,
+                                    subMuscle = draft.subMuscle,
+                                    secondaryMuscleDetails = draft.secondaryMuscleDetails,
+                                    equipmentDetail = draft.equipmentDetail,
+                                    description = draft.description,
+                                    instructionSteps = draft.instructionSteps,
+                                    mediaPath = draft.mediaPath
                                 )
+                                if (updated != null) {
+                                    onCustomExerciseMutated?.invoke(updated)
+                                }
                                 editingExerciseId = null
+                            },
+                            onDeleteExercise = {
+                                val deleted = exerciseRepository.deleteCustomExercise(existing.id)
+                                if (deleted != null) {
+                                    com.bearbones.kumalift.core.media.PlatformExerciseMediaStorage.deleteMediaFile(deleted.gifUrl)
+                                    onDeleteCustomExercise?.invoke(deleted)
+                                }
+                                editingExerciseId = null
+                                selectedExerciseId = null
                             }
                         )
                     }
@@ -237,6 +280,7 @@ fun ExerciseLibraryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExerciseCatalogList(
     exerciseRepository: ExerciseRepository,
@@ -255,17 +299,33 @@ private fun ExerciseCatalogList(
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
+    val equipmentProfiles = remember(settings?.equipment) { settings?.equipment?.resolvedProfiles().orEmpty() }
+    val activeProfile = remember(settings?.equipment) { settings?.equipment?.effectiveActiveProfile() }
+    var showProfilePicker by remember { mutableStateOf(false) }
+
+    if (showProfilePicker && settingsRepository != null && activeProfile != null) {
+        GymProfilePickerDialog(
+            profiles = equipmentProfiles,
+            activeProfileId = activeProfile.id,
+            onSelectProfile = { profileId -> settingsRepository.selectEquipmentProfile(profileId) },
+            onDismiss = { showProfilePicker = false }
+        )
+    }
+
     val filteredExercises = remember(
         allExercises,
         filterState.searchQuery,
         filterState.selectedMuscle,
         filterState.selectedEquipment,
-        filterState.selectedMovementType
+        filterState.selectedMovementType,
+        filterState.onlyCustom,
+        filterState.onlyMyGym,
+        activeProfile?.availableEquipment
     ) {
         if (!filterState.isActive) {
             allExercises
         } else {
-            allExercises.filter { filterState.matches(it) }
+            allExercises.filter { filterState.matches(it, activeProfile?.availableEquipment) }
         }
     }
 
@@ -513,43 +573,113 @@ private fun ExerciseCatalogList(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Formatted exercise count as SectionLabel + optional Reset action
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val countFormatted = NumberFormatUtils.formatIntegerWithSeparators(
-                        filteredExercises.size.toLong(),
-                        language
-                    )
-                    SectionLabel(
-                        text = "$countFormatted ${s.tabExercises}",
-                        maxLines = 2,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
-                    )
-
-                    AnimatedVisibility(
-                        visible = filterState.isActive,
-                        enter = if (LocalKumaReducedMotion.current) fadeIn() else fadeIn() + scaleIn(initialScale = 0.9f),
-                        exit = if (LocalKumaReducedMotion.current) fadeOut() else fadeOut() + scaleOut(targetScale = 0.9f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val (resetInteraction, resetScale) = rememberKumaPressScale(targetScale = 0.95f)
+                        val countFormatted = NumberFormatUtils.formatIntegerWithSeparators(
+                            filteredExercises.size.toLong(),
+                            language
+                        )
+                        SectionLabel(
+                            text = "$countFormatted ${s.tabExercises}",
+                            maxLines = 1,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(end = 8.dp)
+                        )
+
+                        AnimatedVisibility(
+                            visible = filterState.isActive,
+                            enter = if (LocalKumaReducedMotion.current) fadeIn() else fadeIn() + scaleIn(initialScale = 0.9f),
+                            exit = if (LocalKumaReducedMotion.current) fadeOut() else fadeOut() + scaleOut(targetScale = 0.9f)
+                        ) {
+                            val (resetInteraction, resetScale) = rememberKumaPressScale(targetScale = 0.95f)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .kumaScale(resetScale)
+                                    .clickable(
+                                        interactionSource = resetInteraction,
+                                        indication = LocalIndication.current
+                                    ) { filterState.reset() }
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SectionLabel(
+                                    text = s.resetFilters,
+                                    color = colors.accentText
+                                )
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (activeProfile != null) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .clip(PillShape)
+                                    .background(if (filterState.onlyMyGym) colors.accentFill else colors.surface)
+                                    .clickable { filterState.onlyMyGym = !filterState.onlyMyGym }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = s.myGymFilterBadge,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (filterState.onlyMyGym) colors.onAccentFill else colors.textSecondary
+                                    )
+                                )
+                            }
+                            if (equipmentProfiles.size > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 34.dp)
+                                        .clip(PillShape)
+                                        .background(colors.surface)
+                                        .clickable { showProfilePicker = true }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${activeProfile.localizedDisplayName(s)} ▾",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .kumaScale(resetScale)
-                                .clickable(
-                                    interactionSource = resetInteraction,
-                                    indication = LocalIndication.current
-                                ) { filterState.reset() }
-                                .padding(horizontal = 4.dp),
+                                .heightIn(min = 34.dp)
+                                .clip(PillShape)
+                                .background(if (filterState.onlyCustom) colors.accentFill else colors.surface)
+                                .clickable { filterState.onlyCustom = !filterState.onlyCustom }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            SectionLabel(
-                                text = s.resetFilters,
-                                color = colors.accentText
+                            Text(
+                                text = s.customFilterBadge,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (filterState.onlyCustom) colors.onAccentFill else colors.textSecondary
+                                )
                             )
                         }
                     }
@@ -742,6 +872,17 @@ private fun ExerciseRowItem(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            if (exercise.isCustomExercise) {
+                Text(
+                    text = "${s.customFilterBadge} · ${exercise.localizedEquipmentDetail(s)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = colors.accentText,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         if (hasActiveWorkout) {

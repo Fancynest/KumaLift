@@ -67,8 +67,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
@@ -98,6 +101,7 @@ import com.bearbones.kumalift.core.designsystem.kumaKeyboardAvoidance
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.localization.label
 import com.bearbones.kumalift.core.localization.localizedMuscleSubtitle
+import com.bearbones.kumalift.core.localization.routineRestBadgeLabel
 import com.bearbones.kumalift.core.media.ExerciseThumbnailMedia
 import com.bearbones.kumalift.core.util.NumberFormatUtils
 import com.bearbones.kumalift.core.util.UnitConverters
@@ -105,6 +109,7 @@ import com.bearbones.kumalift.core.util.formatHoldDurationCompact
 import com.bearbones.kumalift.data.local.ExerciseDataset
 import com.bearbones.kumalift.data.repository.ExerciseRepository
 import com.bearbones.kumalift.domain.model.AppLanguage
+import com.bearbones.kumalift.domain.model.EquipmentSettings
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.MuscleGroup
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
@@ -144,17 +149,40 @@ fun CreateRoutineScreen(
     previousSetsProvider: (String) -> List<SetLog> = { emptyList() },
     implementCountOverrides: Map<String, Int> = emptyMap(),
     onImplementCountOverride: ((String, Int) -> Unit)? = null,
+    equipmentSettings: EquipmentSettings = EquipmentSettings(),
+    plateCalculatorEnabled: Boolean = true,
+    onSelectEquipmentProfile: ((String) -> Unit)? = null,
     onNavigateBack: () -> Unit,
     onSaveRoutine: (RoutineBlueprint) -> Unit
 ) {
     val colors = LocalKumaColors.current
     val s = LocalStrings.current
 
+    val presetCategories = s.presetRoutineCategories
+    val initialSplit = routineToEdit?.localizedSplitCategory(s)
+    val isInitialPreset = initialSplit != null && presetCategories.dropLast(1).contains(initialSplit)
+    val fallbackCategory = presetCategories.firstOrNull() ?: ""
+    val customCategoryOption = presetCategories.lastOrNull() ?: ""
+
     var routineTitle by rememberSaveable(routineToEdit?.id) { mutableStateOf(routineToEdit?.localizedTitle(s) ?: "") }
     var selectedCategory by rememberSaveable(routineToEdit?.id) {
-        mutableStateOf(routineToEdit?.localizedSplitCategory(s) ?: s.presetRoutineCategories.firstOrNull() ?: "")
+        mutableStateOf(
+            when {
+                routineToEdit == null -> fallbackCategory
+                isInitialPreset -> initialSplit!!
+                else -> customCategoryOption
+            }
+        )
     }
-    var customCategory by rememberSaveable(routineToEdit?.id) { mutableStateOf("") }
+    var customCategory by rememberSaveable(routineToEdit?.id) {
+        mutableStateOf(
+            if (routineToEdit != null && !isInitialPreset && initialSplit != null && initialSplit != customCategoryOption) {
+                initialSplit
+            } else {
+                ""
+            }
+        )
+    }
     var selectedDays by rememberSaveable(
         routineToEdit?.id,
         stateSaver = listSaver(
@@ -191,9 +219,31 @@ fun CreateRoutineScreen(
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableStateOf(0f) }
     val density = LocalDensity.current
-    val itemHeightPx = remember(density) { with(density) { 110.dp.toPx() } }
+    val fallbackItemHeightPx = remember(density) { with(density) { 260.dp.toPx() } }
+    val cardHeightsPx = remember { mutableStateMapOf<String, Float>() }
+    var activeDragHeightPx by remember { mutableFloatStateOf(fallbackItemHeightPx) }
+    var nextEntryKeySeq by rememberSaveable(routineToEdit?.id) { mutableStateOf(0) }
+    val selectedEntryKeys = rememberSaveable(
+        routineToEdit?.id,
+        saver = listSaver(
+            save = { it.toList() },
+            restore = { it.toMutableStateList() }
+        )
+    ) {
+        mutableStateListOf<String>().apply {
+            repeat(selectedConfigs.size) {
+                add("entry_${nextEntryKeySeq++}")
+            }
+        }
+    }
+    while (selectedEntryKeys.size < selectedConfigs.size) {
+        selectedEntryKeys.add("entry_${nextEntryKeySeq++}")
+    }
+    while (selectedEntryKeys.size > selectedConfigs.size) {
+        selectedEntryKeys.removeAt(selectedEntryKeys.lastIndex)
+    }
+    val allExercises by exerciseRepository.exercises.collectAsState()
 
-    val presetCategories = s.presetRoutineCategories
     val durationOptions = listOf(30, 45, 60, 75, 90)
     val rpeOptions = s.rpeTiers
 
@@ -292,7 +342,9 @@ fun CreateRoutineScreen(
                                 plannedSetsPerExercise = selectedConfigs.firstOrNull()?.targetSets ?: 3,
                                 scheduledDays = selectedDays.sorted(),
                                 presetKey = routineToEdit?.presetKey,
-                                isUserRenamed = isRenamed
+                                isUserRenamed = isRenamed,
+                                sharedByCreator = routineToEdit?.sharedByCreator,
+                                sharedSourceTitle = routineToEdit?.sharedSourceTitle
                             )
                             onSaveRoutine(newRoutine)
                         }
@@ -766,37 +818,51 @@ fun CreateRoutineScreen(
                 } else {
                     itemsIndexed(
                         items = selectedConfigs,
-                        key = { index, config ->
-                            val occurrence = selectedConfigs.take(index).count { it.exercise.id == config.exercise.id }
-                            "${config.exercise.id}_#$occurrence"
+                        key = { index, _ ->
+                            selectedEntryKeys.getOrElse(index) { "entry_$index" }
                         }
                     ) { index, config ->
+                        val itemKey = selectedEntryKeys.getOrElse(index) { "entry_$index" }
                         val isThisDragging = draggingIndex == index
                         SelectedExerciseRow(
                             index = index + 1,
                             config = config,
+                            allExercises = allExercises,
                             isDragging = isThisDragging,
                             dragOffsetY = if (isThisDragging) dragOffsetY else 0f,
+                            onCardMeasured = { heightPx -> cardHeightsPx[itemKey] = heightPx },
                             onDragStart = {
                                 draggingIndex = index
                                 dragOffsetY = 0f
+                                activeDragHeightPx = (cardHeightsPx[itemKey] ?: fallbackItemHeightPx).coerceAtLeast(120f)
                             },
                             onDrag = { delta ->
                                 dragOffsetY += delta
                                 val currentIdx = draggingIndex ?: return@SelectedExerciseRow
-                                val threshold = itemHeightPx * 0.7f
-                                if (dragOffsetY > threshold && currentIdx < selectedConfigs.size - 1) {
+                                if (dragOffsetY > 0f && currentIdx < selectedConfigs.size - 1) {
                                     val targetIdx = currentIdx + 1
-                                    val item = selectedConfigs.removeAt(currentIdx)
-                                    selectedConfigs.add(targetIdx, item)
-                                    draggingIndex = targetIdx
-                                    dragOffsetY -= itemHeightPx
-                                } else if (dragOffsetY < -threshold && currentIdx > 0) {
+                                    val targetKey = selectedEntryKeys.getOrNull(targetIdx)
+                                    val stepPx = (targetKey?.let { cardHeightsPx[it] } ?: activeDragHeightPx).coerceAtLeast(120f)
+                                    if (dragOffsetY > stepPx * 0.65f) {
+                                        val item = selectedConfigs.removeAt(currentIdx)
+                                        selectedConfigs.add(targetIdx, item)
+                                        val keyItem = selectedEntryKeys.removeAt(currentIdx)
+                                        selectedEntryKeys.add(targetIdx, keyItem)
+                                        draggingIndex = targetIdx
+                                        dragOffsetY -= stepPx
+                                    }
+                                } else if (dragOffsetY < 0f && currentIdx > 0) {
                                     val targetIdx = currentIdx - 1
-                                    val item = selectedConfigs.removeAt(currentIdx)
-                                    selectedConfigs.add(targetIdx, item)
-                                    draggingIndex = targetIdx
-                                    dragOffsetY += itemHeightPx
+                                    val targetKey = selectedEntryKeys.getOrNull(targetIdx)
+                                    val stepPx = (targetKey?.let { cardHeightsPx[it] } ?: activeDragHeightPx).coerceAtLeast(120f)
+                                    if (dragOffsetY < -(stepPx * 0.65f)) {
+                                        val item = selectedConfigs.removeAt(currentIdx)
+                                        selectedConfigs.add(targetIdx, item)
+                                        val keyItem = selectedEntryKeys.removeAt(currentIdx)
+                                        selectedEntryKeys.add(targetIdx, keyItem)
+                                        draggingIndex = targetIdx
+                                        dragOffsetY += stepPx
+                                    }
                                 }
                             },
                             onDragEnd = {
@@ -811,7 +877,11 @@ fun CreateRoutineScreen(
                             language = language,
                             intensityScale = intensityScale,
                             previousSessionSets = previousSetsProvider(config.exercise.id),
+                            implementCountOverrides = implementCountOverrides,
                             onImplementCountOverride = onImplementCountOverride,
+                            equipmentSettings = equipmentSettings,
+                            plateCalculatorEnabled = plateCalculatorEnabled,
+                            onSelectEquipmentProfile = onSelectEquipmentProfile,
                             onConfigChange = { updatedConfig ->
                                 selectedConfigs[index] = updatedConfig
                             },
@@ -824,6 +894,10 @@ fun CreateRoutineScreen(
                                     dragOffsetY = 0f
                                 }
                                 selectedConfigs.removeAt(index)
+                                if (index in selectedEntryKeys.indices) {
+                                    cardHeightsPx.remove(selectedEntryKeys[index])
+                                    selectedEntryKeys.removeAt(index)
+                                }
                             }
                         )
                     }
@@ -860,7 +934,8 @@ fun CreateRoutineScreen(
                 onAddExercise = { ex ->
                     if (!selectedConfigs.any { it.exercise.id == ex.id }) {
                         val isTimedEx = ex.isIsometricTimed()
-                        val defaultImpl = ex.defaultImplementCount(implementCountOverrides[ex.id])
+                        val profileCap = equipmentSettings.effectiveActiveProfile().maxImplementCountFor(ex.equipment)
+                        val defaultImpl = ex.defaultImplementCount(implementCountOverrides[ex.id], profileCap)
                         val initialSets = (1..3).map { setNum ->
                             RoutineSetConfig(
                                 setNumber = setNum,
@@ -880,6 +955,7 @@ fun CreateRoutineScreen(
                                 targetImplementCount = defaultImpl
                             )
                         )
+                        selectedEntryKeys.add("entry_${nextEntryKeySeq++}")
                     }
                 },
                 onDismiss = { showExercisePicker = false }
@@ -893,8 +969,10 @@ fun CreateRoutineScreen(
 private fun SelectedExerciseRow(
     index: Int,
     config: RoutineExerciseConfig,
+    allExercises: List<Exercise>,
     isDragging: Boolean,
     dragOffsetY: Float,
+    onCardMeasured: (Float) -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -903,7 +981,11 @@ private fun SelectedExerciseRow(
     language: AppLanguage = AppLanguage.SYSTEM,
     intensityScale: com.bearbones.kumalift.domain.model.IntensityScale = com.bearbones.kumalift.domain.model.IntensityScale.RPE,
     previousSessionSets: List<SetLog> = emptyList(),
+    implementCountOverrides: Map<String, Int> = emptyMap(),
     onImplementCountOverride: ((String, Int) -> Unit)? = null,
+    equipmentSettings: EquipmentSettings = EquipmentSettings(),
+    plateCalculatorEnabled: Boolean = true,
+    onSelectEquipmentProfile: ((String) -> Unit)? = null,
     onConfigChange: (RoutineExerciseConfig) -> Unit,
     onSupersetChange: (String?) -> Unit,
     onRemove: () -> Unit
@@ -966,12 +1048,11 @@ private fun SelectedExerciseRow(
     if (showAlternativesModal) {
         SmartAlternativeDialog(
             currentExercise = exercise,
-            allExercises = ExerciseDataset.allExercises,
+            allExercises = allExercises,
             onSelectAlternative = { newEx ->
                 val newIsTimed = newEx.isIsometricTimed()
-                val newImpl = if (newEx.allowsMultipleImplements) {
-                    config.targetImplementCount.coerceIn(1, 2)
-                } else 1
+                val profileCap = equipmentSettings.effectiveActiveProfile().maxImplementCountFor(newEx.equipment)
+                val newImpl = newEx.defaultImplementCount(implementCountOverrides[newEx.id], profileCap)
                 val convertedSets = effectiveSets.map { sCfg ->
                     if (newIsTimed) {
                         sCfg.copy(
@@ -1009,10 +1090,18 @@ private fun SelectedExerciseRow(
         ?: 60.0
 
     if (showPlateCalcModal) {
+        val calcImplCount = if (exercise.allowsMultipleImplements) {
+            effectiveSets.firstOrNull { it.setType != SetType.WARMUP }?.targetImplementCount
+                ?: equipmentSettings.effectiveActiveProfile().maxImplementCountFor(exercise.equipment)
+        } else 1
         PlateCalculatorDialog(
             initialWeightKg = currentTopWeight,
             unit = unit,
             language = language,
+            equipmentContext = exercise.equipment,
+            initialImplementCount = calcImplCount,
+            equipmentSettings = equipmentSettings,
+            onSelectProfile = onSelectEquipmentProfile,
             onDismiss = { showPlateCalcModal = false },
             onConfirm = { calculatedWeight ->
                 val targetIdx = effectiveSets.indexOfFirst { it.setType != SetType.WARMUP }
@@ -1039,6 +1128,8 @@ private fun SelectedExerciseRow(
             equipment = exercise.equipment,
             implementCount = targetSet.targetImplementCount,
             language = language,
+            equipmentSettings = equipmentSettings,
+            onSelectEquipmentProfile = onSelectEquipmentProfile,
             onDismiss = {
                 showWeightDialogForSet = false
                 activeDialogSetIndex = null
@@ -1220,6 +1311,7 @@ private fun SelectedExerciseRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .onSizeChanged { onCardMeasured(it.height.toFloat()) }
             .zIndex(if (isDragging) 10f else 0f)
             .graphicsLayer {
                 if (isDragging) {
@@ -1393,7 +1485,7 @@ private fun SelectedExerciseRow(
                                     .padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = if (config.supersetGroupId != null) "SS ${config.supersetGroupId}" else "+ SS",
+                                    text = config.supersetGroupId?.let { s.supersetShortBadge(it) } ?: s.addSupersetButton,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -1405,6 +1497,7 @@ private fun SelectedExerciseRow(
 
                         ExerciseOptionsMenuButton(
                             isSupersetGrouped = config.supersetGroupId != null,
+                            showPlateCalculator = plateCalculatorEnabled,
                             onAddWarmupSets = {
                                 if (!isTimed) {
                                     val warmupConfigs = WarmupSetCalculator
@@ -1428,7 +1521,7 @@ private fun SelectedExerciseRow(
                                 }
                             },
                             onReplaceExercise = { showAlternativesModal = true },
-                            onOpenPlateCalculator = { showPlateCalcModal = true },
+                            onOpenPlateCalculator = { if (plateCalculatorEnabled) showPlateCalcModal = true },
                             onOpenCustomRestTimer = { showCustomRestTimerDialog = true },
                             onToggleSuperset = {
                                 val nextSs = when (config.supersetGroupId) {
@@ -1516,7 +1609,7 @@ private fun SelectedExerciseRow(
                         modifier = Modifier.weight(1.0f).padding(horizontal = 2.dp)
                     )
                     KumaFitText(
-                        text = if (intensityScale == com.bearbones.kumalift.domain.model.IntensityScale.RIR) "RIR" else s.rpeColumnHeader,
+                        text = if (intensityScale == com.bearbones.kumalift.domain.model.IntensityScale.RIR) s.rirColumnHeader else s.rpeColumnHeader,
                         maxLines = 1,
                         minFontSize = 8.sp,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
@@ -1846,7 +1939,7 @@ private fun SelectedExerciseRow(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (config.supersetGroupId != null) "SS ${config.supersetGroupId}" else "+ SS",
+                                text = config.supersetGroupId?.let { s.supersetShortBadge(it) } ?: s.addSupersetButton,
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -1877,7 +1970,7 @@ private fun SelectedExerciseRow(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = s.secondsRestLabel(config.restTimerSeconds),
+                                text = s.routineRestBadgeLabel(config.resolveUniformRestSeconds()),
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -1915,7 +2008,9 @@ private fun ExercisePickerModal(
         MuscleGroup.SHOULDERS to MuscleGroup.SHOULDERS.label(s),
         MuscleGroup.ARMS to MuscleGroup.ARMS.label(s),
         MuscleGroup.CORE to MuscleGroup.CORE.label(s),
-        MuscleGroup.CARDIO to MuscleGroup.CARDIO.label(s)
+        MuscleGroup.FULL_BODY to MuscleGroup.FULL_BODY.label(s),
+        MuscleGroup.CARDIO to MuscleGroup.CARDIO.label(s),
+        MuscleGroup.NECK to MuscleGroup.NECK.label(s)
     )
 
     val filteredList = remember(searchQuery, selectedMuscle, allExercises, s) {
@@ -1926,7 +2021,11 @@ private fun ExercisePickerModal(
                 val matchQuery = searchQuery.isBlank() ||
                         ex.name.contains(searchQuery, ignoreCase = true) ||
                         ex.equipment.label(s).contains(searchQuery, ignoreCase = true) ||
-                        ex.primaryMuscle.label(s).contains(searchQuery, ignoreCase = true)
+                        ex.equipmentDetail.contains(searchQuery, ignoreCase = true) ||
+                        ex.primaryMuscle.label(s).contains(searchQuery, ignoreCase = true) ||
+                        ex.subMuscle.contains(searchQuery, ignoreCase = true) ||
+                        ex.secondaryMuscleDetails.contains(searchQuery, ignoreCase = true) ||
+                        ex.description.contains(searchQuery, ignoreCase = true)
                 val matchMuscle = selectedMuscle == null || ex.primaryMuscle == selectedMuscle
                 matchQuery && matchMuscle
             }
@@ -2021,14 +2120,20 @@ private fun ExercisePickerModal(
                         }
                     )
                     if (searchQuery.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = s.close,
-                            tint = colors.textSecondary,
+                        Box(
                             modifier = Modifier
-                                .size(18.dp)
-                                .clickable { searchQuery = "" }
-                        )
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable { searchQuery = "" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = s.close,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

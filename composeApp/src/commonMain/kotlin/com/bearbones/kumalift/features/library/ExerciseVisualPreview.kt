@@ -40,6 +40,7 @@ import com.bearbones.kumalift.core.designsystem.DarkColors
 import com.bearbones.kumalift.core.designsystem.KumaAnimatedIcon
 import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
 import com.bearbones.kumalift.core.designsystem.kumaScale
 import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.media.ControllableGifPlayer
@@ -67,7 +68,13 @@ fun ExerciseThumbnail(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(colors.textPrimary),
+            .background(
+                if (!exercise.hasLocalCustomMedia && !exercise.thumbnailUrl.isNullOrBlank()) {
+                    Color.White
+                } else {
+                    colors.mediaPlaceholder
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         ExerciseThumbnailMedia(
@@ -106,8 +113,17 @@ fun ExerciseVisualAnimation(
     exercise: Exercise,
     modifier: Modifier = Modifier
 ) {
-    val panelBgColor = getPanelBackgroundColor(exercise.primaryMuscle)
-    var isPlaying by remember { mutableStateOf(true) }
+    val colors = LocalKumaColors.current
+    val isCustomLocal = exercise.hasLocalCustomMedia
+    val hasMediaAsset = !exercise.gifUrl.isNullOrBlank()
+    val showPlaybackToggle = hasMediaAsset && (!isCustomLocal || exercise.hasAnimatedCustomMedia())
+    val panelBgColor = if (isCustomLocal || !hasMediaAsset) {
+        colors.mediaPlaceholder
+    } else {
+        getPanelBackgroundColor(exercise.primaryMuscle)
+    }
+    val reducedMotion = LocalKumaReducedMotion.current
+    var isPlaying by remember(exercise.id, exercise.gifUrl, reducedMotion) { mutableStateOf(!reducedMotion) }
 
     Box(
         modifier = modifier
@@ -116,54 +132,69 @@ fun ExerciseVisualAnimation(
             .background(panelBgColor),
         contentAlignment = Alignment.Center
     ) {
-        // GIF / Thumbnail container composited with BlendMode.Multiply
-        Box(
-            modifier = Modifier
-                .size(180.dp)
-                .drawWithContent {
-                    drawIntoCanvas { canvas ->
-                        val paint = Paint().apply {
-                            blendMode = BlendMode.Multiply
-                        }
-                        canvas.saveLayer(Rect(Offset.Zero, size), paint)
-                        drawContent()
-                        canvas.restore()
-                    }
-                },
-            contentAlignment = Alignment.Center
-        ) {
+        if (isCustomLocal) {
             ControllableGifPlayer(
                 assetPath = exercise.gifUrl,
                 contentDescription = exercise.name,
                 isPlaying = isPlaying,
                 fallbackThumbnailPath = exercise.thumbnailUrl,
-                modifier = Modifier.size(180.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
             )
+        } else {
+            // GIF / Thumbnail container composited with BlendMode.Multiply for white-backed dataset art
+            Box(
+                modifier = Modifier
+                    .size(180.dp)
+                    .drawWithContent {
+                        drawIntoCanvas { canvas ->
+                            val paint = Paint().apply {
+                                blendMode = BlendMode.Multiply
+                            }
+                            canvas.saveLayer(Rect(Offset.Zero, size), paint)
+                            drawContent()
+                            canvas.restore()
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                ControllableGifPlayer(
+                    assetPath = exercise.gifUrl,
+                    contentDescription = exercise.name,
+                    isPlaying = isPlaying,
+                    fallbackThumbnailPath = exercise.thumbnailUrl,
+                    modifier = Modifier.size(180.dp)
+                )
+            }
         }
 
-        val s = com.bearbones.kumalift.core.localization.LocalStrings.current
-        // Minimal Play/Pause button in top-right corner (icon only, semi-transparent white bg, dark icon)
-        val (playBtnInteraction, playBtnScale) = rememberKumaPressScale(targetScale = 0.90f)
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(12.dp)
-                .size(36.dp)
-                .kumaScale(playBtnScale)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.85f))
-                .clickable(
-                    interactionSource = playBtnInteraction,
-                    indication = null
-                ) { isPlaying = !isPlaying },
-            contentAlignment = Alignment.Center
-        ) {
-            KumaAnimatedIcon(
-                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (isPlaying) s.pauseAnimationDesc else s.playAnimationDesc,
-                tint = DarkColors.canvas,
-                modifier = Modifier.size(18.dp)
-            )
+        if (showPlaybackToggle) {
+            val s = com.bearbones.kumalift.core.localization.LocalStrings.current
+            // Minimal Play/Pause button in top-right corner
+            val (playBtnInteraction, playBtnScale) = rememberKumaPressScale(targetScale = 0.90f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .size(36.dp)
+                    .kumaScale(playBtnScale)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.85f))
+                    .border(1.dp, colors.borderStrong, CircleShape)
+                    .clickable(
+                        interactionSource = playBtnInteraction,
+                        indication = null
+                    ) { isPlaying = !isPlaying },
+                contentAlignment = Alignment.Center
+            ) {
+                KumaAnimatedIcon(
+                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) s.pauseAnimationDesc else s.playAnimationDesc,
+                    tint = DarkColors.canvas,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

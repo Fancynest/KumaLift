@@ -1,5 +1,7 @@
 package com.bearbones.kumalift.core.media
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,10 +19,43 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
+import java.io.File
+
+private val customMediaLoaderLock = Any()
+@Volatile
+private var cachedCustomMediaLoader: ImageLoader? = null
+
+internal fun getCustomExerciseMediaImageLoader(context: Context): ImageLoader {
+    cachedCustomMediaLoader?.let { return it }
+    return synchronized(customMediaLoaderLock) {
+        cachedCustomMediaLoader ?: ImageLoader.Builder(context.applicationContext ?: context)
+            .components {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    add(ImageDecoderDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
+            }
+            .crossfade(false)
+            .build()
+            .also { cachedCustomMediaLoader = it }
+    }
+}
+
+internal fun resolveLocalMediaFile(assetPath: String?): File? {
+    val raw = assetPath?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    if (CustomExerciseMediaValidator.isBuiltInAssetPath(raw)) return null
+    val cleanPath = raw.removePrefix("file://")
+    val file = File(cleanPath)
+    return if (file.isAbsolute && file.isFile && file.length() > 0L) file else null
+}
 
 @Composable
 actual fun ExerciseThumbnailMedia(
@@ -34,6 +69,34 @@ actual fun ExerciseThumbnailMedia(
     }
 
     val context = LocalContext.current
+    val placeholderColor = LocalKumaColors.current.mediaPlaceholder
+    val localFile = remember(assetPath) { resolveLocalMediaFile(assetPath) }
+
+    if (localFile != null) {
+        val imageLoader = remember(context) { getCustomExerciseMediaImageLoader(context) }
+        val localRequest = remember(localFile.absolutePath, localFile.lastModified()) {
+            ImageRequest.Builder(context)
+                .data(localFile)
+                .crossfade(false)
+                .build()
+        }
+        AsyncImage(
+            model = localRequest,
+            imageLoader = imageLoader,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+            placeholder = remember(placeholderColor) { ColorPainter(placeholderColor) },
+            error = remember(placeholderColor) { ColorPainter(placeholderColor) }
+        )
+        return
+    }
+
+    if (!CustomExerciseMediaValidator.isBuiltInAssetPath(assetPath)) {
+        ThumbnailFallback(modifier)
+        return
+    }
+
     val normalizedPath = assetPath.removePrefix("/")
     val assetUri = "file:///android_asset/$normalizedPath"
 
@@ -47,7 +110,6 @@ actual fun ExerciseThumbnailMedia(
             .build()
     }
 
-    val placeholderColor = LocalKumaColors.current.mediaPlaceholder
     AsyncImage(
         model = imageRequest,
         contentDescription = contentDescription,

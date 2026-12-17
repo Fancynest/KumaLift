@@ -2,8 +2,10 @@ package com.bearbones.kumalift.core.media
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -20,15 +22,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import com.bearbones.kumalift.core.designsystem.KumaColors
+import com.bearbones.kumalift.core.designsystem.KumaLoadingIndicator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
@@ -46,6 +53,20 @@ actual fun ControllableGifPlayer(
     }
 
     val context = LocalContext.current
+    val localFile = remember(assetPath) { resolveLocalMediaFile(assetPath) }
+    if (localFile != null) {
+        LocalCustomMediaPlayer(
+            file = localFile,
+            contentDescription = contentDescription,
+            isPlaying = isPlaying,
+            modifier = modifier
+        )
+        return
+    }
+    if (!CustomExerciseMediaValidator.isBuiltInAssetPath(assetPath)) {
+        GifFallback(modifier)
+        return
+    }
     var loadedSprite by remember(assetPath) { mutableStateOf<SpriteAnimation?>(null) }
     var loadedGif by remember(assetPath) { mutableStateOf<DecodedGif?>(null) }
     var isLoading by remember(assetPath) { mutableStateOf(true) }
@@ -269,4 +290,60 @@ actual fun ControllableGifPlayer(
     } else {
         GifFallback(modifier)
     }
+}
+
+@Composable
+private fun LocalCustomMediaPlayer(
+    file: File,
+    contentDescription: String?,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) { getCustomExerciseMediaImageLoader(context) }
+    var animatableDrawable by remember(file.absolutePath, file.lastModified()) {
+        mutableStateOf<Animatable?>(null)
+    }
+
+    LaunchedEffect(animatableDrawable, isPlaying) {
+        animatableDrawable?.let { drawable ->
+            if (isPlaying) drawable.start() else drawable.stop()
+        }
+    }
+
+    val request = remember(file.absolutePath, file.lastModified()) {
+        ImageRequest.Builder(context)
+            .data(file)
+            .crossfade(false)
+            .build()
+    }
+
+    SubcomposeAsyncImage(
+        model = request,
+        imageLoader = imageLoader,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        modifier = modifier,
+        onSuccess = { state ->
+            val anim = state.result.drawable as? Animatable
+            animatableDrawable = anim
+            if (anim != null) {
+                if (isPlaying) anim.start() else anim.stop()
+            }
+        },
+        loading = {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                KumaLoadingIndicator(
+                    size = 64.dp,
+                    contentDescription = contentDescription
+                )
+            }
+        },
+        error = {
+            GifFallback(Modifier.fillMaxSize())
+        }
+    )
 }

@@ -75,7 +75,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 private fun formatWeightDisplay(weight: Double, language: AppLanguage): String =
-    NumberFormatUtils.formatDecimal(weight, language, 2, trimTrailingZeros = true)
+    NumberFormatUtils.formatDecimal(weight, language, 3, trimTrailingZeros = true)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

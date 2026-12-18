@@ -543,6 +543,53 @@ private fun PlateStockSection(
     val colors = LocalKumaColors.current
     val plates = activeProfile.platesForEquipment(unit, isDumbbell)
     val defaultWeights = if (isLb) DEFAULT_IMPERIAL_PLATE_WEIGHTS else DEFAULT_METRIC_PLATE_WEIGHTS
+    var pendingDeletePlateWeight by remember { mutableStateOf<Double?>(null) }
+
+    pendingDeletePlateWeight?.let { targetWeight ->
+        val wText = "${NumberFormatUtils.formatDecimal(targetWeight, language, 3, trimTrailingZeros = true)} $unitLabel"
+        KumaAlertDialog(
+            onDismissRequest = { pendingDeletePlateWeight = null },
+            containerColor = KumaColors.SurfaceContainerLow,
+            title = {
+                Text(
+                    text = strings.removeCustomPlateDesc,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                )
+            },
+            text = {
+                Text(
+                    text = wText,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = colors.textSecondary)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        settingsRepository.updateActiveEquipmentProfile { p ->
+                            val remaining = p.platesForEquipment(unit, isDumbbell)
+                                .filterNot { abs(it.weight - targetWeight) < 0.001 }
+                            withUnitPlatesUpdated(p, unit, isDumbbell, remaining)
+                        }
+                        pendingDeletePlateWeight = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.error,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(strings.delete)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePlateWeight = null }) {
+                    Text(strings.cancel, color = colors.textSecondary)
+                }
+            }
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -690,13 +737,7 @@ private fun PlateStockSection(
                             language = language,
                             strings = strings,
                             onRemoveCustomPlate = if (isCustomPlate) {
-                                {
-                                    settingsRepository.updateActiveEquipmentProfile { p ->
-                                        val remaining = p.platesForEquipment(unit, isDumbbell)
-                                            .filterNot { abs(it.weight - plateItem.weight) < 0.001 }
-                                        withUnitPlatesUpdated(p, unit, isDumbbell, remaining)
-                                    }
-                                }
+                                { pendingDeletePlateWeight = plateItem.weight }
                             } else null,
                             onDecrement = {
                                 updatePlateStock(settingsRepository, unit, isDumbbell, plateItem.weight) { p ->
@@ -1041,10 +1082,8 @@ private fun PlateInventoryRow(
             confirmValueChange = { value ->
                 if (value == SwipeToDismissBoxValue.EndToStart) {
                     onRemoveCustomPlate()
-                    true
-                } else {
-                    false
                 }
+                false
             }
         )
         SwipeToDismissBox(

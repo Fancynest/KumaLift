@@ -1688,6 +1688,11 @@ interface AppStrings {
     val resistanceBandTensionLabel: String
     val customBandDialogTitle: String
     val removeCustomBandDesc: String
+    val autoModeLabel: String
+    val customModeLabel: String
+    val leftSideLabel: String
+    val rightSideLabel: String
+    val tapPlateToAddHint: String
     fun stockPairsUsage(used: Int, maxPairs: Int): String
     val stockUnlimitedLabel: String
     fun countPerSideFormat(count: Int): String

@@ -174,6 +174,10 @@ fun PlateCalculatorDialog(
 
     var isUnloadedReplay by remember { mutableStateOf(false) }
     var showProfilePicker by remember { mutableStateOf(false) }
+    var isCustomPlateMode by remember(activeProfile.id, unit) { mutableStateOf(false) }
+    var selectedSideIndex by remember { mutableStateOf(0) }
+    var customLeftPlates by remember(activeProfile.id, unit) { mutableStateOf<List<Double>>(emptyList()) }
+    var customRightPlates by remember(activeProfile.id, unit) { mutableStateOf<List<Double>>(emptyList()) }
 
     val plateInventory = remember(activeProfile, unit, isDbSelected) {
         activeProfile.platesForEquipment(unit, isDumbbell = isDbSelected)
@@ -204,8 +208,27 @@ fun PlateCalculatorDialog(
         }
     }
 
-    val visualPlates = remember(calcResult.platesPerSide, isUnloadedReplay) {
-        if (isUnloadedReplay) emptyList() else calcResult.platesPerSide
+    val customTotalWeight = activeBarWeight + customLeftPlates.sum() + customRightPlates.sum()
+    val effectiveSaveWeight = if (isCustomPlateMode) customTotalWeight else calcResult.totalCalculatedWeightKg
+
+    val visualPlates = remember(calcResult.platesPerSide, isUnloadedReplay, isCustomPlateMode, customLeftPlates, customRightPlates, selectedSideIndex) {
+        if (isUnloadedReplay) {
+            emptyList()
+        } else if (isCustomPlateMode) {
+            val side = if (selectedSideIndex == 0) customLeftPlates else customRightPlates
+            side.groupingBy { (it * 1000.0).toInt() }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.key }
+                .map { (scaled, cnt) ->
+                    com.bearbones.kumalift.domain.model.PlateCount(
+                        weightKg = scaled / 1000.0,
+                        countPerSide = cnt
+                    )
+                }
+        } else {
+            calcResult.platesPerSide
+        }
     }
 
     val quickWeights = remember(isDbSelected, isLb, activeBarWeight) {
@@ -284,6 +307,40 @@ fun PlateCalculatorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(false to s.autoModeLabel, true to s.customModeLabel).forEach { (mode, label) ->
+                        val isSel = isCustomPlateMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSel) colors.surfaceVariant else Color.Transparent)
+                                .clickable {
+                                    isUnloadedReplay = false
+                                    isCustomPlateMode = mode
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSel) colors.accentText else colors.textSecondary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                if (!isCustomPlateMode) {
                 // Clean Target Weight Control + Flat Preset Pills
                 KumaCard(
                     backgroundColor = KumaColors.SurfaceContainer,
@@ -416,6 +473,137 @@ fun PlateCalculatorDialog(
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 color = fg,
+                                                fontFeatureSettings = "tnum"
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                } else {
+                    KumaCard(
+                        backgroundColor = KumaColors.SurfaceContainer,
+                        borderColor = Color.Transparent,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${formatWeightDisplay(customTotalWeight, language)} $unitLabel",
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.accentText,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surface)
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    listOf(0 to s.leftSideLabel, 1 to s.rightSideLabel).forEach { (idx, label) ->
+                                        val isSel = selectedSideIndex == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (isSel) colors.surfaceVariant else Color.Transparent)
+                                                .clickable { selectedSideIndex = idx }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isSel) colors.accentText else colors.textSecondary
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val activeSidePlates = if (selectedSideIndex == 0) customLeftPlates else customRightPlates
+                            if (activeSidePlates.isEmpty()) {
+                                Text(
+                                    text = s.tapPlateToAddHint,
+                                    style = MaterialTheme.typography.labelSmall.copy(color = colors.textSubtle)
+                                )
+                            } else {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    activeSidePlates.forEachIndexed { pIdx, w ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(PillShape)
+                                                .background(colors.accentTint)
+                                                .clickable {
+                                                    if (selectedSideIndex == 0) {
+                                                        customLeftPlates = customLeftPlates.toMutableList().apply { removeAt(pIdx) }
+                                                    } else {
+                                                        customRightPlates = customRightPlates.toMutableList().apply { removeAt(pIdx) }
+                                                    }
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${formatWeightDisplay(w, language)} $unitLabel ×",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.accentTextOnTint,
+                                                    fontFeatureSettings = "tnum"
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                plateInventory.filter { it.enabled && (it.maxPairs == null || it.maxPairs > 0) }.forEach { plateItem ->
+                                    val totalPieces = if (plateItem.maxPairs == null) Int.MAX_VALUE else (plateItem.maxPairs * 2) / effectiveHandles
+                                    val usedPieces = customLeftPlates.count { abs(it - plateItem.weight) < 0.0001 } +
+                                        customRightPlates.count { abs(it - plateItem.weight) < 0.0001 }
+                                    val remaining = (totalPieces - usedPieces).coerceAtLeast(0)
+                                    val canAdd = remaining > 0
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (canAdd) colors.surfaceVariant else colors.surfaceVariant.copy(alpha = 0.35f))
+                                            .clickable(enabled = canAdd) {
+                                                if (selectedSideIndex == 0) {
+                                                    customLeftPlates = customLeftPlates + plateItem.weight
+                                                } else {
+                                                    customRightPlates = customRightPlates + plateItem.weight
+                                                }
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = "+ ${formatWeightDisplay(plateItem.weight, language)} $unitLabel",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (canAdd) colors.textPrimary else colors.textSubtle,
                                                 fontFeatureSettings = "tnum"
                                             )
                                         )
@@ -726,7 +914,7 @@ fun PlateCalculatorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onConfirm(UnitConverters.toStorageWeightKg(calcResult.totalCalculatedWeightKg, unit))
+                    onConfirm(UnitConverters.toStorageWeightKg(effectiveSaveWeight, unit))
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -736,7 +924,7 @@ fun PlateCalculatorDialog(
                 shape = PillShape
             ) {
                 Text(
-                    text = "${s.save} (${formatWeightDisplay(calcResult.totalCalculatedWeightKg, language)} $unitLabel)",
+                    text = "${s.save} (${formatWeightDisplay(effectiveSaveWeight, language)} $unitLabel)",
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,

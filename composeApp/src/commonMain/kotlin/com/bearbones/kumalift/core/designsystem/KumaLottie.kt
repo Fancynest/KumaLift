@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -42,7 +43,10 @@ enum class KumaLottieAsset(
     CHECKMARK("lottie/kuma_check.json", defaultLoop = false, restProgress = 1f),
     PR_BURST("lottie/kuma_pr_burst.json", defaultLoop = false, restProgress = 1f),
     LOADING("lottie/kuma_loading.json", defaultLoop = true, restProgress = 0f),
-    ONBOARDING_HERO("lottie/kuma_onboarding_hero.json", defaultLoop = false, restProgress = 1f),
+    ONBOARDING_LANGUAGE("lottie/kuma_onboarding_lang.json", defaultLoop = false, restProgress = 1f),
+    ONBOARDING_GOAL("lottie/kuma_onboarding_goal.json", defaultLoop = false, restProgress = 1f),
+    ONBOARDING_DAYS("lottie/kuma_onboarding_days.json", defaultLoop = false, restProgress = 1f),
+    ONBOARDING_LEVEL("lottie/kuma_onboarding_level.json", defaultLoop = false, restProgress = 1f),
     REST_BREATH("lottie/kuma_rest_breath.json", defaultLoop = true, restProgress = 0f),
     STREAK_PAWS("lottie/kuma_streak_paws.json", defaultLoop = false, restProgress = 1f),
     TIER_BADGE("lottie/kuma_tier_badge.json", defaultLoop = false, restProgress = 1f),
@@ -224,8 +228,20 @@ internal fun KumaLottieFallback(
             Spacer(modifier = Modifier.size(0.dp).kumaLottieSemantics(contentDescription))
         }
 
-        KumaLottieAsset.ONBOARDING_HERO -> {
-            StaticBearEmblem(modifier = semanticsModifier, colors = colors)
+        KumaLottieAsset.ONBOARDING_LANGUAGE -> {
+            StaticOnboardingLanguageEmblem(modifier = semanticsModifier, colors = colors)
+        }
+
+        KumaLottieAsset.ONBOARDING_GOAL -> {
+            StaticOnboardingGoalEmblem(modifier = semanticsModifier, colors = colors)
+        }
+
+        KumaLottieAsset.ONBOARDING_DAYS -> {
+            StaticOnboardingDaysEmblem(modifier = semanticsModifier, colors = colors)
+        }
+
+        KumaLottieAsset.ONBOARDING_LEVEL -> {
+            StaticOnboardingLevelEmblem(modifier = semanticsModifier, colors = colors)
         }
 
         KumaLottieAsset.TIER_BADGE -> {
@@ -455,48 +471,151 @@ private fun StaticBarbellEmblem(
 }
 
 @Composable
-private fun StaticBearEmblem(
+private fun StaticOnboardingLanguageEmblem(
     modifier: Modifier,
     colors: KumaColors
 ) {
-    val contrastInk = if (colors.isDark) colors.onAccentFill else colors.textPrimary
-    val muzzleTint = if (colors.isDark) colors.textPrimary else colors.surface
+    val borderStroke = if (colors.isDark) colors.surfaceBright else colors.border
+    val editorialAccent = if (colors.isDark) colors.accentFill else colors.accentChart
+    Canvas(modifier = modifier) {
+        val s = size.minDimension / 240f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(colors.surfaceVariant, radius = 84f * s, center = center)
+        drawCircle(borderStroke, radius = 84f * s, center = center, style = Stroke(width = 2.8f * s))
+        rotate(degrees = -14f, pivot = center) {
+            val r = 56f * s
+            val meridianW = r * 1.08f
+            val meridianLeft = Offset(center.x - meridianW / 2f, center.y - r)
+            val meridianSize = Size(meridianW, r * 2f)
+            drawCircle(colors.textPrimary, radius = r, center = center, style = Stroke(width = 4.4f * s))
+            drawLine(colors.textPrimary.copy(alpha = 0.65f), Offset(center.x - r, center.y), Offset(center.x + r, center.y), strokeWidth = 3f * s)
+            drawLine(colors.textPrimary.copy(alpha = 0.32f), Offset(center.x, center.y - r), Offset(center.x, center.y + r), strokeWidth = 2.4f * s)
+            drawArc(colors.textPrimary.copy(alpha = 0.68f), 90f, 180f, false, meridianLeft, meridianSize, style = Stroke(width = 3f * s, cap = StrokeCap.Round))
+            drawArc(editorialAccent, -90f, 180f, false, meridianLeft, meridianSize, style = Stroke(width = 5.2f * s, cap = StrokeCap.Round))
+            val dotCenter = Offset(center.x + r * 0.54f, center.y)
+            drawCircle(editorialAccent, radius = 7.5f * s, center = dotCenter)
+            drawCircle(colors.textPrimary, radius = 3f * s, center = dotCenter)
+        }
+    }
+}
+
+@Composable
+private fun StaticOnboardingGoalEmblem(
+    modifier: Modifier,
+    colors: KumaColors
+) {
+    val borderStroke = if (colors.isDark) colors.surfaceBright else colors.border
+    val editorialAccent = if (colors.isDark) colors.accentFill else colors.accentChart
+    Canvas(modifier = modifier) {
+        val s = size.minDimension / 240f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(colors.surfaceVariant, radius = 82f * s, center = center)
+        drawCircle(borderStroke, radius = 82f * s, center = center, style = Stroke(width = 2.8f * s))
+        drawCircle(colors.textPrimary.copy(alpha = 0.42f), radius = 58f * s, center = center, style = Stroke(width = 2.8f * s))
+        drawCircle(editorialAccent, radius = 38f * s, center = center, style = Stroke(width = 5f * s))
+        for (deg in listOf(0f, 90f, 180f, 270f)) {
+            rotate(degrees = deg, pivot = center) {
+                drawLine(colors.textPrimary, Offset(center.x + 48f * s, center.y), Offset(center.x + 60f * s, center.y), strokeWidth = 3.8f * s, cap = StrokeCap.Round)
+            }
+        }
+        rotate(degrees = 45f, pivot = center) {
+            drawRoundRect(
+                color = editorialAccent,
+                topLeft = Offset(center.x - 16f * s, center.y - 16f * s),
+                size = Size(32f * s, 32f * s),
+                cornerRadius = CornerRadius(7f * s, 7f * s)
+            )
+        }
+        val chev = Path().apply {
+            moveTo(center.x - 8.5f * s, center.y + 4f * s)
+            lineTo(center.x, center.y - 5f * s)
+            lineTo(center.x + 8.5f * s, center.y + 4f * s)
+        }
+        drawPath(chev, colors.textPrimary, style = Stroke(width = 3.6f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+private fun StaticOnboardingDaysEmblem(
+    modifier: Modifier,
+    colors: KumaColors
+) {
+    val borderStroke = if (colors.isDark) colors.surfaceBright else colors.border
+    val editorialAccent = if (colors.isDark) colors.accentFill else colors.accentChart
     Canvas(modifier = modifier) {
         val s = size.minDimension / 240f
         val ox = (size.width - 240f * s) / 2f
         val oy = (size.height - 240f * s) / 2f
         fun p(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
 
-        // Ears
-        drawCircle(colors.accentFill, radius = 24f * s, center = p(64f, 64f))
-        drawCircle(colors.accentFill, radius = 24f * s, center = p(176f, 64f))
-        drawCircle(contrastInk, radius = 12f * s, center = p(66f, 66f))
-        drawCircle(contrastInk, radius = 12f * s, center = p(174f, 66f))
+        val cardCorner = CornerRadius(28f * s, 28f * s)
+        drawRoundRect(colors.surfaceVariant, topLeft = p(25f, 60f), size = Size(190f * s, 120f * s), cornerRadius = cardCorner)
+        drawRoundRect(borderStroke, topLeft = p(24f, 59f), size = Size(192f * s, 122f * s), cornerRadius = cardCorner, style = Stroke(width = 2.8f * s))
+        val arcPath = Path().apply {
+            moveTo(ox + 54f * s, oy + 102f * s)
+            cubicTo(ox + 96f * s, oy + 74f * s, ox + 144f * s, oy + 74f * s, ox + 186f * s, oy + 102f * s)
+        }
+        drawPath(arcPath, editorialAccent, style = Stroke(width = 4f * s, cap = StrokeCap.Round))
+        drawCircle(colors.textPrimary, radius = 4.5f * s, center = p(186f, 102f))
+        drawLine(borderStroke, p(50f, 138f), p(190f, 138f), strokeWidth = 2.2f * s, cap = StrokeCap.Round)
+        val activeDays = setOf(0, 2, 4, 5)
+        for (idx in 0 until 7) {
+            val cx = 54f + idx * 22f
+            if (idx in activeDays) {
+                drawRoundRect(
+                    color = editorialAccent,
+                    topLeft = p(cx - 5.75f, 138f - 14.5f),
+                    size = Size(11.5f * s, 29f * s),
+                    cornerRadius = CornerRadius(5.75f * s, 5.75f * s)
+                )
+            } else {
+                drawCircle(colors.textSecondary.copy(alpha = 0.55f), radius = 4.75f * s, center = p(cx, 138f))
+            }
+        }
+    }
+}
 
-        // Rounded head
-        drawOval(
-            color = colors.accentFill,
-            topLeft = p(36f, 46f),
-            size = Size(168f * s, 152f * s)
+@Composable
+private fun StaticOnboardingLevelEmblem(
+    modifier: Modifier,
+    colors: KumaColors
+) {
+    val borderStroke = if (colors.isDark) colors.surfaceBright else colors.border
+    val editorialAccent = if (colors.isDark) colors.accentFill else colors.accentChart
+    Canvas(modifier = modifier) {
+        val s = size.minDimension / 240f
+        val ox = (size.width - 240f * s) / 2f
+        val oy = (size.height - 240f * s) / 2f
+        fun p(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
+
+        val cardCorner = CornerRadius(34f * s, 34f * s)
+        drawRoundRect(colors.surfaceVariant, topLeft = p(34f, 34f), size = Size(172f * s, 172f * s), cornerRadius = cardCorner)
+        drawRoundRect(borderStroke, topLeft = p(33f, 33f), size = Size(174f * s, 174f * s), cornerRadius = cardCorner, style = Stroke(width = 2.8f * s))
+
+        val chevrons = listOf(
+            Triple(142f, 50f to 24f, 6.5f to colors.textPrimary.copy(alpha = 0.38f)),
+            Triple(112f, 42f to 22f, 7.5f to colors.textPrimary.copy(alpha = 0.90f)),
+            Triple(84f, 34f to 20f, 8.5f to editorialAccent)
         )
-        // Contrasting muzzle oval
-        drawOval(
-            color = muzzleTint,
-            topLeft = p(86f, 120f),
-            size = Size(68f * s, 68f * s)
-        )
-        // Brows
-        drawLine(contrastInk, p(64f, 93f), p(95f, 100f), strokeWidth = 5.5f * s, cap = StrokeCap.Round)
-        drawLine(contrastInk, p(176f, 93f), p(145f, 100f), strokeWidth = 5.5f * s, cap = StrokeCap.Round)
-        // Eyes
-        drawOval(contrastInk, topLeft = p(72.5f, 101.5f), size = Size(17f * s, 19f * s))
-        drawOval(contrastInk, topLeft = p(150.5f, 101.5f), size = Size(17f * s, 19f * s))
-        drawCircle(muzzleTint, radius = 2.6f * s, center = p(83.8f, 108.2f))
-        drawCircle(muzzleTint, radius = 2.6f * s, center = p(161.8f, 108.2f))
-        // Nose & composed mouth
-        drawOval(contrastInk, topLeft = p(103f, 131f), size = Size(34f * s, 24f * s))
-        drawLine(contrastInk, p(120f, 153f), p(120f, 169f), strokeWidth = 5f * s, cap = StrokeCap.Round)
-        drawLine(contrastInk, p(107f, 169f), p(133f, 169f), strokeWidth = 5f * s, cap = StrokeCap.Round)
+        for ((yt, dims, strokeSpec) in chevrons) {
+            val (hw, dh) = dims
+            val (sw, col) = strokeSpec
+            val path = Path().apply {
+                moveTo(ox + (120f - hw) * s, oy + (yt + dh) * s)
+                lineTo(ox + 120f * s, oy + yt * s)
+                lineTo(ox + (120f + hw) * s, oy + (yt + dh) * s)
+            }
+            drawPath(path, col, style = Stroke(width = sw * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        val keystone = p(120f, 68f)
+        rotate(degrees = 45f, pivot = keystone) {
+            drawRoundRect(
+                color = editorialAccent,
+                topLeft = Offset(keystone.x - 6.5f * s, keystone.y - 6.5f * s),
+                size = Size(13f * s, 13f * s),
+                cornerRadius = CornerRadius(3f * s, 3f * s)
+            )
+        }
     }
 }
 

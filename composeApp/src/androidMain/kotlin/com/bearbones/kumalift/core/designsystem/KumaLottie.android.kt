@@ -137,7 +137,6 @@ private fun rememberKumaDynamicProperties(
     val editorialAccent = (if (colors.isDark) colors.accentFill else colors.accentChart).toArgb()
     val onAccent = colors.onAccentFill.toArgb()
     val contrastInk = if (colors.isDark) onAccent else colors.textPrimary.toArgb()
-    val muzzle = if (colors.isDark) colors.textPrimary.toArgb() else colors.surface.toArgb()
     val steel = colors.textPrimary.toArgb()
     val canvas = colors.canvas.toArgb()
     val surface = colors.surfaceVariant.toArgb()
@@ -145,7 +144,7 @@ private fun rememberKumaDynamicProperties(
     val text = colors.textPrimary.toArgb()
     val muted = colors.textSecondary.toArgb()
 
-    return key(asset, accent, editorialAccent, onAccent, contrastInk, muzzle, steel, canvas, surface, border, text, muted) {
+    return key(asset, accent, editorialAccent, onAccent, contrastInk, steel, canvas, surface, border, text, muted) {
         val list = buildList<LottieDynamicProperty<*>> {
             when (asset) {
                 KumaLottieAsset.CHECKMARK -> {
@@ -168,17 +167,6 @@ private fun rememberKumaDynamicProperties(
                     add(rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, canvas, "**", "kuma_canvas_stroke"))
                 }
 
-                KumaLottieAsset.ONBOARDING_HERO -> {
-                    add(rememberLottieDynamicProperty(LottieProperty.COLOR, editorialAccent, "**", "kuma_accent_fill"))
-                    add(rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, editorialAccent, "**", "kuma_accent_stroke"))
-                    add(rememberLottieDynamicProperty(LottieProperty.COLOR, contrastInk, "**", "kuma_on_accent_fill"))
-                    add(rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, contrastInk, "**", "kuma_on_accent_stroke"))
-                    add(rememberLottieDynamicProperty(LottieProperty.COLOR, muzzle, "**", "kuma_muzzle_fill"))
-                    add(rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, muzzle, "**", "kuma_muzzle_stroke"))
-                    add(rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, steel, "**", "kuma_steel_stroke"))
-                    add(rememberLottieDynamicProperty(LottieProperty.COLOR, canvas, "**", "kuma_canvas_fill"))
-                }
-
                 KumaLottieAsset.REST_BREATH -> {
                     add(rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, accent, "**", "kuma_accent_stroke"))
                 }
@@ -193,6 +181,10 @@ private fun rememberKumaDynamicProperties(
                     add(rememberLottieDynamicProperty(LottieProperty.STROKE_COLOR, contrastInk, "**", "kuma_on_accent_stroke"))
                 }
 
+                KumaLottieAsset.ONBOARDING_LANGUAGE,
+                KumaLottieAsset.ONBOARDING_GOAL,
+                KumaLottieAsset.ONBOARDING_DAYS,
+                KumaLottieAsset.ONBOARDING_LEVEL,
                 KumaLottieAsset.WORKOUT_COMPLETE,
                 KumaLottieAsset.AI_THINKING,
                 KumaLottieAsset.AI_HERO,

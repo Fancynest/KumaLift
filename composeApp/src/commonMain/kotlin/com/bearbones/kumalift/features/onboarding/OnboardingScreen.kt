@@ -304,20 +304,8 @@ fun OnboardingScreen(
             ) {
                 when (animatedStep) {
                     1 -> {
-                        // Step 1: Brand Hero + Language Picker
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            KumaLottie(
-                                asset = KumaLottieAsset.ONBOARDING_HERO,
-                                modifier = Modifier.size(124.dp),
-                                isPlaying = true,
-                                loop = false
-                            )
-                        }
+                        // Step 1: Language Calibration Hero + Language Picker
+                        OnboardingStepHero(asset = KumaLottieAsset.ONBOARDING_LANGUAGE)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = s.onboardingStepLanguage,
@@ -399,7 +387,8 @@ fun OnboardingScreen(
                     }
 
                     2 -> {
-                        // Step 2: Training Goal
+                        // Step 2: Training Goal Hero + Goal Picker
+                        OnboardingStepHero(asset = KumaLottieAsset.ONBOARDING_GOAL, size = 88.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = s.onboardingStepGoal,
@@ -526,7 +515,8 @@ fun OnboardingScreen(
                     }
 
                     3 -> {
-                        // Step 3: Training Days
+                        // Step 3: Weekly Cadence Hero + Training Days
+                        OnboardingStepHero(asset = KumaLottieAsset.ONBOARDING_DAYS)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = s.onboardingStepDays,
@@ -631,7 +621,8 @@ fun OnboardingScreen(
                     }
 
                     4 -> {
-                        // Step 4: Experience & Completion
+                        // Step 4: Experience Rank Hero + Experience & Completion
+                        OnboardingStepHero(asset = KumaLottieAsset.ONBOARDING_LEVEL)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = s.onboardingStepExp,
@@ -719,5 +710,25 @@ fun OnboardingScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OnboardingStepHero(
+    asset: KumaLottieAsset,
+    size: androidx.compose.ui.unit.Dp = 116.dp
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        KumaLottie(
+            asset = asset,
+            modifier = Modifier.size(size),
+            isPlaying = true,
+            loop = false
+        )
     }
 }

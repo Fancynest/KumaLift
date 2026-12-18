@@ -65,22 +65,29 @@ class KumaLottieAssetTests {
     }
 
     @Test
-    fun onboardingHeroAssetFollowsConstraintsAndTokenKeys() {
-        val bearAllowed = setOf(
+    fun onboardingStepAssetsFollowConstraintsAndEditorialTokens() {
+        val editorialAllowed = setOf(
+            "kuma_surface_fill",
+            "kuma_border_stroke",
             "kuma_accent_fill",
             "kuma_accent_stroke",
-            "kuma_on_accent_fill",
-            "kuma_on_accent_stroke",
-            "kuma_muzzle_fill",
-            "kuma_muzzle_stroke",
-            "kuma_steel_stroke"
+            "kuma_text_fill",
+            "kuma_text_stroke",
+            "kuma_muted_fill"
         )
-        val heroTokens = assertAssetValid(KumaLottieAsset.ONBOARDING_HERO)
-        assertTrue("kuma_accent_fill" in heroTokens, "Expected kuma_accent_fill in ONBOARDING_HERO")
-        assertTrue("kuma_accent_stroke" in heroTokens, "Expected kuma_accent_stroke in ONBOARDING_HERO wireframe")
-        assertTrue("kuma_steel_stroke" in heroTokens, "Expected high-contrast kuma_steel_stroke in ONBOARDING_HERO wireframe")
-        assertTrue("kuma_muzzle_fill" in heroTokens, "Expected kuma_muzzle_fill in ONBOARDING_HERO")
-        assertTrue(heroTokens.all { it in bearAllowed }, "Unexpected token in ONBOARDING_HERO: $heroTokens")
+        val onboardingSpecs = listOf(
+            KumaLottieAsset.ONBOARDING_LANGUAGE to setOf("kuma_surface_fill", "kuma_accent_fill", "kuma_accent_stroke", "kuma_text_stroke"),
+            KumaLottieAsset.ONBOARDING_GOAL to setOf("kuma_surface_fill", "kuma_accent_fill", "kuma_accent_stroke", "kuma_text_stroke"),
+            KumaLottieAsset.ONBOARDING_DAYS to setOf("kuma_surface_fill", "kuma_accent_fill", "kuma_accent_stroke", "kuma_text_fill"),
+            KumaLottieAsset.ONBOARDING_LEVEL to setOf("kuma_surface_fill", "kuma_accent_fill", "kuma_accent_stroke", "kuma_text_stroke")
+        )
+        for ((asset, required) in onboardingSpecs) {
+            val tokens = assertAssetValid(asset)
+            for (req in required) {
+                assertTrue(req in tokens, "Expected $req in ${asset.name}, got $tokens")
+            }
+            assertTrue(tokens.all { it in editorialAllowed }, "Unexpected token in ${asset.name}: $tokens")
+        }
     }
 
     @Test

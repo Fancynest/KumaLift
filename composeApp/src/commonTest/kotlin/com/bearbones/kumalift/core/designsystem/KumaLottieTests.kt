@@ -30,7 +30,7 @@ class KumaLottieTests {
     @Test
     fun assetCatalogPathsAreDistinctAndFollowConvention() {
         val entries = KumaLottieAsset.entries
-        assertEquals(12, entries.size)
+        assertEquals(15, entries.size)
         assertEquals(entries.size, entries.map { it.assetPath }.toSet().size)
         entries.forEach { asset ->
             assertTrue(asset.assetPath.startsWith("lottie/kuma_"), "Unexpected prefix for ${asset.assetPath}")
@@ -54,6 +54,10 @@ class KumaLottieTests {
             }
         }
         assertEquals(1f, KumaLottieAsset.CHECKMARK.restProgress)
+        assertEquals(1f, KumaLottieAsset.ONBOARDING_LANGUAGE.restProgress)
+        assertEquals(1f, KumaLottieAsset.ONBOARDING_GOAL.restProgress)
+        assertEquals(1f, KumaLottieAsset.ONBOARDING_DAYS.restProgress)
+        assertEquals(1f, KumaLottieAsset.ONBOARDING_LEVEL.restProgress)
         assertEquals(1f, KumaLottieAsset.WORKOUT_COMPLETE.restProgress)
         assertEquals(1f, KumaLottieAsset.AI_HERO.restProgress)
         assertEquals(1f, KumaLottieAsset.PHOTOS_EMPTY.restProgress)

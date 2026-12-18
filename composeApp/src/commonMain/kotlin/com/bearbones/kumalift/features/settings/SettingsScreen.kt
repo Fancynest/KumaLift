@@ -653,6 +653,13 @@ private fun ProfileSettingsPage(
             restore = { name -> TrainingGoal.entries.firstOrNull { it.name == name } }
         )
     ) { mutableStateOf<TrainingGoal?>(settings.profile.goal) }
+    var selectedExperience by rememberSaveable(
+        settings.profile.experienceLevel,
+        stateSaver = Saver(
+            save = { it?.name ?: "" },
+            restore = { name -> ExperienceLevel.entries.firstOrNull { it.name == name } }
+        )
+    ) { mutableStateOf<ExperienceLevel?>(settings.profile.experienceLevel) }
     var showScheduleModal by rememberSaveable { mutableStateOf(false) }
     var bwInput by rememberSaveable(settings.profile.bodyweightKg, settings.units.weightUnit) {
         mutableStateOf(
@@ -786,6 +793,7 @@ private fun ProfileSettingsPage(
                                     birthYear = resolvedBirthYear,
                                     sex = selectedSex,
                                     goal = selectedGoal,
+                                    experienceLevel = selectedExperience,
                                     bodyweightKg = parsedBwKg,
                                     heightCm = parsedHtCm
                                 )
@@ -1048,6 +1056,73 @@ private fun ProfileSettingsPage(
                                             color = if (isSelected) colors.onAccentFill else colors.textPrimary
                                         )
                                     )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.onAccentFill,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Experience Level Section
+                item {
+                    HairlineDivider(modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
+                    Text(
+                        text = s.onboardingStepExp,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+                    )
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            Triple(ExperienceLevel.BEGINNER, s.levelBeginner, s.onboardingExpBeginnerDesc),
+                            Triple(ExperienceLevel.INTERMEDIATE, s.levelIntermediate, s.onboardingExpIntermediateDesc),
+                            Triple(ExperienceLevel.ADVANCED, s.levelAdvanced, s.onboardingExpAdvancedDesc)
+                        ).forEach { (level, label, subtitle) ->
+                            val isSelected = selectedExperience == level
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) colors.accentFill else KumaColors.SurfaceContainer)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) colors.accentFill else colors.border,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { selectedExperience = level }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) colors.onAccentFill else colors.textPrimary
+                                            )
+                                        )
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = if (isSelected) colors.onAccentFill.copy(alpha = 0.8f) else colors.textSecondary
+                                            )
+                                        )
+                                    }
                                     if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Default.Check,

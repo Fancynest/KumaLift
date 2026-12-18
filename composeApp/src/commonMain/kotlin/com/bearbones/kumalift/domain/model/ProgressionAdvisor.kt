@@ -95,13 +95,15 @@ object ProgressionAdvisor {
         trainingGoal: TrainingGoal = TrainingGoal.HYPERTROPHY,
         oneRmFormula: OneRepMaxFormula = OneRepMaxFormula.EPLEY,
         maxRepsForEstimate: Int? = null,
-        weightUnit: WeightUnit = WeightUnit.KG
+        weightUnit: WeightUnit = WeightUnit.KG,
+        experienceLevel: ExperienceLevel = ExperienceLevel.INTERMEDIATE
     ): ProgressionAdvice {
         val completedRepsSets = previousSets.filter {
             it.isCompleted && it.setType != SetType.WARMUP && !it.isTimedSet && (it.reps ?: 0) > 0
         }
         if (exercise.isIsometricTimed() || completedRepsSets.isEmpty()) {
-            val minBaseline = if (exercise.equipment == Equipment.BODYWEIGHT || exercise.isIsometricTimed()) 0.0 else 20.0
+            val nonBodyweightFloor = if (experienceLevel == ExperienceLevel.BEGINNER) 10.0 else 20.0
+            val minBaseline = if (exercise.equipment == Equipment.BODYWEIGHT || exercise.isIsometricTimed()) 0.0 else nonBodyweightFloor
             val baselineFloor = if (exercise.isIsometricTimed()) 0.0 else minBaseline
             return ProgressionAdvice.Baseline(suggestedWeightKg = currentWeightKg.coerceAtLeast(baselineFloor))
         }
@@ -151,7 +153,8 @@ object ProgressionAdvisor {
         }
 
         // Case 1: Excessive fatigue / failure with high RPE -> Recommend Deload or Load Reduction
-        if (avgRpe != null && avgRpe >= 9.8 && minReps < lowerRep) {
+        val deloadRpeThreshold = if (experienceLevel == ExperienceLevel.ADVANCED) 9.5 else 9.8
+        if (avgRpe != null && avgRpe >= deloadRpeThreshold && minReps < lowerRep) {
             val deloadWeight = (((lastWeight * 0.90) * 2.0).roundToInt() / 2.0).coerceAtLeast(0.0)
             val deloadDisp = formatUnitWeight(deloadWeight, weightUnit)
             return ProgressionAdvice.Deload(
@@ -168,7 +171,11 @@ object ProgressionAdvisor {
 
         // Case 2: Target Rep Upper Limit Reached -> Ready for Weight Increase (Double Progression milestone!)
         if (minReps >= upperRep || avgReps >= upperRep) {
-            val deltaKg = if (avgRpe != null && avgRpe <= 7.0 && exercise.movementType == MovementType.COMPOUND) {
+            val easyRpeCeiling = when (experienceLevel) {
+                ExperienceLevel.BEGINNER, ExperienceLevel.INTERMEDIATE -> 7.0
+                ExperienceLevel.ADVANCED -> 6.0
+            }
+            val deltaKg = if (avgRpe != null && avgRpe <= easyRpeCeiling && exercise.movementType == MovementType.COMPOUND) {
                 baseIncrement * 1.5
             } else {
                 baseIncrement

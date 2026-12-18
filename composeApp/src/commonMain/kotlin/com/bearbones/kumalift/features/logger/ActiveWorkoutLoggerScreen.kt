@@ -1866,6 +1866,7 @@ fun ExerciseLoggingCard(
         setsToAnalyze,
         currentTopWeight,
         settings.profile.goal,
+        settings.profile.experienceLevel,
         settings.calculations.oneRepMaxFormula,
         settings.calculations.maxRepsForEstimate,
         settings.units.weightUnit
@@ -1877,7 +1878,8 @@ fun ExerciseLoggingCard(
             trainingGoal = settings.profile.goal ?: com.bearbones.kumalift.domain.model.TrainingGoal.GENERAL,
             oneRmFormula = settings.calculations.oneRepMaxFormula,
             maxRepsForEstimate = settings.calculations.maxRepsForEstimate,
-            weightUnit = settings.units.weightUnit
+            weightUnit = settings.units.weightUnit,
+            experienceLevel = settings.profile.experienceLevel ?: com.bearbones.kumalift.domain.model.ExperienceLevel.INTERMEDIATE
         )
     }
 

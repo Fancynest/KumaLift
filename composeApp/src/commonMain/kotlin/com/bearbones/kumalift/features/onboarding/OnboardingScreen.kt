@@ -134,89 +134,11 @@ fun OnboardingScreen(
             )
         }
 
-        val byId = com.bearbones.kumalift.data.local.ExerciseDataset.allExercises.associateBy { it.id }
-        fun starterConfigs(ids: List<String>, targetReps: Int, targetSets: Int = 3): List<RoutineExerciseConfig> =
-            ids.mapNotNull { id ->
-                byId[id]?.let { ex ->
-                    RoutineExerciseConfig(
-                        exercise = ex,
-                        targetSets = targetSets,
-                        targetReps = targetReps,
-                        restTimerSeconds = if (ex.movementType == com.bearbones.kumalift.domain.model.MovementType.COMPOUND) 120 else 75
-                    )
-                }
-            }
-
-        val starterRoutines = when (effectiveGoal) {
-            TrainingGoal.HYPERTROPHY -> {
-                val pushConfigs = starterConfigs(listOf("0025", "0047", "0091", "0334", "0201"), targetReps = 10, targetSets = 3)
-                val pullConfigs = starterConfigs(listOf("0652", "0818", "0027", "0380", "0294"), targetReps = 10, targetSets = 3)
-                listOf(
-                    RoutineBlueprint(
-                        id = "starter_push",
-                        title = s.routinePushDayTitle,
-                        splitCategory = "PPL Split",
-                        muscleFocus = "focus_push",
-                        estimatedDurationMinutes = 55,
-                        targetRpeTier = RpeTier.HEAVY.code,
-                        exerciseTemplates = pushConfigs.map { it.exercise },
-                        exerciseConfigs = pushConfigs,
-                        plannedSetsPerExercise = 3,
-                        presetKey = "starter_push",
-                        isUserRenamed = false
-                    ),
-                    RoutineBlueprint(
-                        id = "starter_pull",
-                        title = s.routinePullDayTitle,
-                        splitCategory = "PPL Split",
-                        muscleFocus = "focus_pull",
-                        estimatedDurationMinutes = 50,
-                        targetRpeTier = RpeTier.HEAVY.code,
-                        exerciseTemplates = pullConfigs.map { it.exercise },
-                        exerciseConfigs = pullConfigs,
-                        plannedSetsPerExercise = 3,
-                        presetKey = "starter_pull",
-                        isUserRenamed = false
-                    )
-                )
-            }
-            TrainingGoal.STRENGTH -> {
-                val strengthConfigs = starterConfigs(listOf("0043", "0025", "0027", "0091", "0032"), targetReps = 5, targetSets = 4)
-                listOf(
-                    RoutineBlueprint(
-                        id = "starter_strength_a",
-                        title = s.routineFullBodyTitle,
-                        splitCategory = "Full Body",
-                        muscleFocus = "focus_compound",
-                        estimatedDurationMinutes = 65,
-                        targetRpeTier = RpeTier.HEAVY.code,
-                        exerciseTemplates = strengthConfigs.map { it.exercise },
-                        exerciseConfigs = strengthConfigs,
-                        plannedSetsPerExercise = 4,
-                        presetKey = "starter_strength_a",
-                        isUserRenamed = false
-                    )
-                )
-            }
-            else -> {
-                val generalConfigs = starterConfigs(listOf("0025", "0027", "0043", "0085", "0091"), targetReps = 10, targetSets = 3)
-                listOf(
-                    RoutineBlueprint(
-                        id = "starter_general_full",
-                        title = s.routineUpperLowerTitle,
-                        splitCategory = "Upper / Lower",
-                        muscleFocus = "focus_conditioning",
-                        estimatedDurationMinutes = 45,
-                        targetRpeTier = RpeTier.MODERATE.code,
-                        exerciseTemplates = generalConfigs.map { it.exercise },
-                        exerciseConfigs = generalConfigs,
-                        plannedSetsPerExercise = 3,
-                        presetKey = "starter_general_full",
-                        isUserRenamed = false
-                    )
-                )
-            }
-        }
+        val starterRoutines = buildOnboardingStarterRoutines(
+            goal = effectiveGoal,
+            experienceLevel = effectiveExperience,
+            s = s
+        )
         starterRoutines.forEach { routineRepository.addRoutine(it) }
 
         onComplete()
@@ -709,6 +631,132 @@ fun OnboardingScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+internal fun buildOnboardingStarterRoutines(
+    goal: TrainingGoal,
+    experienceLevel: ExperienceLevel,
+    s: com.bearbones.kumalift.core.localization.AppStrings
+): List<RoutineBlueprint> {
+    val byId = com.bearbones.kumalift.data.local.ExerciseDataset.allExercises.associateBy { it.id }
+    val setDelta = when (experienceLevel) {
+        ExperienceLevel.BEGINNER -> -1
+        ExperienceLevel.INTERMEDIATE -> 0
+        ExperienceLevel.ADVANCED -> 1
+    }
+    val restDeltaSec = when (experienceLevel) {
+        ExperienceLevel.BEGINNER -> 15
+        ExperienceLevel.INTERMEDIATE -> 0
+        ExperienceLevel.ADVANCED -> -15
+    }
+
+    fun starterConfigs(ids: List<String>, baseReps: Int, baseSets: Int): List<RoutineExerciseConfig> {
+        val adjSets = (baseSets + setDelta).coerceIn(2, 5)
+        val adjReps = when {
+            goal == TrainingGoal.STRENGTH -> when (experienceLevel) {
+                ExperienceLevel.BEGINNER -> 6
+                ExperienceLevel.INTERMEDIATE -> baseReps
+                ExperienceLevel.ADVANCED -> 4
+            }
+            else -> when (experienceLevel) {
+                ExperienceLevel.BEGINNER -> (baseReps + 2).coerceAtMost(15)
+                ExperienceLevel.INTERMEDIATE -> baseReps
+                ExperienceLevel.ADVANCED -> (baseReps - 2).coerceAtLeast(6)
+            }
+        }
+        return ids.mapNotNull { id ->
+            byId[id]?.let { ex ->
+                val baseRest = if (ex.movementType == com.bearbones.kumalift.domain.model.MovementType.COMPOUND) 120 else 75
+                RoutineExerciseConfig(
+                    exercise = ex,
+                    targetSets = adjSets,
+                    targetReps = adjReps,
+                    restTimerSeconds = (baseRest + restDeltaSec).coerceIn(45, 180)
+                )
+            }
+        }
+    }
+
+    fun resolvedRpe(baseTier: RpeTier): String = when (experienceLevel) {
+        ExperienceLevel.BEGINNER -> RpeTier.MODERATE.code
+        ExperienceLevel.INTERMEDIATE -> baseTier.code
+        ExperienceLevel.ADVANCED -> if (goal == TrainingGoal.STRENGTH) RpeTier.MAXIMAL.code else RpeTier.HEAVY.code
+    }
+
+    return when (goal) {
+        TrainingGoal.HYPERTROPHY -> {
+            val pushConfigs = starterConfigs(listOf("0025", "0047", "0091", "0334", "0201"), baseReps = 10, baseSets = 3)
+            val pullConfigs = starterConfigs(listOf("0652", "0818", "0027", "0380", "0294"), baseReps = 10, baseSets = 3)
+            val setsPerEx = pushConfigs.firstOrNull()?.targetSets ?: 3
+            val durDelta = setDelta * 10
+            listOf(
+                RoutineBlueprint(
+                    id = "starter_push",
+                    title = s.routinePushDayTitle,
+                    splitCategory = "PPL Split",
+                    muscleFocus = "focus_push",
+                    estimatedDurationMinutes = (55 + durDelta).coerceAtLeast(35),
+                    targetRpeTier = resolvedRpe(RpeTier.HEAVY),
+                    exerciseTemplates = pushConfigs.map { it.exercise },
+                    exerciseConfigs = pushConfigs,
+                    plannedSetsPerExercise = setsPerEx,
+                    presetKey = "starter_push",
+                    isUserRenamed = false
+                ),
+                RoutineBlueprint(
+                    id = "starter_pull",
+                    title = s.routinePullDayTitle,
+                    splitCategory = "PPL Split",
+                    muscleFocus = "focus_pull",
+                    estimatedDurationMinutes = (50 + durDelta).coerceAtLeast(35),
+                    targetRpeTier = resolvedRpe(RpeTier.HEAVY),
+                    exerciseTemplates = pullConfigs.map { it.exercise },
+                    exerciseConfigs = pullConfigs,
+                    plannedSetsPerExercise = setsPerEx,
+                    presetKey = "starter_pull",
+                    isUserRenamed = false
+                )
+            )
+        }
+        TrainingGoal.STRENGTH -> {
+            val strengthConfigs = starterConfigs(listOf("0043", "0025", "0027", "0091", "0032"), baseReps = 5, baseSets = 4)
+            val setsPerEx = strengthConfigs.firstOrNull()?.targetSets ?: 4
+            listOf(
+                RoutineBlueprint(
+                    id = "starter_strength_a",
+                    title = s.routineFullBodyTitle,
+                    splitCategory = "Full Body",
+                    muscleFocus = "focus_compound",
+                    estimatedDurationMinutes = (65 + setDelta * 10).coerceAtLeast(45),
+                    targetRpeTier = resolvedRpe(RpeTier.HEAVY),
+                    exerciseTemplates = strengthConfigs.map { it.exercise },
+                    exerciseConfigs = strengthConfigs,
+                    plannedSetsPerExercise = setsPerEx,
+                    presetKey = "starter_strength_a",
+                    isUserRenamed = false
+                )
+            )
+        }
+        else -> {
+            val generalConfigs = starterConfigs(listOf("0025", "0027", "0043", "0085", "0091"), baseReps = 10, baseSets = 3)
+            val setsPerEx = generalConfigs.firstOrNull()?.targetSets ?: 3
+            listOf(
+                RoutineBlueprint(
+                    id = "starter_general_full",
+                    title = s.routineUpperLowerTitle,
+                    splitCategory = "Upper / Lower",
+                    muscleFocus = "focus_conditioning",
+                    estimatedDurationMinutes = (45 + setDelta * 10).coerceAtLeast(30),
+                    targetRpeTier = resolvedRpe(RpeTier.MODERATE),
+                    exerciseTemplates = generalConfigs.map { it.exercise },
+                    exerciseConfigs = generalConfigs,
+                    plannedSetsPerExercise = setsPerEx,
+                    presetKey = "starter_general_full",
+                    isUserRenamed = false
+                )
+            )
         }
     }
 }

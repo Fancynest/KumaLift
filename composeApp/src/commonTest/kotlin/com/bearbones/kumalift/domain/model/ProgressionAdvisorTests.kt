@@ -219,4 +219,67 @@ class ProgressionAdvisorTests {
         // Peak working weight is 100.0 kg + (2.5 * 1.5 compound easy-RPE bonus) = 103.75 kg (not 80 kg mean)
         assertEquals(103.75, rampedAdvice.suggestedWeightKg)
     }
+
+    @Test
+    fun testExperienceLevelShapesBaselineProgressionAndStarterRoutines() {
+        // Beginner gets lighter 10 kg non-bodyweight floor; Intermediate/Advanced stay 20 kg
+        val beginnerBase = ProgressionAdvisor.advise(
+            exercise = benchPress,
+            previousSets = emptyList(),
+            currentWeightKg = 0.0,
+            experienceLevel = ExperienceLevel.BEGINNER
+        )
+        assertTrue(beginnerBase is ProgressionAdvice.Baseline)
+        assertEquals(10.0, beginnerBase.suggestedWeightKg)
+
+        // Advanced requires stricter RPE <= 6.0 for 1.5x jump and triggers deload at RPE >= 9.5
+        val rpe7TopSets = listOf(
+            SetLog(id = "a1", setNumber = 1, weightKg = 80.0, reps = 10, rpe = 7.0, isCompleted = true),
+            SetLog(id = "a2", setNumber = 2, weightKg = 80.0, reps = 10, rpe = 7.0, isCompleted = true)
+        )
+        val advJump = ProgressionAdvisor.advise(
+            exercise = benchPress,
+            previousSets = rpe7TopSets,
+            currentWeightKg = 80.0,
+            trainingGoal = TrainingGoal.HYPERTROPHY,
+            experienceLevel = ExperienceLevel.ADVANCED
+        )
+        assertTrue(advJump is ProgressionAdvice.IncreaseWeight)
+        assertEquals(2.5, advJump.deltaKg)
+
+        val fatigueSets = listOf(
+            SetLog(id = "f1", setNumber = 1, weightKg = 100.0, reps = 4, rpe = 9.5, isCompleted = true),
+            SetLog(id = "f2", setNumber = 2, weightKg = 100.0, reps = 4, rpe = 9.5, isCompleted = true)
+        )
+        val advDeload = ProgressionAdvisor.advise(
+            exercise = benchPress,
+            previousSets = fatigueSets,
+            currentWeightKg = 100.0,
+            trainingGoal = TrainingGoal.HYPERTROPHY,
+            experienceLevel = ExperienceLevel.ADVANCED
+        )
+        assertTrue(advDeload is ProgressionAdvice.Deload)
+
+        // Starter routines scale sets, reps, rest, and RPE tier by ExperienceLevel
+        val strings = com.bearbones.kumalift.core.localization.EnStrings
+        val begHyper = com.bearbones.kumalift.features.onboarding.buildOnboardingStarterRoutines(
+            goal = TrainingGoal.HYPERTROPHY,
+            experienceLevel = ExperienceLevel.BEGINNER,
+            s = strings
+        ).first()
+        val advHyper = com.bearbones.kumalift.features.onboarding.buildOnboardingStarterRoutines(
+            goal = TrainingGoal.HYPERTROPHY,
+            experienceLevel = ExperienceLevel.ADVANCED,
+            s = strings
+        ).first()
+        assertEquals(2, begHyper.plannedSetsPerExercise)
+        assertEquals(12, begHyper.exerciseConfigs.first().targetReps)
+        assertEquals(135, begHyper.exerciseConfigs.first().restTimerSeconds)
+        assertEquals(RpeTier.MODERATE.code, begHyper.targetRpeTier)
+
+        assertEquals(4, advHyper.plannedSetsPerExercise)
+        assertEquals(8, advHyper.exerciseConfigs.first().targetReps)
+        assertEquals(105, advHyper.exerciseConfigs.first().restTimerSeconds)
+        assertEquals(RpeTier.HEAVY.code, advHyper.targetRpeTier)
+    }
 }

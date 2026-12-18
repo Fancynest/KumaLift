@@ -188,6 +188,13 @@ fun PlateCalculatorDialog(
         )
     }
 
+    val effectiveMaxTargetWeight = (calcResult.maxAchievableWeightKg ?: maxTargetWeight).coerceAtLeast(activeBarWeight)
+    LaunchedEffect(effectiveMaxTargetWeight) {
+        if (targetWeight > effectiveMaxTargetWeight) {
+            targetWeight = effectiveMaxTargetWeight
+        }
+    }
+
     LaunchedEffect(isUnloadedReplay) {
         if (isUnloadedReplay) {
             val totalPlatesPerSide = calcResult.platesPerSide.sumOf { it.countPerSide }.coerceAtMost(20)
@@ -354,16 +361,16 @@ fun PlateCalculatorDialog(
                                     .size(40.dp)
                                     .clip(CircleShape)
                                     .background(colors.surfaceVariant)
-                                    .clickable(enabled = targetWeight < maxTargetWeight) {
+                                    .clickable(enabled = targetWeight < effectiveMaxTargetWeight) {
                                         isUnloadedReplay = false
-                                        targetWeight = (targetWeight + stepIncrement).coerceAtMost(maxTargetWeight)
+                                        targetWeight = (targetWeight + stepIncrement).coerceAtMost(effectiveMaxTargetWeight)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = "+${formatWeightDisplay(stepIncrement, language)}",
-                                    tint = if (targetWeight < maxTargetWeight) colors.textPrimary else colors.textSubtle,
+                                    tint = if (targetWeight < effectiveMaxTargetWeight) colors.textPrimary else colors.textSubtle,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -396,7 +403,7 @@ fun PlateCalculatorDialog(
                                                 indication = LocalIndication.current
                                             ) {
                                                 isUnloadedReplay = false
-                                                targetWeight = preset
+                                                targetWeight = preset.coerceAtMost(effectiveMaxTargetWeight)
                                             }
                                             .padding(vertical = 6.dp),
                                         contentAlignment = Alignment.Center

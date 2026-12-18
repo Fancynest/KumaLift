@@ -224,6 +224,16 @@ fun EquipmentSettingsPage(
                             withUnitPlatesUpdated(p, unit, isDumbbell = target.isDumbbell, updatedList = updatedList)
                         }
                     }
+
+                    CustomEquipmentWeightTarget.Band -> {
+                        val weightKg = UnitConverters.toStorageWeightKg(weight, unit).coerceIn(0.5, 150.0)
+                        settingsRepository.updateActiveEquipmentProfile { p ->
+                            val updated = (p.resistanceBandsKg + weightKg)
+                                .distinctBy { (it * 100.0).toInt() }
+                                .sorted()
+                            p.copy(resistanceBandsKg = updated)
+                        }
+                    }
                 }
                 customWeightTarget = null
             }
@@ -501,6 +511,101 @@ fun EquipmentSettingsPage(
                             onAddBar = {},
                             onAddPlate = { customWeightTarget = CustomEquipmentWeightTarget.Plate(isDumbbell = true) }
                         )
+                    }
+                }
+
+                if (activeProfile.hasResistanceBand) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = s.resistanceBandSectionHeader,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp,
+                                    color = colors.textSecondary
+                                ),
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            KumaCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = s.resistanceBandTensionLabel,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.textPrimary
+                                        ),
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        activeProfile.resistanceBandsKg.forEach { bandKg ->
+                                            val disp = UnitConverters.toDisplayWeight(bandKg, unit)
+                                            val wDisplay = NumberFormatUtils.formatDecimal(disp, language, 1, trimTrailingZeros = true)
+                                            val canRemove = activeProfile.resistanceBandsKg.size > 1
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(colors.surfaceVariant)
+                                                    .padding(start = 10.dp, end = if (canRemove) 6.dp else 10.dp, top = 6.dp, bottom = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "$wDisplay $unitLabel",
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = colors.textPrimary
+                                                    )
+                                                )
+                                                if (canRemove) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = s.removeCustomBandDesc,
+                                                        tint = colors.textSecondary,
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                settingsRepository.updateActiveEquipmentProfile { p ->
+                                                                    val remaining = p.resistanceBandsKg.filterNot { abs(it - bandKg) < 0.01 }
+                                                                    if (remaining.isEmpty()) p else p.copy(resistanceBandsKg = remaining)
+                                                                }
+                                                            }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colors.surfaceVariant)
+                                                .clickable { customWeightTarget = CustomEquipmentWeightTarget.Band }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = s.customChipLabel,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.accentText
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1120,6 +1225,7 @@ private sealed interface CustomEquipmentWeightTarget {
     data class Handle(val currentWeight: Double, val isSecondHandle: Boolean = false) : CustomEquipmentWeightTarget
     data object Bar : CustomEquipmentWeightTarget
     data class Plate(val isDumbbell: Boolean) : CustomEquipmentWeightTarget
+    data object Band : CustomEquipmentWeightTarget
 }
 
 @Composable
@@ -1139,6 +1245,7 @@ private fun CustomEquipmentWeightDialog(
                     NumberFormatUtils.formatDecimal(target.currentWeight, language, 3, trimTrailingZeros = true)
                 CustomEquipmentWeightTarget.Bar -> ""
                 is CustomEquipmentWeightTarget.Plate -> ""
+                CustomEquipmentWeightTarget.Band -> ""
             }
         )
     }
@@ -1150,6 +1257,7 @@ private fun CustomEquipmentWeightDialog(
         is CustomEquipmentWeightTarget.Handle -> s.customHandleDialogTitle
         CustomEquipmentWeightTarget.Bar -> s.customBarDialogTitle
         is CustomEquipmentWeightTarget.Plate -> s.customPlateDialogTitle
+        CustomEquipmentWeightTarget.Band -> s.customBandDialogTitle
     }
 
     fun submit() {

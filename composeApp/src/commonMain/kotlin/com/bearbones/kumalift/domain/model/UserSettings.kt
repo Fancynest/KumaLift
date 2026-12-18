@@ -137,10 +137,14 @@ data class GymEquipmentProfile(
     val platesKg: List<PlateItem> = defaultMetricPlates(),
     val platesLb: List<PlateItem> = defaultImperialPlates(),
     val dumbbellPlatesKg: List<PlateItem>? = null,
-    val dumbbellPlatesLb: List<PlateItem>? = null
+    val dumbbellPlatesLb: List<PlateItem>? = null,
+    val resistanceBandsKg: List<Double> = DEFAULT_RESISTANCE_BANDS_KG
 ) {
     val hasBarbell: Boolean
         get() = Equipment.BARBELL in availableEquipment
+
+    val hasResistanceBand: Boolean
+        get() = Equipment.BAND in availableEquipment
 
     val hasDumbbell: Boolean
         get() = Equipment.DUMBBELL in availableEquipment
@@ -219,6 +223,7 @@ data class GymEquipmentProfile(
         const val DEFAULT_PROFILE_NAME = "Full Gym"
         const val LOADABLE_DUMBBELL_BAR_ID = "db_handle"
         const val LOADABLE_DUMBBELL_DEFAULT_NAME = "DB Handle"
+        val DEFAULT_RESISTANCE_BANDS_KG = listOf(5.0, 10.0, 15.0, 25.0, 35.0)
 
         fun defaultStandardBars(): List<BarEquipment> = listOf(
             BarEquipment("olympic", "Olympic Bar", 20.0, 45.0),

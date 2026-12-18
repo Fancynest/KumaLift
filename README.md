@@ -52,3 +52,16 @@
 
 - Data teks latihan bersumber dari [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) (MIT License).
 - Gambar dan animasi latihan merupakan hak cipta **Gym visual** (https://gymvisual.com/).
+
+## Motion
+When touching any interactive UI element (new or existing), apply `KumaMotion` tokens using this decision framework instead of ad hoc values:
+- Press feedback (anything tapped): instant, `DurationMicro`, scale ~0.97, no easing delay.
+- Entrance/response: `EaseOut`.
+- Exit: `EaseIn`, shorter than its own entrance, and reuse gesture direction if dismissed by swipe.
+- 2+ similar items animating together: stagger by `StaggerStepMs` (cap `StaggerMaxItems`).
+- Continuous drag-follow (reorder, swipe-to-delete): `SpringDrag` + `animateItem` / `animateContentSize` for anything else shifting as a result.
+- One-shot tap response (not drag): Duration token + easing, not spring (`SpringSnappy` only for a deliberate small-overshoot moment like a checkmark pop).
+- Numbers: roll/count-up only for computed stats the user didn't just type (totals, PR deltas, streaks) — never for direct stepper/keyboard input, never for a live countdown.
+- Ambient ("ring is running/breathing" with no clear trigger): `EaseInOut`, `DurationAmbientLoop` — rare, don't default to this.
+- Always skip/shortcut to end state when `appearance.reduceMotion` is on.
+Apply this per-component as you work on it. Do not do a separate repo-wide motion audit pass unless explicitly asked.

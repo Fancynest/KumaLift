@@ -158,6 +158,26 @@ expect fun rememberSystemReducedMotion(): Boolean
  * Centralized iOS-inspired motion tokens and Reduced-Motion-aware transition helpers.
  */
 object KumaMotion {
+    // Durations (ms)
+    const val DurationMicro = 120       // press feedback
+    const val DurationSmall = 220       // small transitions (fade, expand/collapse)
+    const val DurationMedium = 300      // sheets, dialogs
+    const val DurationExpressive = 700  // rare celebratory moments
+    const val DurationAmbientLoop = 2000 // slow ambient loops only
+
+    // Easing
+    val EaseOut = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)   // entrances, responses
+    val EaseIn  = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)   // exits
+    val EaseInOut = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)    // ambient loops only
+
+    // Springs (critically damped — no cartoon bounce)
+    val SpringSnappy = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+    val SpringDrag   = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+
+    // Stagger
+    const val StaggerStepMs = 30
+    const val StaggerMaxItems = 8
+
     /** Smooth deceleration curve akin to UIKit / CoreAnimation fluid timing. */
     val EaseOutQuint = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     val EaseInOutStandard = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)

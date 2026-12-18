@@ -57,7 +57,8 @@ fun BarbellVisualizerCanvas(
     activeBar: BarEquipment,
     platesPerSide: List<PlateCount>,
     isLb: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rightPlatesPerSide: List<PlateCount>? = null
 ) {
     val colors = LocalKumaColors.current
     val reducedMotion = LocalKumaReducedMotion.current
@@ -72,6 +73,18 @@ fun BarbellVisualizerCanvas(
     val flatPlates = remember(platesPerSide, isLb) {
         buildList {
             platesPerSide.forEach { pc ->
+                val spec = pc.weightKg to BarbellVisualTokens.plateSpec(pc.weightKg, isLb)
+                repeat(minOf(pc.countPerSide, 20)) {
+                    add(spec)
+                }
+            }
+        }
+    }
+
+    val flatRightPlates = remember(rightPlatesPerSide, flatPlates, isLb) {
+        if (rightPlatesPerSide == null) flatPlates
+        else buildList {
+            rightPlatesPerSide.forEach { pc ->
                 val spec = pc.weightKg to BarbellVisualTokens.plateSpec(pc.weightKg, isLb)
                 repeat(minOf(pc.countPerSide, 20)) {
                     add(spec)
@@ -430,9 +443,9 @@ fun BarbellVisualizerCanvas(
             } else 0f
 
             // 1. Retained & newly mounted plates
-            if (flatPlates.isNotEmpty()) {
-                var rx = rightSleeveStartX + 2.2f
-                flatPlates.forEachIndexed { idx, plate ->
+            var rx = rightSleeveStartX + 2.2f
+            if (flatRightPlates.isNotEmpty()) {
+                flatRightPlates.forEachIndexed { idx, plate ->
                     val w = plate.second.width
                     val isNew = transitionAnimate && idx >= transitionPrefixLen
                     val mountOrder = idx - transitionPrefixLen
@@ -447,7 +460,9 @@ fun BarbellVisualizerCanvas(
                     }
                     rx += w + gap
                 }
+            }
 
+            if (flatPlates.isNotEmpty()) {
                 var lx = leftFlangeX - 2.2f
                 flatPlates.forEachIndexed { idx, plate ->
                     val w = plate.second.width

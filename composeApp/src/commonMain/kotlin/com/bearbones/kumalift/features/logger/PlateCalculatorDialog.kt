@@ -211,24 +211,35 @@ fun PlateCalculatorDialog(
     val customTotalWeight = activeBarWeight + customLeftPlates.sum() + customRightPlates.sum()
     val effectiveSaveWeight = if (isCustomPlateMode) customTotalWeight else calcResult.totalCalculatedWeightKg
 
-    val visualPlates = remember(calcResult.platesPerSide, isUnloadedReplay, isCustomPlateMode, customLeftPlates, customRightPlates, selectedSideIndex) {
-        if (isUnloadedReplay) {
-            emptyList()
-        } else if (isCustomPlateMode) {
-            val side = if (selectedSideIndex == 0) customLeftPlates else customRightPlates
-            side.groupingBy { (it * 1000.0).toInt() }
-                .eachCount()
-                .entries
-                .sortedByDescending { it.key }
-                .map { (scaled, cnt) ->
-                    com.bearbones.kumalift.domain.model.PlateCount(
-                        weightKg = scaled / 1000.0,
-                        countPerSide = cnt
-                    )
-                }
-        } else {
-            calcResult.platesPerSide
-        }
+    val customLeftVisualPlates = remember(customLeftPlates) {
+        customLeftPlates.groupingBy { (it * 1000.0).toInt() }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.key }
+            .map { (scaled, cnt) ->
+                com.bearbones.kumalift.domain.model.PlateCount(
+                    weightKg = scaled / 1000.0,
+                    countPerSide = cnt
+                )
+            }
+    }
+    val customRightVisualPlates = remember(customRightPlates) {
+        customRightPlates.groupingBy { (it * 1000.0).toInt() }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.key }
+            .map { (scaled, cnt) ->
+                com.bearbones.kumalift.domain.model.PlateCount(
+                    weightKg = scaled / 1000.0,
+                    countPerSide = cnt
+                )
+            }
+    }
+
+    val visualPlates = remember(calcResult.platesPerSide, isUnloadedReplay, isCustomPlateMode, customLeftVisualPlates) {
+        if (isUnloadedReplay) emptyList()
+        else if (isCustomPlateMode) customLeftVisualPlates
+        else calcResult.platesPerSide
     }
 
     val quickWeights = remember(isDbSelected, isLb, activeBarWeight) {
@@ -581,29 +592,43 @@ fun PlateCalculatorDialog(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 plateInventory.filter { it.enabled && (it.maxPairs == null || it.maxPairs > 0) }.forEach { plateItem ->
-                                    val totalPieces = if (plateItem.maxPairs == null) Int.MAX_VALUE else (plateItem.maxPairs * 2) / effectiveHandles
-                                    val usedPieces = customLeftPlates.count { abs(it - plateItem.weight) < 0.0001 } +
-                                        customRightPlates.count { abs(it - plateItem.weight) < 0.0001 }
-                                    val remaining = (totalPieces - usedPieces).coerceAtLeast(0)
-                                    val canAdd = remaining > 0
+                                    val totalPieces = if (plateItem.maxPairs == null) Int.MAX_VALUE else plateItem.maxPairs
+                                    val usedOnLeft = customLeftPlates.count { abs(it - plateItem.weight) < 0.0001 }
+                                    val usedOnRight = customRightPlates.count { abs(it - plateItem.weight) < 0.0001 }
+                                    val usedTotal = usedOnLeft + usedOnRight
+                                    val usedOnActive = if (selectedSideIndex == 0) usedOnLeft else usedOnRight
+                                    val remaining = (totalPieces - usedTotal).coerceAtLeast(0)
+                                    val isSelectedOnActive = usedOnActive > 0
+                                    val canTap = remaining > 0 || isSelectedOnActive
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (canAdd) colors.surfaceVariant else colors.surfaceVariant.copy(alpha = 0.35f))
-                                            .clickable(enabled = canAdd) {
-                                                if (selectedSideIndex == 0) {
-                                                    customLeftPlates = customLeftPlates + plateItem.weight
-                                                } else {
-                                                    customRightPlates = customRightPlates + plateItem.weight
+                                            .clip(PillShape)
+                                            .background(if (isSelectedOnActive) colors.accentTint else colors.surfaceVariant)
+                                            .clickable(enabled = canTap) {
+                                                if (isSelectedOnActive && (totalPieces == 1 || remaining == 0)) {
+                                                    if (selectedSideIndex == 0) {
+                                                        val idx = customLeftPlates.indexOfLast { abs(it - plateItem.weight) < 0.0001 }
+                                                        if (idx >= 0) customLeftPlates = customLeftPlates.toMutableList().apply { removeAt(idx) }
+                                                    } else {
+                                                        val idx = customRightPlates.indexOfLast { abs(it - plateItem.weight) < 0.0001 }
+                                                        if (idx >= 0) customRightPlates = customRightPlates.toMutableList().apply { removeAt(idx) }
+                                                    }
+                                                } else if (remaining > 0) {
+                                                    if (selectedSideIndex == 0) {
+                                                        customLeftPlates = customLeftPlates + plateItem.weight
+                                                    } else {
+                                                        customRightPlates = customRightPlates + plateItem.weight
+                                                    }
                                                 }
                                             }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
+                                        val countSuffix = if (usedOnActive > 1) " ×$usedOnActive" else ""
                                         Text(
-                                            text = "+ ${formatWeightDisplay(plateItem.weight, language)} $unitLabel",
+                                            text = "${formatWeightDisplay(plateItem.weight, language)} $unitLabel$countSuffix",
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (canAdd) colors.textPrimary else colors.textSubtle,
+                                                fontWeight = if (isSelectedOnActive) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelectedOnActive) colors.accentTextOnTint else if (canTap) colors.textSecondary else colors.textSubtle,
                                                 fontFeatureSettings = "tnum"
                                             )
                                         )
@@ -799,7 +824,8 @@ fun PlateCalculatorDialog(
                         BarbellVisualizerCanvas(
                             activeBar = activeBar,
                             platesPerSide = visualPlates,
-                            isLb = isLb
+                            isLb = isLb,
+                            rightPlatesPerSide = if (isCustomPlateMode && !isUnloadedReplay) customRightVisualPlates else null
                         )
                     }
 

@@ -570,7 +570,7 @@ private fun PlateStockSection(
                     onClick = {
                         settingsRepository.updateActiveEquipmentProfile { p ->
                             val remaining = p.platesForEquipment(unit, isDumbbell)
-                                .filterNot { abs(it.weight - targetWeight) < 0.001 }
+                                .filterNot { abs(it.weight - targetWeight) < 0.0001 }
                             withUnitPlatesUpdated(p, unit, isDumbbell, remaining)
                         }
                         pendingDeletePlateWeight = null
@@ -728,7 +728,7 @@ private fun PlateStockSection(
 
                 plates.forEachIndexed { idx, plateItem ->
                     if (showBarSelector || idx > 0) SettingsDivider()
-                    val isCustomPlate = defaultWeights.none { abs(it - plateItem.weight) < 0.001 } && plates.size > 1
+                    val isCustomPlate = defaultWeights.none { abs(it - plateItem.weight) < 0.0001 } && plates.size > 1
                     key(plateItem.weight) {
                         PlateInventoryRow(
                             plateItem = plateItem,
@@ -810,7 +810,7 @@ private fun updatePlateStock(
 ) {
     settingsRepository.updateActiveEquipmentProfile { profile ->
         val updatedList = profile.platesForEquipment(unit, isDumbbell).map { item ->
-            if (abs(item.weight - targetWeight) < 0.001) transform(item) else item
+            if (abs(item.weight - targetWeight) < 0.0001) transform(item) else item
         }
         withUnitPlatesUpdated(profile, unit, isDumbbell, updatedList)
     }

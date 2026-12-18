@@ -123,7 +123,15 @@ fun PlateCalculatorDialog(
         implementOptions.firstOrNull { it.id == selectedBarId } ?: implementOptions.first()
     }
     val isDbSelected = activeBar.id == GymEquipmentProfile.LOADABLE_DUMBBELL_BAR_ID
-    val activeBarWeight = remember(activeBar, unit) { activeBar.displayWeight(unit) }
+    var selectedDbStickIndex by remember(activeProfile.id, unit) { mutableStateOf(0) }
+    val hasSecondStick = isDbSelected && activeProfile.dumbbellCount.coerceIn(1, 2) == 2 && activeProfile.hasDistinctSecondHandle(unit)
+    val activeBarWeight = remember(activeBar, activeProfile, unit, isDbSelected, hasSecondStick, selectedDbStickIndex) {
+        if (isDbSelected) {
+            activeProfile.effectiveHandleWeight(unit, if (hasSecondStick) selectedDbStickIndex else 0)
+        } else {
+            activeBar.displayWeight(unit)
+        }
+    }
 
     var selectedDbMode by remember(activeProfile.id, initialImplementCount) {
         mutableStateOf(
@@ -167,7 +175,9 @@ fun PlateCalculatorDialog(
     var isUnloadedReplay by remember { mutableStateOf(false) }
     var showProfilePicker by remember { mutableStateOf(false) }
 
-    val plateInventory = remember(activeProfile, unit) { activeProfile.platesForUnit(unit) }
+    val plateInventory = remember(activeProfile, unit, isDbSelected) {
+        activeProfile.platesForEquipment(unit, isDumbbell = isDbSelected)
+    }
 
     val calcResult = remember(targetWeight, activeBarWeight, plateInventory, effectiveHandles) {
         PlateCalculator.calculateWithInventory(
@@ -475,32 +485,74 @@ fun PlateCalculatorDialog(
 
                     if (isDbSelected) {
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.surface)
-                                .padding(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf(1, 2).forEach { cnt ->
-                                val isSel = selectedDbMode == cnt
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isSel) colors.surfaceVariant else Color.Transparent)
-                                        .clickable {
-                                            isUnloadedReplay = false
-                                            selectedDbMode = cnt
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = s.implementCountChip(cnt, isKettlebell = false),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSel) colors.accentText else colors.textSecondary
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surface)
+                                    .padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                listOf(1, 2).forEach { cnt ->
+                                    val isSel = selectedDbMode == cnt
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSel) colors.surfaceVariant else Color.Transparent)
+                                            .clickable {
+                                                isUnloadedReplay = false
+                                                selectedDbMode = cnt
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = s.implementCountChip(cnt, isKettlebell = false),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSel) colors.accentText else colors.textSecondary
+                                            )
                                         )
-                                    )
+                                    }
+                                }
+                            }
+
+                            if (hasSecondStick) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surface)
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    listOf(0, 1).forEach { stickIdx ->
+                                        val isSel = selectedDbStickIndex == stickIdx
+                                        val stickW = activeProfile.effectiveHandleWeight(unit, stickIdx)
+                                        val stickText = "${NumberFormatUtils.formatDecimal(stickW, language, 3, trimTrailingZeros = true)} $unitLabel"
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (isSel) colors.surfaceVariant else Color.Transparent)
+                                                .clickable {
+                                                    isUnloadedReplay = false
+                                                    selectedDbStickIndex = stickIdx
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = s.dumbbellStickChip(stickIdx + 1, stickText),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isSel) colors.accentText else colors.textSecondary
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

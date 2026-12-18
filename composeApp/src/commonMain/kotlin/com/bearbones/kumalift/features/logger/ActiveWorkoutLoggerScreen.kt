@@ -2018,21 +2018,21 @@ fun ExerciseLoggingCard(
                         val dbSol = PlateCalculator.calculateWithInventory(
                             targetWeight = targetDisp,
                             barWeight = handleW,
-                            plateInventory = activeEquipProfile.platesForUnit(dispUnit),
+                            plateInventory = activeEquipProfile.platesForEquipment(dispUnit, isDumbbell = true),
                             setsOfHandles = repDbSet.implementCount.coerceIn(1, 2)
                         )
                         val recipeText = if (dbSol.platesPerSide.isEmpty()) {
                             s.bareHandleShort
                         } else {
                             dbSol.platesPerSide.joinToString(" + ") {
-                                "${it.countPerSide}×${NumberFormatUtils.formatDecimal(it.weightKg, settings.appearance.language, 2, trimTrailingZeros = true)}"
+                                "${it.countPerSide}×${NumberFormatUtils.formatDecimal(it.weightKg, settings.appearance.language, 3, trimTrailingZeros = true)}"
                             } + s.perSideSuffix
                         }
-                        val handleText = "${NumberFormatUtils.formatDecimal(handleW, settings.appearance.language, 2, trimTrailingZeros = true)} $uLabel"
+                        val handleText = "${NumberFormatUtils.formatDecimal(handleW, settings.appearance.language, 3, trimTrailingZeros = true)} $uLabel"
                         val captionText = if (dbSol.isExactMatch) {
                             "${s.loadableDbRecipeCaption(handleText, recipeText)} ›"
                         } else {
-                            val totalText = "${NumberFormatUtils.formatDecimal(dbSol.totalCalculatedWeightKg, settings.appearance.language, 2, trimTrailingZeros = true)} $uLabel"
+                            val totalText = "${NumberFormatUtils.formatDecimal(dbSol.totalCalculatedWeightKg, settings.appearance.language, 3, trimTrailingZeros = true)} $uLabel"
                             val suffix = if (dbSol.isCappedByStock) {
                                 s.maxAchievableLabel(totalText)
                             } else {

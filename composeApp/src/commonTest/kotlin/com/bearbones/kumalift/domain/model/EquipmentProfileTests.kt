@@ -408,4 +408,38 @@ class EquipmentProfileTests {
         assertTrue(overStock.isCappedByStock)
         assertEquals(35.5, overStock.totalCalculatedWeightKg, 0.001)
     }
+
+    @Test
+    fun testGramPrecisionSeparatedStocksAndSecondHandle() {
+        val profile = GymEquipmentProfile(
+            id = "gram_test",
+            name = "Home",
+            availableEquipment = setOf(Equipment.BARBELL, Equipment.DUMBBELL),
+            dumbbellStyle = DumbbellStyle.LOADABLE,
+            dumbbellCount = 2,
+            dumbbellHandleKg = 0.236,
+            dumbbellHandle2Kg = 1.5,
+            platesKg = listOf(PlateItem(20.0, enabled = true, maxPairs = 2)),
+            dumbbellPlatesKg = listOf(PlateItem(1.5, enabled = true, maxPairs = 4))
+        )
+
+        // 1. 1-gram precision handle (236g) is not clamped to 0.25 or rounded
+        assertEquals(0.236, profile.handleWeight(WeightUnit.KG), 0.0001)
+        assertEquals(1.5, profile.effectiveHandleWeight(WeightUnit.KG, stickIndex = 1), 0.0001)
+        assertTrue(profile.hasDistinctSecondHandle(WeightUnit.KG))
+
+        val dbSol = PlateCalculator.calculateWithInventory(
+            targetWeight = 3.236,
+            barWeight = profile.effectiveHandleWeight(WeightUnit.KG, stickIndex = 0),
+            plateInventory = profile.platesForEquipment(WeightUnit.KG, isDumbbell = true),
+            setsOfHandles = 1
+        )
+        assertTrue(dbSol.isExactMatch)
+        assertEquals(3.236, dbSol.totalCalculatedWeightKg, 0.0001)
+        assertEquals(listOf(1.5), dbSol.platesPerSide.map { it.weightKg })
+
+        // 2. Barbell and Dumbbell plate stocks are separated
+        assertEquals(listOf(20.0), profile.platesForEquipment(WeightUnit.KG, isDumbbell = false).map { it.weight })
+        assertEquals(listOf(1.5), profile.platesForEquipment(WeightUnit.KG, isDumbbell = true).map { it.weight })
+    }
 }

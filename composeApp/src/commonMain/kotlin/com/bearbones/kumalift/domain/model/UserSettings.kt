@@ -128,12 +128,16 @@ data class GymEquipmentProfile(
     val dumbbellStyle: DumbbellStyle = DumbbellStyle.FIXED,
     val dumbbellHandleKg: Double = 2.0,
     val dumbbellHandleLb: Double = 5.0,
+    val dumbbellHandle2Kg: Double? = null,
+    val dumbbellHandle2Lb: Double? = null,
     val dumbbellCount: Int = 2,
     val kettlebellCount: Int = 2,
     val bars: List<BarEquipment> = defaultStandardBars(),
     val defaultBarId: String = "olympic",
     val platesKg: List<PlateItem> = defaultMetricPlates(),
-    val platesLb: List<PlateItem> = defaultImperialPlates()
+    val platesLb: List<PlateItem> = defaultImperialPlates(),
+    val dumbbellPlatesKg: List<PlateItem>? = null,
+    val dumbbellPlatesLb: List<PlateItem>? = null
 ) {
     val hasBarbell: Boolean
         get() = Equipment.BARBELL in availableEquipment
@@ -151,14 +155,39 @@ data class GymEquipmentProfile(
         get() = hasBarbell || hasLoadableDumbbell
 
     fun handleWeight(unit: WeightUnit): Double = when (unit) {
-        WeightUnit.KG -> dumbbellHandleKg.coerceIn(0.25, 30.0)
-        WeightUnit.LB -> dumbbellHandleLb.coerceIn(0.5, 65.0)
+        WeightUnit.KG -> dumbbellHandleKg.coerceIn(0.05, 30.0)
+        WeightUnit.LB -> dumbbellHandleLb.coerceIn(0.1, 65.0)
+    }
+
+    fun secondaryHandleWeight(unit: WeightUnit): Double? = when (unit) {
+        WeightUnit.KG -> dumbbellHandle2Kg?.coerceIn(0.05, 30.0)
+        WeightUnit.LB -> dumbbellHandle2Lb?.coerceIn(0.1, 65.0)
+    }
+
+    fun effectiveHandleWeight(unit: WeightUnit, stickIndex: Int = 0): Double {
+        if (stickIndex == 1 && dumbbellCount.coerceIn(1, 2) == 2) {
+            return secondaryHandleWeight(unit) ?: handleWeight(unit)
+        }
+        return handleWeight(unit)
+    }
+
+    fun hasDistinctSecondHandle(unit: WeightUnit): Boolean {
+        val h2 = secondaryHandleWeight(unit) ?: return false
+        return kotlin.math.abs(h2 - handleWeight(unit)) >= 0.0005
     }
 
     fun platesForUnit(unit: WeightUnit): List<PlateItem> = when (unit) {
         WeightUnit.KG -> platesKg
         WeightUnit.LB -> platesLb
     }
+
+    fun dumbbellPlatesForUnit(unit: WeightUnit): List<PlateItem> = when (unit) {
+        WeightUnit.KG -> dumbbellPlatesKg ?: platesKg
+        WeightUnit.LB -> dumbbellPlatesLb ?: platesLb
+    }
+
+    fun platesForEquipment(unit: WeightUnit, isDumbbell: Boolean): List<PlateItem> =
+        if (isDumbbell) dumbbellPlatesForUnit(unit) else platesForUnit(unit)
 
     fun maxImplementCountFor(equipment: Equipment): Int = when (equipment) {
         Equipment.DUMBBELL -> dumbbellCount.coerceIn(1, 2)

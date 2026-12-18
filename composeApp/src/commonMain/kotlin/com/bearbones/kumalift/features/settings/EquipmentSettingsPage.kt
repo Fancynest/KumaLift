@@ -28,10 +28,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
@@ -43,8 +45,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -174,15 +179,19 @@ fun EquipmentSettingsPage(
             onConfirm = { weight, customName, initialPairs ->
                 when (target) {
                     is CustomEquipmentWeightTarget.Handle -> {
-                        val bounded = if (isLb) weight.coerceIn(0.5, 65.0) else weight.coerceIn(0.25, 30.0)
+                        val bounded = if (isLb) weight.coerceIn(0.1, 65.0) else weight.coerceIn(0.05, 30.0)
                         settingsRepository.updateActiveEquipmentProfile { p ->
-                            if (isLb) p.copy(dumbbellHandleLb = bounded) else p.copy(dumbbellHandleKg = bounded)
+                            if (target.isSecondHandle) {
+                                if (isLb) p.copy(dumbbellHandle2Lb = bounded) else p.copy(dumbbellHandle2Kg = bounded)
+                            } else {
+                                if (isLb) p.copy(dumbbellHandleLb = bounded) else p.copy(dumbbellHandleKg = bounded)
+                            }
                         }
                     }
 
                     CustomEquipmentWeightTarget.Bar -> {
                         val wKg = if (isLb) UnitConverters.toStorageWeightKg(weight, WeightUnit.LB) else weight
-                        val wFormatted = NumberFormatUtils.formatDecimal(weight, language, 2, trimTrailingZeros = true)
+                        val wFormatted = NumberFormatUtils.formatDecimal(weight, language, 3, trimTrailingZeros = true)
                         val barName = customName.trim().ifBlank { "$wFormatted $unitLabel" }
                         val newBar = BarEquipment(
                             id = IdGenerator.nextId("bar"),
@@ -198,13 +207,13 @@ fun EquipmentSettingsPage(
                         }
                     }
 
-                    CustomEquipmentWeightTarget.Plate -> {
-                        val bounded = if (isLb) weight.coerceIn(0.25, 220.0) else weight.coerceIn(0.1, 100.0)
+                    is CustomEquipmentWeightTarget.Plate -> {
+                        val bounded = if (isLb) weight.coerceIn(0.1, 220.0) else weight.coerceIn(0.05, 100.0)
                         settingsRepository.updateActiveEquipmentProfile { p ->
-                            val existing = p.platesForUnit(unit)
-                            val updatedList = if (existing.any { abs(it.weight - bounded) < 0.01 }) {
+                            val existing = p.platesForEquipment(unit, isDumbbell = target.isDumbbell)
+                            val updatedList = if (existing.any { abs(it.weight - bounded) < 0.0005 }) {
                                 existing.map { item ->
-                                    if (abs(item.weight - bounded) < 0.01) {
+                                    if (abs(item.weight - bounded) < 0.0005) {
                                         item.copy(enabled = true, maxPairs = initialPairs)
                                     } else item
                                 }
@@ -212,7 +221,7 @@ fun EquipmentSettingsPage(
                                 (existing + PlateItem(weight = bounded, enabled = true, maxPairs = initialPairs))
                                     .sortedByDescending { it.weight }
                             }
-                            if (isLb) p.copy(platesLb = updatedList) else p.copy(platesKg = updatedList)
+                            withUnitPlatesUpdated(p, unit, isDumbbell = target.isDumbbell, updatedList = updatedList)
                         }
                     }
                 }
@@ -383,18 +392,18 @@ fun EquipmentSettingsPage(
                                         if (activeProfile.hasLoadableDumbbell) {
                                             SettingsDivider()
                                             val handlePresets = if (isLb) listOf(2.5, 5.0, 7.5, 10.0) else listOf(1.5, 2.0, 2.5, 5.0)
-                                            val currentHandle = if (isLb) activeProfile.dumbbellHandleLb else activeProfile.dumbbellHandleKg
-                                            val hasCustomHandle = handlePresets.none { abs(it - currentHandle) < 0.01 }
+                                            val currentHandle = activeProfile.handleWeight(unit)
+                                            val hasCustomHandle = handlePresets.none { abs(it - currentHandle) < 0.0005 }
                                             val handleChoices = if (hasCustomHandle) handlePresets + currentHandle else handlePresets
                                             SegmentedSettingRow(
                                                 label = s.dumbbellHandleWeightLabel,
                                                 options = handleChoices.map { w ->
-                                                    w to NumberFormatUtils.formatDecimal(w, language, 2, trimTrailingZeros = true)
+                                                    w to NumberFormatUtils.formatDecimal(w, language, 3, trimTrailingZeros = true)
                                                 } + (-1.0 to s.customChipLabel),
-                                                selectedValue = handleChoices.firstOrNull { abs(it - currentHandle) < 0.01 } ?: currentHandle,
+                                                selectedValue = handleChoices.firstOrNull { abs(it - currentHandle) < 0.0005 } ?: currentHandle,
                                                 onSelect = { chosen ->
                                                     if (chosen < 0.0) {
-                                                        customWeightTarget = CustomEquipmentWeightTarget.Handle(currentHandle)
+                                                        customWeightTarget = CustomEquipmentWeightTarget.Handle(currentHandle, isSecondHandle = false)
                                                     } else {
                                                         settingsRepository.updateActiveEquipmentProfile { p ->
                                                             if (isLb) p.copy(dumbbellHandleLb = chosen) else p.copy(dumbbellHandleKg = chosen)
@@ -402,6 +411,37 @@ fun EquipmentSettingsPage(
                                                     }
                                                 }
                                             )
+                                            if (activeProfile.dumbbellCount.coerceIn(1, 2) == 2) {
+                                                SettingsDivider()
+                                                val secondHandle = activeProfile.secondaryHandleWeight(unit)
+                                                val secondOptions = buildList<Pair<Double, String>> {
+                                                    add(-2.0 to s.sameHandleLabel)
+                                                    if (secondHandle != null && abs(secondHandle - currentHandle) >= 0.0005) {
+                                                        add(secondHandle to NumberFormatUtils.formatDecimal(secondHandle, language, 3, trimTrailingZeros = true))
+                                                    }
+                                                    add(-1.0 to s.customChipLabel)
+                                                }
+                                                SegmentedSettingRow(
+                                                    label = s.secondHandleWeightLabel,
+                                                    options = secondOptions,
+                                                    selectedValue = if (secondHandle != null && abs(secondHandle - currentHandle) >= 0.0005) secondHandle else -2.0,
+                                                    onSelect = { chosen ->
+                                                        when {
+                                                            chosen == -2.0 -> {
+                                                                settingsRepository.updateActiveEquipmentProfile { p ->
+                                                                    if (isLb) p.copy(dumbbellHandle2Lb = null) else p.copy(dumbbellHandle2Kg = null)
+                                                                }
+                                                            }
+                                                            chosen < 0.0 -> {
+                                                                customWeightTarget = CustomEquipmentWeightTarget.Handle(
+                                                                    currentWeight = secondHandle ?: currentHandle,
+                                                                    isSecondHandle = true
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
 
@@ -425,223 +465,295 @@ fun EquipmentSettingsPage(
                     }
                 }
 
-                // 4. Barbell & Bounded Plate Stock
-                if (activeProfile.needsPlateInventory) {
-                    val activePlates = activeProfile.platesForUnit(unit)
+                // 4. Barbell & Bounded Plate Stock (always separated: Barbell vs Dumbbell)
+                if (activeProfile.hasBarbell) {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = s.barbellAndPlatesSection,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.7.sp,
-                                        color = colors.textSecondary
-                                    )
+                        PlateStockSection(
+                            title = s.barbellAndPlatesSection,
+                            isDumbbell = false,
+                            showBarSelector = true,
+                            activeProfile = activeProfile,
+                            unit = unit,
+                            isLb = isLb,
+                            unitLabel = unitLabel,
+                            language = language,
+                            strings = s,
+                            settingsRepository = settingsRepository,
+                            onAddBar = { customWeightTarget = CustomEquipmentWeightTarget.Bar },
+                            onAddPlate = { customWeightTarget = CustomEquipmentWeightTarget.Plate(isDumbbell = false) }
+                        )
+                    }
+                }
+
+                if (activeProfile.hasLoadableDumbbell) {
+                    item {
+                        PlateStockSection(
+                            title = s.dumbbellPlateStockHeader,
+                            isDumbbell = true,
+                            showBarSelector = false,
+                            activeProfile = activeProfile,
+                            unit = unit,
+                            isLb = isLb,
+                            unitLabel = unitLabel,
+                            language = language,
+                            strings = s,
+                            settingsRepository = settingsRepository,
+                            onAddBar = {},
+                            onAddPlate = { customWeightTarget = CustomEquipmentWeightTarget.Plate(isDumbbell = true) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun withUnitPlatesUpdated(
+    profile: GymEquipmentProfile,
+    unit: WeightUnit,
+    isDumbbell: Boolean,
+    updatedList: List<PlateItem>
+): GymEquipmentProfile {
+    val isLb = unit == WeightUnit.LB
+    return if (isDumbbell) {
+        if (isLb) profile.copy(platesLb = profile.platesLb, dumbbellPlatesLb = updatedList)
+        else profile.copy(platesKg = profile.platesKg, dumbbellPlatesKg = updatedList)
+    } else {
+        if (isLb) profile.copy(platesLb = updatedList, dumbbellPlatesLb = profile.dumbbellPlatesLb ?: profile.platesLb)
+        else profile.copy(platesKg = updatedList, dumbbellPlatesKg = profile.dumbbellPlatesKg ?: profile.platesKg)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlateStockSection(
+    title: String,
+    isDumbbell: Boolean,
+    showBarSelector: Boolean,
+    activeProfile: GymEquipmentProfile,
+    unit: WeightUnit,
+    isLb: Boolean,
+    unitLabel: String,
+    language: AppLanguage,
+    strings: AppStrings,
+    settingsRepository: SettingsRepository,
+    onAddBar: () -> Unit,
+    onAddPlate: () -> Unit
+) {
+    val colors = LocalKumaColors.current
+    val plates = activeProfile.platesForEquipment(unit, isDumbbell)
+    val defaultWeights = if (isLb) DEFAULT_IMPERIAL_PLATE_WEIGHTS else DEFAULT_METRIC_PLATE_WEIGHTS
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.7.sp,
+                    color = colors.textSecondary
+                )
+            )
+            Box(
+                modifier = Modifier
+                    .clip(PillShape)
+                    .clickable {
+                        settingsRepository.updateActiveEquipmentProfile { p ->
+                            val resetList = p.platesForEquipment(unit, isDumbbell).map { item ->
+                                item.copy(enabled = true, maxPairs = null)
+                            }
+                            withUnitPlatesUpdated(p, unit, isDumbbell, resetList)
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = strings.unlimitedShortAction,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accentText
+                    )
+                )
+            }
+        }
+
+        KumaCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (showBarSelector) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.primaryBarLabel,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textPrimary
+                            ),
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            activeProfile.bars.forEach { bar ->
+                                val sel = bar.id == activeProfile.defaultBarId
+                                val isCustomBar = bar.id !in DEFAULT_BAR_IDS && activeProfile.bars.size > 1
+                                val wDisplay = NumberFormatUtils.formatDecimal(
+                                    bar.displayWeight(unit),
+                                    language,
+                                    3,
+                                    trimTrailingZeros = true
                                 )
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .clip(PillShape)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (sel) colors.accentTint else colors.surfaceVariant)
                                         .clickable {
-                                            settingsRepository.updateActiveEquipmentProfile { p ->
-                                                val resetList = p.platesForUnit(unit).map { item ->
-                                                    item.copy(enabled = true, maxPairs = null)
-                                                }
-                                                if (isLb) p.copy(platesLb = resetList) else p.copy(platesKg = resetList)
+                                            settingsRepository.updateActiveEquipmentProfile {
+                                                it.copy(defaultBarId = bar.id)
                                             }
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .padding(start = 10.dp, end = if (isCustomBar) 6.dp else 10.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = s.unlimitedShortAction,
+                                        text = "$wDisplay $unitLabel",
+                                        maxLines = 1,
+                                        softWrap = false,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.accentText
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (sel) colors.accentTextOnTint else colors.textSecondary
                                         )
                                     )
+                                    if (isCustomBar) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = strings.removeCustomBarDesc,
+                                            tint = if (sel) colors.accentTextOnTint else colors.textSecondary,
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    settingsRepository.updateActiveEquipmentProfile { p ->
+                                                        val remaining = p.bars.filterNot { it.id == bar.id }
+                                                            .ifEmpty { GymEquipmentProfile.defaultStandardBars() }
+                                                        p.copy(
+                                                            bars = remaining,
+                                                            defaultBarId = if (p.defaultBarId == bar.id) remaining.first().id else p.defaultBarId
+                                                        )
+                                                    }
+                                                }
+                                        )
+                                    }
                                 }
                             }
-
-                            KumaCard(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    if (activeProfile.hasBarbell) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = s.primaryBarLabel,
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = colors.textPrimary
-                                                ),
-                                                modifier = Modifier.padding(end = 8.dp)
-                                            )
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                activeProfile.bars.forEach { bar ->
-                                                    val sel = bar.id == activeProfile.defaultBarId
-                                                    val isCustomBar = bar.id !in DEFAULT_BAR_IDS && activeProfile.bars.size > 1
-                                                    val wDisplay = NumberFormatUtils.formatDecimal(
-                                                        bar.displayWeight(unit),
-                                                        language,
-                                                        2,
-                                                        trimTrailingZeros = true
-                                                    )
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(if (sel) colors.accentTint else colors.surfaceVariant)
-                                                            .clickable {
-                                                                settingsRepository.updateActiveEquipmentProfile {
-                                                                    it.copy(defaultBarId = bar.id)
-                                                                }
-                                                            }
-                                                            .padding(start = 10.dp, end = if (isCustomBar) 6.dp else 10.dp, top = 6.dp, bottom = 6.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "$wDisplay $unitLabel",
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                                                color = if (sel) colors.accentTextOnTint else colors.textSecondary
-                                                            )
-                                                        )
-                                                        if (isCustomBar) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Close,
-                                                                contentDescription = s.removeCustomBarDesc,
-                                                                tint = if (sel) colors.accentTextOnTint else colors.textSecondary,
-                                                                modifier = Modifier
-                                                                    .size(14.dp)
-                                                                    .clip(CircleShape)
-                                                                    .clickable {
-                                                                        settingsRepository.updateActiveEquipmentProfile { p ->
-                                                                            val remaining = p.bars.filterNot { it.id == bar.id }
-                                                                                .ifEmpty { GymEquipmentProfile.defaultStandardBars() }
-                                                                            p.copy(
-                                                                                bars = remaining,
-                                                                                defaultBarId = if (p.defaultBarId == bar.id) remaining.first().id else p.defaultBarId
-                                                                            )
-                                                                        }
-                                                                    }
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(colors.surfaceVariant)
-                                                        .clickable { customWeightTarget = CustomEquipmentWeightTarget.Bar }
-                                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = s.customChipLabel,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = colors.accentText
-                                                        )
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    val defaultWeights = if (isLb) DEFAULT_IMPERIAL_PLATE_WEIGHTS else DEFAULT_METRIC_PLATE_WEIGHTS
-                                    activePlates.forEachIndexed { idx, plateItem ->
-                                        if (activeProfile.hasBarbell || idx > 0) SettingsDivider()
-                                        val isCustomPlate = defaultWeights.none { abs(it - plateItem.weight) < 0.01 } && activePlates.size > 1
-                                        PlateInventoryRow(
-                                            plateItem = plateItem,
-                                            unitLabel = unitLabel,
-                                            isLb = isLb,
-                                            language = language,
-                                            strings = s,
-                                            onRemoveCustomPlate = if (isCustomPlate) {
-                                                {
-                                                    settingsRepository.updateActiveEquipmentProfile { p ->
-                                                        val updated = p.platesForUnit(unit)
-                                                            .filterNot { abs(it.weight - plateItem.weight) < 0.01 }
-                                                        if (isLb) p.copy(platesLb = updated) else p.copy(platesKg = updated)
-                                                    }
-                                                }
-                                            } else null,
-                                            onDecrement = {
-                                                updatePlateStock(settingsRepository, unit, plateItem.weight) { p ->
-                                                    when {
-                                                        !p.enabled || p.maxPairs == 0 -> p
-                                                        p.maxPairs == null -> p.copy(enabled = true, maxPairs = 2)
-                                                        p.maxPairs <= 1 -> p.copy(enabled = false, maxPairs = 0)
-                                                        else -> p.copy(enabled = true, maxPairs = p.maxPairs - 1)
-                                                    }
-                                                }
-                                            },
-                                            onIncrement = {
-                                                updatePlateStock(settingsRepository, unit, plateItem.weight) { p ->
-                                                    when {
-                                                        !p.enabled || p.maxPairs == 0 -> p.copy(enabled = true, maxPairs = 1)
-                                                        p.maxPairs == null -> p
-                                                        else -> p.copy(enabled = true, maxPairs = (p.maxPairs + 1).coerceAtMost(12))
-                                                    }
-                                                }
-                                            },
-                                            onToggleUnlimited = {
-                                                updatePlateStock(settingsRepository, unit, plateItem.weight) { p ->
-                                                    when {
-                                                        !p.enabled || p.maxPairs == 0 -> p.copy(enabled = true, maxPairs = 1)
-                                                        p.maxPairs == null -> p.copy(enabled = true, maxPairs = 1)
-                                                        else -> p.copy(enabled = true, maxPairs = null)
-                                                    }
-                                                }
-                                            }
-                                        )
-                                    }
-                                    if (activeProfile.hasBarbell || activePlates.isNotEmpty()) SettingsDivider()
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clickable { customWeightTarget = CustomEquipmentWeightTarget.Plate }
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = null,
-                                            tint = colors.accentText,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = s.addPlateAction,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = colors.accentText
-                                            )
-                                        )
-                                    }
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceVariant)
+                                    .clickable(onClick = onAddBar)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = strings.customChipLabel,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accentText
+                                    )
+                                )
                             }
                         }
                     }
+                }
+
+                plates.forEachIndexed { idx, plateItem ->
+                    if (showBarSelector || idx > 0) SettingsDivider()
+                    val isCustomPlate = defaultWeights.none { abs(it - plateItem.weight) < 0.001 } && plates.size > 1
+                    key(plateItem.weight) {
+                        PlateInventoryRow(
+                            plateItem = plateItem,
+                            unitLabel = unitLabel,
+                            isLb = isLb,
+                            language = language,
+                            strings = strings,
+                            onRemoveCustomPlate = if (isCustomPlate) {
+                                {
+                                    settingsRepository.updateActiveEquipmentProfile { p ->
+                                        val remaining = p.platesForEquipment(unit, isDumbbell)
+                                            .filterNot { abs(it.weight - plateItem.weight) < 0.001 }
+                                        withUnitPlatesUpdated(p, unit, isDumbbell, remaining)
+                                    }
+                                }
+                            } else null,
+                            onDecrement = {
+                                updatePlateStock(settingsRepository, unit, isDumbbell, plateItem.weight) { p ->
+                                    when {
+                                        !p.enabled || p.maxPairs == 0 -> p
+                                        p.maxPairs == null -> p.copy(enabled = true, maxPairs = 2)
+                                        p.maxPairs <= 1 -> p.copy(enabled = false, maxPairs = 0)
+                                        else -> p.copy(enabled = true, maxPairs = p.maxPairs - 1)
+                                    }
+                                }
+                            },
+                            onIncrement = {
+                                updatePlateStock(settingsRepository, unit, isDumbbell, plateItem.weight) { p ->
+                                    when {
+                                        !p.enabled || p.maxPairs == 0 -> p.copy(enabled = true, maxPairs = 1)
+                                        p.maxPairs == null -> p
+                                        else -> p.copy(enabled = true, maxPairs = (p.maxPairs + 1).coerceAtMost(12))
+                                    }
+                                }
+                            },
+                            onToggleUnlimited = {
+                                updatePlateStock(settingsRepository, unit, isDumbbell, plateItem.weight) { p ->
+                                    when {
+                                        !p.enabled || p.maxPairs == 0 -> p.copy(enabled = true, maxPairs = 1)
+                                        p.maxPairs == null -> p.copy(enabled = true, maxPairs = 1)
+                                        else -> p.copy(enabled = true, maxPairs = null)
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if (showBarSelector || plates.isNotEmpty()) SettingsDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(onClick = onAddPlate)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = colors.accentText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.addPlateAction,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accentText
+                        )
+                    )
                 }
             }
         }
@@ -651,15 +763,15 @@ fun EquipmentSettingsPage(
 private fun updatePlateStock(
     settingsRepository: SettingsRepository,
     unit: WeightUnit,
+    isDumbbell: Boolean,
     targetWeight: Double,
     transform: (PlateItem) -> PlateItem
 ) {
-    val isLb = unit == WeightUnit.LB
     settingsRepository.updateActiveEquipmentProfile { profile ->
-        val updatedList = profile.platesForUnit(unit).map { item ->
-            if (abs(item.weight - targetWeight) < 0.01) transform(item) else item
+        val updatedList = profile.platesForEquipment(unit, isDumbbell).map { item ->
+            if (abs(item.weight - targetWeight) < 0.001) transform(item) else item
         }
-        if (isLb) profile.copy(platesLb = updatedList) else profile.copy(platesKg = updatedList)
+        withUnitPlatesUpdated(profile, unit, isDumbbell, updatedList)
     }
 }
 
@@ -830,48 +942,37 @@ private fun PlateInventoryRow(
         else -> strings.platePairsCount(effectivePairs)
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (effectivePairs == 0) 0.48f else 1f)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KumaColors.SurfaceContainerLow)
+                .alpha(if (effectivePairs == 0) 0.48f else 1f)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(plateColor)
-                    .border(0.8.dp, colors.borderStrong.copy(alpha = 0.6f), CircleShape)
-            )
-            Text(
-                text = "${NumberFormatUtils.formatDecimal(plateItem.weight, language, 2, trimTrailingZeros = true)} $unitLabel",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    fontFeatureSettings = "tnum"
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(plateColor)
+                        .border(0.8.dp, colors.borderStrong.copy(alpha = 0.6f), CircleShape)
                 )
-            )
-            if (onRemoveCustomPlate != null) {
-                IconButton(
-                    onClick = onRemoveCustomPlate,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = strings.removeCustomPlateDesc,
-                        tint = colors.textSubtle,
-                        modifier = Modifier.size(15.dp)
+                Text(
+                    text = "${NumberFormatUtils.formatDecimal(plateItem.weight, language, 3, trimTrailingZeros = true)} $unitLabel",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        fontFeatureSettings = "tnum"
                     )
-                }
+                )
             }
-        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -932,6 +1033,43 @@ private fun PlateInventoryRow(
                 )
             }
         }
+        }
+    }
+
+    if (onRemoveCustomPlate != null) {
+        val dismissState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) {
+                    onRemoveCustomPlate()
+                    true
+                } else {
+                    false
+                }
+            }
+        )
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = false,
+            enableDismissFromEndToStart = true,
+            backgroundContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.error.copy(alpha = 0.18f))
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = strings.removeCustomPlateDesc,
+                        tint = colors.error
+                    )
+                }
+            },
+            content = { rowContent() }
+        )
+    } else {
+        rowContent()
     }
 }
 
@@ -940,9 +1078,9 @@ private val DEFAULT_METRIC_PLATE_WEIGHTS = listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2
 private val DEFAULT_IMPERIAL_PLATE_WEIGHTS = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5, 1.25)
 
 private sealed interface CustomEquipmentWeightTarget {
-    data class Handle(val currentWeight: Double) : CustomEquipmentWeightTarget
+    data class Handle(val currentWeight: Double, val isSecondHandle: Boolean = false) : CustomEquipmentWeightTarget
     data object Bar : CustomEquipmentWeightTarget
-    data object Plate : CustomEquipmentWeightTarget
+    data class Plate(val isDumbbell: Boolean) : CustomEquipmentWeightTarget
 }
 
 @Composable
@@ -959,9 +1097,9 @@ private fun CustomEquipmentWeightDialog(
         mutableStateOf(
             when (target) {
                 is CustomEquipmentWeightTarget.Handle ->
-                    NumberFormatUtils.formatDecimal(target.currentWeight, language, 2, trimTrailingZeros = true)
+                    NumberFormatUtils.formatDecimal(target.currentWeight, language, 3, trimTrailingZeros = true)
                 CustomEquipmentWeightTarget.Bar -> ""
-                CustomEquipmentWeightTarget.Plate -> ""
+                is CustomEquipmentWeightTarget.Plate -> ""
             }
         )
     }
@@ -972,7 +1110,7 @@ private fun CustomEquipmentWeightDialog(
     val title = when (target) {
         is CustomEquipmentWeightTarget.Handle -> s.customHandleDialogTitle
         CustomEquipmentWeightTarget.Bar -> s.customBarDialogTitle
-        CustomEquipmentWeightTarget.Plate -> s.customPlateDialogTitle
+        is CustomEquipmentWeightTarget.Plate -> s.customPlateDialogTitle
     }
 
     fun submit() {
@@ -1043,7 +1181,7 @@ private fun CustomEquipmentWeightDialog(
                         )
                     )
                 }
-                if (target == CustomEquipmentWeightTarget.Plate) {
+                if (target is CustomEquipmentWeightTarget.Plate) {
                     Text(
                         text = s.initialPairsLabel,
                         style = MaterialTheme.typography.labelMedium.copy(

@@ -27,7 +27,7 @@ data class PlateCalculationResult(
     val isCappedByStock: Boolean = false
 ) {
     val isExactMatch: Boolean
-        get() = remainderKg < 0.01
+        get() = remainderKg < 0.001
 }
 
 object PlateCalculator {
@@ -39,7 +39,7 @@ object PlateCalculator {
         val maxPairsStock: Int?
     )
 
-    private const val UNIT_SCALE = 100.0
+    private const val UNIT_SCALE = 1000.0
     private const val MAX_DFS_VISITS = 60_000
 
     /**

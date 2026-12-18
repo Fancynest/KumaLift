@@ -1680,6 +1680,10 @@ interface AppStrings {
     val initialPairsLabel: String
     val removeCustomBarDesc: String
     val removeCustomPlateDesc: String
+    val dumbbellPlateStockHeader: String
+    val secondHandleWeightLabel: String
+    val sameHandleLabel: String
+    fun dumbbellStickChip(index: Int, formattedWeight: String): String
     fun stockPairsUsage(used: Int, maxPairs: Int): String
     val stockUnlimitedLabel: String
     fun countPerSideFormat(count: Int): String

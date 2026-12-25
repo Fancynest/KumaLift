@@ -119,8 +119,8 @@ fun RoutineDetailScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(KumaColors.SurfaceContainer)
                             .clickable(onClick = onNavigateBack),
                         contentAlignment = Alignment.Center
@@ -129,7 +129,7 @@ fun RoutineDetailScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = s.back,
                             tint = colors.textPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -138,14 +138,16 @@ fun RoutineDetailScreen(
                     KumaFitText(
                         text = s.routineDetailTitle,
                         modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        minFontSize = 10.sp,
+                        maxLines = 1,
+                        minFontSize = 12.sp,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
                         )
                     )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(if (metrics.isUltraCompact) 6.dp else 8.dp),
@@ -154,8 +156,8 @@ fun RoutineDetailScreen(
                     if (onShareRoutine != null) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(KumaColors.SurfaceContainer)
                                 .clickable { onShareRoutine(routine) },
                             contentAlignment = Alignment.Center
@@ -163,7 +165,7 @@ fun RoutineDetailScreen(
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = s.sharePlanDesc,
-                                tint = colors.accentText,
+                                tint = colors.textPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -172,44 +174,25 @@ fun RoutineDetailScreen(
                     // Edit Routine Button
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .widthIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(colors.accentFill)
-                            .clickable { onEditRoutine(routine) }
-                            .padding(
-                                horizontal = if (metrics.isUltraCompact) 8.dp else 12.dp,
-                                vertical = 8.dp
-                            ),
+                            .clickable { onEditRoutine(routine) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = s.editRoutineButton,
-                                tint = colors.onAccentFill,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            if (!metrics.isUltraCompact) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = s.editRoutineButton,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.onAccentFill
-                                    )
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = s.editRoutineButton,
+                            tint = colors.onAccentFill,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
 
                     // Delete Button
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(KumaColors.SurfaceContainer)
                             .clickable { showDeleteDialog = true },
                         contentAlignment = Alignment.Center
@@ -218,7 +201,7 @@ fun RoutineDetailScreen(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = s.deleteRoutineContentDesc,
                             tint = colors.error,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }

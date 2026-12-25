@@ -1446,8 +1446,6 @@ object EnStrings : AppStrings {
     override val progressPhotoAfterLabel = "After"
     override val progressPhotoChangePhotoLabel = "Change photo"
     override val progressPhotoWeightLabel = "Weight"
-    override val progressPhotoFillFrameLabel = "Fill"
-    override val progressPhotoFullFrameLabel = "Full"
     override val progressPhotoAdjustFrameLabel = "Adjust"
     override val progressPhotoResetFrameLabel = "Reset"
     override val progressPhotoSelectOlderLabel = "Select Before photo"

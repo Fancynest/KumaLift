@@ -81,6 +81,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -195,6 +196,8 @@ fun ProgressPhotosScreen(
         }
     }
 
+    var isAdjustingCompareFrame by remember { mutableStateOf(false) }
+
     val mediaLaunchers = rememberProgressPhotoMediaLaunchers(
         onPhotoReady = { savedPath -> pendingNewPhotoPath = savedPath },
         onCameraPermissionDenied = { showCameraPermissionDialog = true }
@@ -261,6 +264,7 @@ fun ProgressPhotosScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
+                userScrollEnabled = !(activeTab == ProgressPhotosViewTab.COMPARE && isAdjustingCompareFrame),
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
@@ -488,7 +492,9 @@ fun ProgressPhotosScreen(
                             photos = photos,
                             weightUnit = weightUnit,
                             language = language,
-                            s = s
+                            s = s,
+                            isAdjustingFrame = isAdjustingCompareFrame,
+                            onAdjustingFrameChange = { isAdjustingCompareFrame = it }
                         )
                     }
                 }
@@ -712,7 +718,9 @@ private fun ProgressPhotoComparisonSection(
     photos: List<ProgressPhotoEntry>,
     weightUnit: WeightUnit,
     language: AppLanguage,
-    s: AppStrings
+    s: AppStrings,
+    isAdjustingFrame: Boolean,
+    onAdjustingFrameChange: (Boolean) -> Unit
 ) {
     val colors = LocalKumaColors.current
     if (photos.size < 2) {
@@ -760,49 +768,20 @@ private fun ProgressPhotoComparisonSection(
     val elapsedDays = (abs(afterPhoto.capturedDateEpochMs - beforePhoto.capturedDateEpochMs) / 86_400_000L).toInt()
     val bwBefore = beforePhoto.bodyweightKg
     val bwAfter = afterPhoto.bodyweightKg
-    var isFullFrame by remember { mutableStateOf(false) }
-    var isAdjustingFrame by remember { mutableStateOf(false) }
     var beforeTransform by remember(beforePhoto.id) { mutableStateOf(PhotoFrameTransform()) }
     var afterTransform by remember(afterPhoto.id) { mutableStateOf(PhotoFrameTransform()) }
     var previewBoxSize by remember { mutableStateOf(IntSize.Zero) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Compact framing controls: Full/Fill + Adjust + Reset
+        // Compact framing controls: Adjust + Reset
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(PillShape)
-                    .background(KumaColors.SurfaceContainer)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                listOf(false to s.progressPhotoFillFrameLabel, true to s.progressPhotoFullFrameLabel).forEach { (full, label) ->
-                    val sel = isFullFrame == full
-                    Box(
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .background(if (sel) colors.accentFill else Color.Transparent)
-                            .clickable { isFullFrame = full }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (sel) colors.onAccentFill else colors.textSecondary
-                            )
-                        )
-                    }
-                }
-            }
-
             FilterChip(
                 selected = isAdjustingFrame,
-                onClick = { isAdjustingFrame = !isAdjustingFrame },
+                onClick = { onAdjustingFrameChange(!isAdjustingFrame) },
                 label = {
                     Text(
                         text = s.progressPhotoAdjustFrameLabel,
@@ -862,10 +841,9 @@ private fun ProgressPhotoComparisonSection(
                         weightUnit = weightUnit,
                         language = language,
                         s = s,
-                        isFullFrame = isFullFrame,
                         isAdjustingFrame = isAdjustingFrame,
                         transform = beforeTransform,
-                        onTransformChange = { beforeTransform = it },
+                        onTransformUpdate = { reducer -> beforeTransform = reducer(beforeTransform) },
                         onImageBoxSizeChanged = { previewBoxSize = it },
                         onClick = { if (!isAdjustingFrame) activePickerTarget = 0 },
                         modifier = Modifier.weight(1f)
@@ -876,10 +854,9 @@ private fun ProgressPhotoComparisonSection(
                         weightUnit = weightUnit,
                         language = language,
                         s = s,
-                        isFullFrame = isFullFrame,
                         isAdjustingFrame = isAdjustingFrame,
                         transform = afterTransform,
-                        onTransformChange = { afterTransform = it },
+                        onTransformUpdate = { reducer -> afterTransform = reducer(afterTransform) },
                         onImageBoxSizeChanged = { previewBoxSize = it },
                         onClick = { if (!isAdjustingFrame) activePickerTarget = 1 },
                         modifier = Modifier.weight(1f)
@@ -927,7 +904,6 @@ private fun ProgressPhotoComparisonSection(
                 weightUnit = weightUnit,
                 language = language,
                 s = s,
-                isFullFrame = isFullFrame,
                 beforeTransform = beforeTransform,
                 afterTransform = afterTransform,
                 previewBoxSize = previewBoxSize,
@@ -1018,7 +994,6 @@ private fun BeforeAfterExportCard(
     weightUnit: WeightUnit,
     language: AppLanguage,
     s: AppStrings,
-    isFullFrame: Boolean,
     beforeTransform: PhotoFrameTransform,
     afterTransform: PhotoFrameTransform,
     previewBoxSize: IntSize,
@@ -1107,7 +1082,7 @@ private fun BeforeAfterExportCard(
                                     translationX = tf.offsetX * ratioX
                                     translationY = tf.offsetY * ratioY
                                 },
-                            contentScale = if (isFullFrame) ContentScale.Fit else ContentScale.Crop
+                            contentScale = ContentScale.Fit
                         )
                         Box(
                             modifier = Modifier
@@ -1333,20 +1308,20 @@ private fun ComparisonSideCard(
     weightUnit: WeightUnit,
     language: AppLanguage,
     s: AppStrings,
-    isFullFrame: Boolean,
     isAdjustingFrame: Boolean,
     transform: PhotoFrameTransform,
-    onTransformChange: (PhotoFrameTransform) -> Unit,
+    onTransformUpdate: ((PhotoFrameTransform) -> PhotoFrameTransform) -> Unit,
     onImageBoxSizeChanged: (IntSize) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
+    val latestUpdate by rememberUpdatedState(onTransformUpdate)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(KumaColors.SurfaceDim)
-            .clickable(enabled = !isAdjustingFrame, onClick = onClick)
+            .then(if (!isAdjustingFrame) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -1382,16 +1357,16 @@ private fun ComparisonSideCard(
                     if (isAdjustingFrame) {
                         Modifier.pointerInput(entry.id) {
                             detectTransformGestures { _, pan, zoom, _ ->
-                                val nextScale = (transform.scale * zoom).coerceIn(1f, 3f)
-                                val maxPanX = size.width * (nextScale - 1f) * 0.5f + size.width * 0.25f
-                                val maxPanY = size.height * (nextScale - 1f) * 0.5f + size.height * 0.25f
-                                onTransformChange(
-                                    transform.copy(
+                                latestUpdate { cur ->
+                                    val nextScale = (cur.scale * zoom).coerceIn(0.5f, 4f)
+                                    val maxPanX = size.width * nextScale.coerceAtLeast(1f) * 0.75f
+                                    val maxPanY = size.height * nextScale.coerceAtLeast(1f) * 0.75f
+                                    cur.copy(
                                         scale = nextScale,
-                                        offsetX = (transform.offsetX + pan.x).coerceIn(-maxPanX, maxPanX),
-                                        offsetY = (transform.offsetY + pan.y).coerceIn(-maxPanY, maxPanY)
+                                        offsetX = (cur.offsetX + pan.x).coerceIn(-maxPanX, maxPanX),
+                                        offsetY = (cur.offsetY + pan.y).coerceIn(-maxPanY, maxPanY)
                                     )
-                                )
+                                }
                             }
                         }
                     } else Modifier
@@ -1408,7 +1383,7 @@ private fun ComparisonSideCard(
                         translationX = transform.offsetX
                         translationY = transform.offsetY
                     },
-                contentScale = if (isFullFrame) ContentScale.Fit else ContentScale.Crop
+                contentScale = ContentScale.Fit
             )
         }
         Text(

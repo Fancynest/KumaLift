@@ -1452,8 +1452,6 @@ object IdStrings : AppStrings {
     override val progressPhotoAfterLabel = "Sesudah"
     override val progressPhotoChangePhotoLabel = "Ubah foto"
     override val progressPhotoWeightLabel = "Berat"
-    override val progressPhotoFillFrameLabel = "Penuh"
-    override val progressPhotoFullFrameLabel = "Utuh"
     override val progressPhotoAdjustFrameLabel = "Atur Posisi"
     override val progressPhotoResetFrameLabel = "Atur Ulang"
     override val progressPhotoSelectOlderLabel = "Pilih foto Sebelum"

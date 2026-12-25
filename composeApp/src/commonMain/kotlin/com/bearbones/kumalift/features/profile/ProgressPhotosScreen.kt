@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,12 +87,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +109,7 @@ import com.bearbones.kumalift.core.designsystem.KumaColors
 import com.bearbones.kumalift.core.designsystem.KumaDialog
 import com.bearbones.kumalift.core.designsystem.KumaDeleteConfirmationDialog
 import com.bearbones.kumalift.core.designsystem.KumaFitText
+import com.bearbones.kumalift.core.designsystem.KumaLogoMark
 import com.bearbones.kumalift.core.designsystem.KumaTheme
 import com.bearbones.kumalift.core.designsystem.LocalKumaColors
 import com.bearbones.kumalift.core.designsystem.LocalKumaReducedMotion
@@ -748,16 +752,13 @@ private fun ProgressPhotoComparisonSection(
     var exportStatusMsg by remember { mutableStateOf<String?>(null) }
     var isExporting by remember { mutableStateOf(false) }
 
+    val elapsedDays = (abs(afterPhoto.capturedDateEpochMs - beforePhoto.capturedDateEpochMs) / 86_400_000L).toInt()
+    val bwBefore = beforePhoto.bodyweightKg
+    val bwAfter = afterPhoto.bodyweightKg
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         KumaCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawWithContent {
-                    exportGraphicsLayer.record {
-                        this@drawWithContent.drawContent()
-                    }
-                    drawLayer(exportGraphicsLayer)
-                },
+            modifier = Modifier.fillMaxWidth(),
             backgroundColor = KumaColors.SurfaceContainer,
             cornerRadius = 18.dp
         ) {
@@ -790,9 +791,6 @@ private fun ProgressPhotoComparisonSection(
                 }
 
                 // Elapsed Days & Weight Summary
-                val elapsedDays = (abs(afterPhoto.capturedDateEpochMs - beforePhoto.capturedDateEpochMs) / 86_400_000L).toInt()
-                val bwBefore = beforePhoto.bodyweightKg
-                val bwAfter = afterPhoto.bodyweightKg
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -806,6 +804,35 @@ private fun ProgressPhotoComparisonSection(
                     }
                 }
             }
+        }
+
+        // Off-screen 4:5 export card recorded cleanly without interactive labels
+        Box(
+            modifier = Modifier
+                .alpha(0f)
+                .layout { measurable, _ ->
+                    val wPx = 390.dp.roundToPx()
+                    val hPx = 488.dp.roundToPx()
+                    val placeable = measurable.measure(Constraints.fixed(wPx, hPx))
+                    layout(0, 0) {
+                        placeable.place(0, 0)
+                    }
+                }
+                .drawWithContent {
+                    exportGraphicsLayer.record {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+        ) {
+            BeforeAfterExportCard(
+                beforePhoto = beforePhoto,
+                afterPhoto = afterPhoto,
+                elapsedDays = elapsedDays,
+                weightUnit = weightUnit,
+                language = language,
+                s = s,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         OutlinedButton(
@@ -871,6 +898,170 @@ private fun ProgressPhotoComparisonSection(
             },
             onDismiss = { activePickerTarget = null }
         )
+    }
+}
+
+@Composable
+private fun BeforeAfterExportCard(
+    beforePhoto: ProgressPhotoEntry,
+    afterPhoto: ProgressPhotoEntry,
+    elapsedDays: Int,
+    weightUnit: WeightUnit,
+    language: AppLanguage,
+    s: AppStrings,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalKumaColors.current
+    val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+
+    Column(
+        modifier = modifier
+            .background(KumaColors.SurfaceDim)
+            .border(1.dp, colors.border, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Header with real KumaLift logo + progression pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                KumaLogoMark(
+                    modifier = Modifier.size(20.dp),
+                    accentColor = colors.accentFill,
+                    darkColor = colors.onAccentFill
+                )
+                Text(
+                    text = s.appName,
+                    style = KumaTheme.typography.brandLogo.copy(
+                        fontSize = 14.sp,
+                        color = colors.textPrimary
+                    )
+                )
+            }
+            KumaBadge(text = s.daysElapsedLabel(elapsedDays), isPr = false)
+        }
+
+        // Before & After 2-column comparison filling remaining 4:5 height
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            listOf(
+                Triple(s.progressPhotoBeforeLabel, beforePhoto, false),
+                Triple(s.progressPhotoAfterLabel, afterPhoto, true)
+            ).forEach { (badgeLabel, entry, isAfter) ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(KumaColors.SurfaceContainer)
+                        .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                    ) {
+                        ProgressPhotoImage(
+                            imagePath = entry.imagePath,
+                            contentDescription = badgeLabel,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                        ) {
+                            KumaBadge(text = badgeLabel, isPr = isAfter)
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = FitnessHistoryOrganizer.formatFullDateWithYear(entry.capturedDateEpochMs, "", s),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            )
+                        )
+                        entry.bodyweightKg?.let { kg ->
+                            val formatted = NumberFormatUtils.formatDecimal(
+                                UnitConverters.toDisplayWeight(kg, weightUnit),
+                                language,
+                                decimals = 1,
+                                trimTrailingZeros = true
+                            )
+                            Text(
+                                text = "$formatted $unitLabel",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = colors.accentText,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                    fontSize = 12.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean Footer
+        val bwBefore = beforePhoto.bodyweightKg
+        val bwAfter = afterPhoto.bodyweightKg
+        if (bwBefore != null && bwAfter != null) {
+            val dispDelta = UnitConverters.toDisplayWeight(bwAfter - bwBefore, weightUnit)
+            val sign = if (dispDelta > 0.0) "+" else ""
+            val formattedDelta = NumberFormatUtils.formatDecimal(dispDelta, language, decimals = 1, trimTrailingZeros = true)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(colors.border)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = s.progressPhotoWeightLabel,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = colors.textSecondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                    Text(
+                        text = "$sign$formattedDelta $unitLabel",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
+            }
+        }
     }
 }
 

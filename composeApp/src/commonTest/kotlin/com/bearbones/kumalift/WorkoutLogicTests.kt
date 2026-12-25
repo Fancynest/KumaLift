@@ -633,4 +633,62 @@ class WorkoutLogicTests {
         assertEquals(1, workoutRepo.completedWorkouts.value.size)
         assertEquals(1, finished.totalCompletedSets)
     }
+
+    @Test
+    fun testWarmupSetsUsePreviousWarmupOrNullInsteadOfWorkingSetPrev() {
+        val workoutRepo = WorkoutRepository(prRepository = PersonalRecordRepository())
+        val curl = Exercise(
+            id = "ex_hammer_prev",
+            name = "Dumbbell Hammer Curl",
+            primaryMuscle = MuscleGroup.ARMS,
+            equipment = Equipment.DUMBBELL,
+            movementType = MovementType.ISOLATION
+        )
+
+        // Session 1: Only working set (12.8 kg x 16), no warmup set completed
+        workoutRepo.startEmptyWorkout("Session 1")
+        workoutRepo.addExerciseToActiveWorkout(curl)
+        val we1 = workoutRepo.activeWorkout.value!!.exercises.single()
+        val s1 = we1.sets.first()
+        workoutRepo.updateSet(we1.id, s1.id, weightKg = 12.8, reps = 16)
+        workoutRepo.toggleSetCompletion(we1.id, s1.id) {}
+        assertNotNull(workoutRepo.finishWorkout())
+
+        val routine = com.bearbones.kumalift.domain.model.RoutineBlueprint(
+            id = "r_prev_warmup",
+            title = "Arms",
+            splitCategory = "Upper",
+            muscleFocus = "Arms",
+            exerciseConfigs = listOf(
+                com.bearbones.kumalift.domain.model.RoutineExerciseConfig(
+                    exercise = curl,
+                    setConfigs = listOf(
+                        com.bearbones.kumalift.domain.model.RoutineSetConfig(setNumber = 1, setType = SetType.WARMUP, targetWeightKg = 10.9, targetReps = 12),
+                        com.bearbones.kumalift.domain.model.RoutineSetConfig(setNumber = 2, setType = SetType.NORMAL, targetWeightKg = 12.8, targetReps = 16)
+                    )
+                )
+            )
+        )
+
+        // Session 2: Warmup PREV must be null (never 12.8 x 16), while Normal PREV is 12.8 x 16
+        workoutRepo.startWorkoutFromRoutine(routine)
+        val we2 = workoutRepo.activeWorkout.value!!.exercises.single()
+        assertNull(we2.sets[0].previousWeightKg)
+        assertNull(we2.sets[0].previousReps)
+        assertEquals(12.8, we2.sets[1].previousWeightKg)
+        assertEquals(16, we2.sets[1].previousReps)
+
+        // Complete warmup 10.9 x 12 and working set in Session 2
+        workoutRepo.toggleSetCompletion(we2.id, we2.sets[0].id) {}
+        workoutRepo.toggleSetCompletion(we2.id, we2.sets[1].id) {}
+        assertNotNull(workoutRepo.finishWorkout())
+
+        // Session 3: Warmup PREV now shows 10.9 x 12 from Session 2 warmup
+        workoutRepo.startWorkoutFromRoutine(routine)
+        val we3 = workoutRepo.activeWorkout.value!!.exercises.single()
+        assertEquals(10.9, we3.sets[0].previousWeightKg)
+        assertEquals(12, we3.sets[0].previousReps)
+        assertEquals(12.8, we3.sets[1].previousWeightKg)
+        assertEquals(16, we3.sets[1].previousReps)
+    }
 }

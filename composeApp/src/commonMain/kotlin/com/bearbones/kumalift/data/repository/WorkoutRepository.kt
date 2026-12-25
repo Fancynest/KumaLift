@@ -1220,13 +1220,17 @@ class WorkoutRepository(
                 baseSets
             }
 
+            val previousWarmupSets = findPreviousWarmupSets(exercise.id, prefillSource)
+            var warmupIdx = 0
             val sets = effectiveSetsList.mapIndexed { setIndex, setConfig ->
                 val targetWeight = setConfig.targetWeightKg ?: defaultWeight
                 val targetReps = if (isTimed) null else (setConfig.targetReps?.takeIf { it > 0 } ?: defaultReps)
                 val targetDur = if (isTimed) (setConfig.targetDurationSeconds ?: defaultDurationSec) else null
-                val prevWeight = setConfig.previousWeightKg ?: previousSet?.weightKg
-                val prevReps = if (isTimed) null else (setConfig.previousReps ?: previousSet?.reps)
-                val prevDur = if (isTimed) (setConfig.previousDurationSeconds ?: previousSet?.durationSeconds) else null
+                val isWarmup = setConfig.setType == SetType.WARMUP
+                val refPrevSet = if (isWarmup) previousWarmupSets.getOrNull(warmupIdx++) else previousSet
+                val prevWeight = setConfig.previousWeightKg ?: refPrevSet?.weightKg
+                val prevReps = if (isTimed) null else (setConfig.previousReps ?: refPrevSet?.reps)
+                val prevDur = if (isTimed) (setConfig.previousDurationSeconds ?: refPrevSet?.durationSeconds) else null
                 val resolvedImpl = when {
                     !exercise.allowsMultipleImplements -> 1
                     config.setConfigs.isNotEmpty() -> clampImplementCountForProfile(exercise, setConfig.targetImplementCount)
@@ -1234,7 +1238,7 @@ class WorkoutRepository(
                     else -> clampImplementCountForProfile(exercise, config.targetImplementCount)
                 }
                 val prevImpl = if (exercise.allowsMultipleImplements) {
-                    setConfig.previousImplementCount ?: previousSet?.implementCount
+                    setConfig.previousImplementCount ?: refPrevSet?.implementCount
                 } else null
                 SetLog(
                     id = IdGenerator.setId(exercise.id, setIndex + 1),
@@ -2436,6 +2440,19 @@ class WorkoutRepository(
         if (smartwatchSettingsProvider().companionEnabled) {
             SmartwatchCompanionManager.disconnect()
         }
+    }
+
+    private fun findPreviousWarmupSets(exerciseId: String, prefillSource: PrefillSource): List<SetLog> {
+        if (prefillSource == PrefillSource.NONE) return emptyList()
+        val workouts = _completedWorkouts.value.sortedByDescending { it.endTimeEpochMs ?: it.startTimeEpochMs }
+        for (w in workouts) {
+            val warmups = w.exercises
+                .filter { it.exercise.id == exerciseId }
+                .flatMap { it.sets }
+                .filter { it.isCompleted && it.setType == SetType.WARMUP }
+            if (warmups.isNotEmpty()) return warmups
+        }
+        return emptyList()
     }
 
     private fun findPreviousSet(exerciseId: String, prefillSource: PrefillSource): SetLog? {

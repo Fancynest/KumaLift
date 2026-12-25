@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compare
@@ -49,6 +50,10 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -57,9 +62,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -117,6 +124,14 @@ import com.bearbones.kumalift.domain.model.FitnessHistoryOrganizer
 import com.bearbones.kumalift.domain.model.ProgressPhotoEntry
 import com.bearbones.kumalift.domain.model.WeightUnit
 import com.bearbones.kumalift.domain.model.groupProgressPhotosByMonth
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
+import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -863,7 +878,7 @@ private fun ComparisonSideCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AddProgressPhotoDetailsDialog(
     imagePath: String,
@@ -879,7 +894,11 @@ private fun AddProgressPhotoDetailsDialog(
     val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
     val lengthLabel = if (lengthUnit == BodyMeasurementUnit.IN) s.sizeUnitIn else s.sizeUnitCm
 
-    var daysAgoText by remember { mutableStateOf("0") }
+    val timeZone = remember { TimeZone.currentSystemDefault() }
+    val today = remember { Clock.System.now().toLocalDateTime(timeZone).date }
+    var selectedDate by remember { mutableStateOf(today) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    val daysAgo = selectedDate.daysUntil(today).coerceAtLeast(0)
     var weightText by remember(defaultBodyweightKg, weightUnit) {
         mutableStateOf(
             defaultBodyweightKg?.let { kg ->
@@ -971,19 +990,114 @@ private fun AddProgressPhotoDetailsDialog(
                             s.daysElapsedLabel(presetDays)
                         }
                         KumaProgressFilterChip(
-                            selected = daysAgoText.toIntOrNull() == presetDays,
-                            onClick = { daysAgoText = presetDays.toString() },
+                            selected = daysAgo == presetDays,
+                            onClick = { selectedDate = today.minus(presetDays, DateTimeUnit.DAY) },
                             labelText = labelText
                         )
                     }
                 }
 
-                NumericMetricInputField(
-                    label = s.progressPhotoDatePickDaysAgoHint,
-                    value = daysAgoText,
-                    onValueChange = { daysAgoText = it.filter { ch -> ch.isDigit() } },
-                    keyboardType = KeyboardType.Number
-                )
+                val formattedSelectedDate = remember(selectedDate, language) {
+                    val monthShort = s.monthNamesFull.getOrElse(selectedDate.monthNumber - 1) { "" }.take(3)
+                    if (monthShort.isNotBlank()) {
+                        "${selectedDate.dayOfMonth} $monthShort ${selectedDate.year}"
+                    } else {
+                        "${selectedDate.dayOfMonth}/${selectedDate.monthNumber}/${selectedDate.year}"
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KumaColors.SurfaceContainerHigh)
+                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                        .clickable { showDatePicker = true }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarToday,
+                        contentDescription = s.progressPhotoDatePickDaysAgoHint,
+                        tint = colors.accentText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = s.progressPhotoDatePickDaysAgoHint,
+                            style = MaterialTheme.typography.labelSmall.copy(color = colors.textSecondary)
+                        )
+                        Text(
+                            text = formattedSelectedDate,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary
+                            )
+                        )
+                    }
+                    KumaBadge(
+                        text = if (daysAgo == 0) s.progressPhotoDateTodayOption else s.daysElapsedLabel(daysAgo),
+                        backgroundColor = colors.accentTint,
+                        contentColor = colors.accentTextOnTint
+                    )
+                }
+
+                if (showDatePicker) {
+                    val pickerState = rememberDatePickerState(
+                        initialSelectedDateMillis = selectedDate.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds(),
+                        selectableDates = object : SelectableDates {
+                            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                                val date = Instant.fromEpochMilliseconds(utcTimeMillis)
+                                    .toLocalDateTime(TimeZone.UTC).date
+                                return date <= today
+                            }
+                        }
+                    )
+                    DatePickerDialog(
+                        onDismissRequest = { showDatePicker = false },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    pickerState.selectedDateMillis?.let { millis ->
+                                        selectedDate = Instant.fromEpochMilliseconds(millis)
+                                            .toLocalDateTime(TimeZone.UTC).date
+                                    }
+                                    showDatePicker = false
+                                }
+                            ) {
+                                Text(s.done, color = colors.accentText, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDatePicker = false }) {
+                                Text(s.cancel, color = colors.textSecondary)
+                            }
+                        },
+                        colors = DatePickerDefaults.colors(containerColor = KumaColors.SurfaceDim)
+                    ) {
+                        DatePicker(
+                            state = pickerState,
+                            colors = DatePickerDefaults.colors(
+                                containerColor = KumaColors.SurfaceDim,
+                                titleContentColor = colors.textSecondary,
+                                headlineContentColor = colors.textPrimary,
+                                weekdayContentColor = colors.textSecondary,
+                                subheadContentColor = colors.textSecondary,
+                                yearContentColor = colors.textPrimary,
+                                currentYearContentColor = colors.accentText,
+                                selectedYearContentColor = colors.onAccentFill,
+                                selectedYearContainerColor = colors.accentFill,
+                                dayContentColor = colors.textPrimary,
+                                disabledDayContentColor = colors.textSubtle.copy(alpha = 0.4f),
+                                selectedDayContentColor = colors.onAccentFill,
+                                selectedDayContainerColor = colors.accentFill,
+                                todayContentColor = colors.accentText,
+                                todayDateBorderColor = colors.accentText
+                            )
+                        )
+                    }
+                }
 
                 NumericMetricInputField(
                     label = "${s.bodyWeightMeasureLabel} ($unitLabel)",
@@ -1028,8 +1142,12 @@ private fun AddProgressPhotoDetailsDialog(
                 Button(
                     onClick = {
                         val now = currentEpochMillis()
-                        val daysAgo = (daysAgoText.toIntOrNull() ?: 0).coerceIn(0, 3650)
-                        val capturedAt = (now - daysAgo * 86_400_000L).coerceAtLeast(1L)
+                        val capturedAt = if (selectedDate == today) {
+                            now
+                        } else {
+                            (selectedDate.atStartOfDayIn(timeZone).toEpochMilliseconds() + 12 * 3_600_000L)
+                                .coerceIn(1L, now)
+                        }
                         val parsedBwKg = NumberFormatUtils.parseDecimalInput(weightText)
                             ?.takeIf { it.isFinite() && it in 10.0..1000.0 }
                             ?.let { UnitConverters.toStorageWeightKg(it, weightUnit) }

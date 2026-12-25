@@ -719,6 +719,8 @@ object IdStrings : AppStrings {
     override val backupRestoreLocalHeader = "CADANGAN & PEMULIHAN (LOKAL)"
     override val exportBackupJsonTitle = "Ekspor Cadangan Lengkap (JSON)"
     override val exportBackupJsonSubtitle = "Cadangkan seluruh riwayat, PR, program, dan pengaturan"
+    override val includeProgressPhotosBackupTitle = "Sertakan Foto Progres"
+    override val includeProgressPhotosBackupSubtitle = "Mati secara default · Ukuran file cadangan akan jauh lebih besar"
     override val restoreFromBackupTitle = "Pulihkan dari Cadangan"
     override val restoreFromBackupSubtitle = "Pilih file cadangan JSON dan opsi Gabungkan atau Timpa"
     override val restoreSafetySnapshotSub = "Kembalikan data sebelum penimpaan terakhir dilakukan"

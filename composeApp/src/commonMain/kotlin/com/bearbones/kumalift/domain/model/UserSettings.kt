@@ -558,7 +558,8 @@ data class DataBackupSettings(
     val lastBackupResultSuccess: Boolean? = null,
     val lastBackupResultError: String? = null,
     val lastBackupFileName: String? = null,
-    val lastBackupContentHash: String? = null
+    val lastBackupContentHash: String? = null,
+    val includeProgressPhotosInBackup: Boolean = false
 ) {
     fun localizedError(s: AppStrings): String? {
         val err = lastBackupResultError ?: return null

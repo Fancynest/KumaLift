@@ -4826,6 +4826,21 @@ private fun ExportImportDataPage(
                     )
                     KumaCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            AppearanceSwitchRow(
+                                title = s.includeProgressPhotosBackupTitle,
+                                subtitle = s.includeProgressPhotosBackupSubtitle,
+                                checked = settings.dataBackup.includeProgressPhotosInBackup,
+                                onCheckedChange = { checked ->
+                                    settingsRepository.update {
+                                        it.copy(
+                                            dataBackup = it.dataBackup.copy(
+                                                includeProgressPhotosInBackup = checked
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                            SettingsDivider()
                             SettingsNavigationRow(
                                 icon = Icons.Default.FileDownload,
                                 title = s.exportBackupJsonTitle,

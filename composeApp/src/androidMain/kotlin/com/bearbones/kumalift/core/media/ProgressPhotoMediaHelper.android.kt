@@ -194,6 +194,31 @@ actual fun deleteProgressPhotoFile(localPath: String?) {
     }
 }
 
+actual fun readProgressPhotoBytes(localPath: String?): ByteArray? {
+    if (localPath.isNullOrBlank()) return null
+    return try {
+        val file = File(localPath.removePrefix("file://"))
+        if (file.isFile && file.parentFile?.name == PROGRESS_PHOTO_OUTPUT_DIR) file.readBytes() else null
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+actual fun saveProgressPhotoBytes(photoId: String, bytes: ByteArray): String? {
+    if (bytes.isEmpty()) return null
+    val context = AndroidAppProvider.appContext ?: return null
+    return try {
+        val dir = File(context.filesDir, PROGRESS_PHOTO_OUTPUT_DIR).apply { if (!exists()) mkdirs() }
+        val safeId = photoId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(32).ifBlank { "photo" }
+        val outFile = File(dir, "${PROGRESS_PHOTO_PREFIX}${safeId}_${System.currentTimeMillis()}.jpg")
+        outFile.writeBytes(bytes)
+        outFile.absolutePath
+    } catch (e: Exception) {
+        KumaLogger.w("ProgressPhoto", "Failed restoring local photo: ${e.message}")
+        null
+    }
+}
+
 actual fun cleanupOrphanProgressPhotoFiles(
     referencedPaths: Set<String>,
     excludePath: String?,

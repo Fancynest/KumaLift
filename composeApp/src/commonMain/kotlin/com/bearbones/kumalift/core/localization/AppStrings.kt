@@ -603,6 +603,8 @@ interface AppStrings {
     val backupRestoreLocalHeader: String
     val exportBackupJsonTitle: String
     val exportBackupJsonSubtitle: String
+    val includeProgressPhotosBackupTitle: String
+    val includeProgressPhotosBackupSubtitle: String
     val restoreFromBackupTitle: String
     val restoreFromBackupSubtitle: String
     val restoreSafetySnapshotSub: String

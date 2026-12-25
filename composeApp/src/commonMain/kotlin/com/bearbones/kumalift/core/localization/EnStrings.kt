@@ -713,6 +713,8 @@ object EnStrings : AppStrings {
     override val backupRestoreLocalHeader = "BACKUP & RESTORE (LOCAL ONLY)"
     override val exportBackupJsonTitle = "Export Backup (JSON)"
     override val exportBackupJsonSubtitle = "Full-fidelity backup with schema v1"
+    override val includeProgressPhotosBackupTitle = "Include Progress Photos"
+    override val includeProgressPhotosBackupSubtitle = "Off by default · Photos increase backup file size"
     override val restoreFromBackupTitle = "Restore from Backup"
     override val restoreFromBackupSubtitle = "Restore with Merge or Replace options"
     override val restoreSafetySnapshotSub = "Revert to automatic pre-replace snapshot"

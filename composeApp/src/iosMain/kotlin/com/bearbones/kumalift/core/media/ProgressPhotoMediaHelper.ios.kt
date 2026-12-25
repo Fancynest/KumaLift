@@ -62,3 +62,7 @@ actual fun sharePlainTextContent(
 ): Boolean = false
 
 actual fun openAppPermissionSettings(): Boolean = false
+
+actual fun readProgressPhotoBytes(localPath: String?): ByteArray? = null
+
+actual fun saveProgressPhotoBytes(photoId: String, bytes: ByteArray): String? = null

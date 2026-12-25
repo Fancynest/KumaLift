@@ -25,6 +25,10 @@ expect fun ProgressPhotoImage(
 
 expect fun deleteProgressPhotoFile(localPath: String?)
 
+expect fun readProgressPhotoBytes(localPath: String?): ByteArray?
+
+expect fun saveProgressPhotoBytes(photoId: String, bytes: ByteArray): String?
+
 expect fun cleanupOrphanProgressPhotoFiles(
     referencedPaths: Set<String>,
     excludePath: String? = null,

@@ -11,6 +11,9 @@ import com.bearbones.kumalift.core.logging.KumaLogger
 import com.bearbones.kumalift.core.media.CustomExerciseMediaValidator
 import com.bearbones.kumalift.core.media.ExerciseMediaStorage
 import com.bearbones.kumalift.core.media.PlatformExerciseMediaStorage
+import com.bearbones.kumalift.core.media.deleteProgressPhotoFile
+import com.bearbones.kumalift.core.media.readProgressPhotoBytes
+import com.bearbones.kumalift.core.media.saveProgressPhotoBytes
 import com.bearbones.kumalift.core.util.VolumeCalculator
 import com.bearbones.kumalift.core.util.currentEpochMillis
 import kotlin.io.encoding.Base64
@@ -21,6 +24,7 @@ import com.bearbones.kumalift.data.local.SettingsMigration
 import com.bearbones.kumalift.domain.model.AppLockType
 import com.bearbones.kumalift.domain.model.Exercise
 import com.bearbones.kumalift.domain.model.PersonalRecord
+import com.bearbones.kumalift.domain.model.ProgressPhotoEntry
 import com.bearbones.kumalift.domain.model.RoutineBlueprint
 import com.bearbones.kumalift.domain.model.TrainingProgram
 import com.bearbones.kumalift.domain.model.UserSettings
@@ -52,6 +56,12 @@ data class CustomExerciseMediaBackup(
 )
 
 @Serializable
+data class ProgressPhotoBackup(
+    val entry: ProgressPhotoEntry,
+    val base64Data: String
+)
+
+@Serializable
 data class KumaBackupData(
     val schemaVersion: Int = 1,
     val exportedAtEpochMs: Long = 0L,
@@ -66,7 +76,8 @@ data class KumaBackupData(
     val scheduledEvents: List<WorkoutScheduleEvent> = emptyList(),
     val mesocycles: List<MesocycleBlock> = emptyList(),
     val dailyReadiness: List<com.bearbones.kumalift.domain.model.DailyReadinessCheckIn> = emptyList(),
-    val exerciseNotes: List<ExerciseNoteBackup> = emptyList()
+    val exerciseNotes: List<ExerciseNoteBackup> = emptyList(),
+    val progressPhotos: List<ProgressPhotoBackup> = emptyList()
 )
 
 enum class ImportMode {
@@ -177,6 +188,17 @@ class DataBackupManager(
                 pinHash = null
             )
         )
+        val progressPhotoBackups = if (includeCustomMediaBytes && settings.dataBackup.includeProgressPhotosInBackup) {
+            databaseRepo.getAllProgressPhotos().mapNotNull { photo ->
+                val bytes = readProgressPhotoBytes(photo.imagePath) ?: return@mapNotNull null
+                ProgressPhotoBackup(
+                    entry = photo.copy(imagePath = ""),
+                    base64Data = Base64.encode(bytes)
+                )
+            }
+        } else {
+            emptyList()
+        }
         return KumaBackupData(
             schemaVersion = 1,
             exportedAtEpochMs = currentEpochMillis(),
@@ -191,7 +213,8 @@ class DataBackupManager(
             scheduledEvents = scheduledEvents,
             mesocycles = mesocycles,
             dailyReadiness = dailyReadiness,
-            exerciseNotes = exerciseNotes
+            exerciseNotes = exerciseNotes,
+            progressPhotos = progressPhotoBackups
         )
     }
 
@@ -607,6 +630,18 @@ class DataBackupManager(
                 val sanitizedWorkouts = backup.workouts.map(::sanitizeImportedWorkout)
                 val sanitizedPrs = backup.personalRecords.map { it.copy(implementCount = it.implementCount.coerceIn(1, 2)) }
                 val currentSnapshot = runCatching { exportJson(currentSettings) }.getOrNull()
+                val existingPhotos = databaseRepo.getAllProgressPhotos()
+                val writtenPhotoPaths = mutableListOf<String>()
+                val restoredPhotos = if (backup.progressPhotos.isNotEmpty()) {
+                    backup.progressPhotos.mapNotNull { pb ->
+                        val bytes = runCatching { Base64.decode(pb.base64Data) }.getOrNull() ?: return@mapNotNull null
+                        val savedPath = saveProgressPhotoBytes(pb.entry.id, bytes) ?: return@mapNotNull null
+                        writtenPhotoPaths += savedPath
+                        pb.entry.copy(imagePath = savedPath)
+                    }
+                } else {
+                    existingPhotos
+                }
                 try {
                     databaseRepo.runInTransaction {
                         if (currentSnapshot != null) {
@@ -622,10 +657,12 @@ class DataBackupManager(
                         backup.mesocycles.forEach { databaseRepo.insertOrReplaceMesocycle(it) }
                         backup.dailyReadiness.forEach { databaseRepo.insertOrReplaceDailyReadiness(it) }
                         backup.exerciseNotes.forEach { databaseRepo.saveExercisePinnedNote(it.exerciseId, it.note) }
+                        restoredPhotos.forEach { databaseRepo.saveProgressPhoto(it) }
                         databaseRepo.saveUserSettings(restoredSettings)
                     }
                 } catch (t: Throwable) {
                     writtenMediaPaths.forEach { mediaStorage.deleteMediaFile(it) }
+                    writtenPhotoPaths.forEach { deleteProgressPhotoFile(it) }
                     KumaLogger.e("DataBackup", "Replace restore failed: ${t.message}", t)
                     return ImportResult(
                         success = false,
@@ -636,6 +673,14 @@ class DataBackupManager(
                 previousMediaPaths.forEach { oldPath ->
                     if (oldPath !in newPathSet) {
                         mediaStorage.deleteMediaFile(oldPath)
+                    }
+                }
+                if (backup.progressPhotos.isNotEmpty()) {
+                    val newPhotoPathSet = writtenPhotoPaths.toSet()
+                    existingPhotos.forEach { oldPhoto ->
+                        if (oldPhoto.imagePath !in newPhotoPathSet) {
+                            deleteProgressPhotoFile(oldPhoto.imagePath)
+                        }
                     }
                 }
                 onSettingsRestored(restoredSettings)
@@ -775,6 +820,19 @@ class DataBackupManager(
                         backup.exerciseNotes.forEach { entry ->
                             if (!existingNotes.containsKey(entry.exerciseId) && entry.note.isNotBlank()) {
                                 databaseRepo.saveExercisePinnedNote(entry.exerciseId, entry.note)
+                            }
+                        }
+
+                        if (backup.progressPhotos.isNotEmpty()) {
+                            val existingPhotoIds = databaseRepo.getAllProgressPhotos().map { it.id }.toSet()
+                            backup.progressPhotos.forEach { pb ->
+                                if (pb.entry.id !in existingPhotoIds) {
+                                    val bytes = runCatching { Base64.decode(pb.base64Data) }.getOrNull()
+                                    val savedPath = bytes?.let { saveProgressPhotoBytes(pb.entry.id, it) }
+                                    if (savedPath != null) {
+                                        databaseRepo.saveProgressPhoto(pb.entry.copy(imagePath = savedPath))
+                                    }
+                                }
                             }
                         }
                     }

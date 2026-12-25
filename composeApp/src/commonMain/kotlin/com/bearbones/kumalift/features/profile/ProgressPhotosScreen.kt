@@ -1007,8 +1007,8 @@ private fun BeforeAfterExportCard(
             .background(KumaColors.SurfaceDim)
             .border(1.dp, colors.border, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header with real KumaLift logo + progression pill
         Row(
@@ -1036,9 +1036,11 @@ private fun BeforeAfterExportCard(
             KumaBadge(text = s.daysElapsedLabel(elapsedDays), isPr = false)
         }
 
-        // Before & After 2-column comparison matching preview aspectRatio(0.65f)
+        // Before & After 2-column comparison filling available 4:5 height without dead space
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             listOf(
@@ -1057,6 +1059,7 @@ private fun BeforeAfterExportCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .background(KumaColors.SurfaceContainer)
                         .border(1.dp, colors.border, RoundedCornerShape(14.dp))
@@ -1066,7 +1069,7 @@ private fun BeforeAfterExportCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(0.65f)
+                            .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(KumaColors.SurfaceDim)
                             .onSizeChanged { exportBoxSize = it }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,10 +92,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -755,8 +760,89 @@ private fun ProgressPhotoComparisonSection(
     val elapsedDays = (abs(afterPhoto.capturedDateEpochMs - beforePhoto.capturedDateEpochMs) / 86_400_000L).toInt()
     val bwBefore = beforePhoto.bodyweightKg
     val bwAfter = afterPhoto.bodyweightKg
+    var isFullFrame by remember { mutableStateOf(false) }
+    var isAdjustingFrame by remember { mutableStateOf(false) }
+    var beforeTransform by remember(beforePhoto.id) { mutableStateOf(PhotoFrameTransform()) }
+    var afterTransform by remember(afterPhoto.id) { mutableStateOf(PhotoFrameTransform()) }
+    var previewBoxSize by remember { mutableStateOf(IntSize.Zero) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Compact framing controls: Full/Fill + Adjust + Reset
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(PillShape)
+                    .background(KumaColors.SurfaceContainer)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                listOf(false to s.progressPhotoFillFrameLabel, true to s.progressPhotoFullFrameLabel).forEach { (full, label) ->
+                    val sel = isFullFrame == full
+                    Box(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(if (sel) colors.accentFill else Color.Transparent)
+                            .clickable { isFullFrame = full }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) colors.onAccentFill else colors.textSecondary
+                            )
+                        )
+                    }
+                }
+            }
+
+            FilterChip(
+                selected = isAdjustingFrame,
+                onClick = { isAdjustingFrame = !isAdjustingFrame },
+                label = {
+                    Text(
+                        text = s.progressPhotoAdjustFrameLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.accentTint,
+                    selectedLabelColor = colors.accentTextOnTint,
+                    containerColor = KumaColors.SurfaceContainer,
+                    labelColor = colors.textSecondary
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isAdjustingFrame,
+                    borderColor = colors.border,
+                    selectedBorderColor = colors.accentFill
+                ),
+                shape = PillShape
+            )
+
+            if (beforeTransform.isModified || afterTransform.isModified) {
+                TextButton(
+                    onClick = {
+                        beforeTransform = PhotoFrameTransform()
+                        afterTransform = PhotoFrameTransform()
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = s.progressPhotoResetFrameLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = colors.accentText,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                }
+            }
+        }
+
         KumaCard(
             modifier = Modifier.fillMaxWidth(),
             backgroundColor = KumaColors.SurfaceContainer,
@@ -776,7 +862,12 @@ private fun ProgressPhotoComparisonSection(
                         weightUnit = weightUnit,
                         language = language,
                         s = s,
-                        onClick = { activePickerTarget = 0 },
+                        isFullFrame = isFullFrame,
+                        isAdjustingFrame = isAdjustingFrame,
+                        transform = beforeTransform,
+                        onTransformChange = { beforeTransform = it },
+                        onImageBoxSizeChanged = { previewBoxSize = it },
+                        onClick = { if (!isAdjustingFrame) activePickerTarget = 0 },
                         modifier = Modifier.weight(1f)
                     )
                     ComparisonSideCard(
@@ -785,7 +876,12 @@ private fun ProgressPhotoComparisonSection(
                         weightUnit = weightUnit,
                         language = language,
                         s = s,
-                        onClick = { activePickerTarget = 1 },
+                        isFullFrame = isFullFrame,
+                        isAdjustingFrame = isAdjustingFrame,
+                        transform = afterTransform,
+                        onTransformChange = { afterTransform = it },
+                        onImageBoxSizeChanged = { previewBoxSize = it },
+                        onClick = { if (!isAdjustingFrame) activePickerTarget = 1 },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -831,6 +927,10 @@ private fun ProgressPhotoComparisonSection(
                 weightUnit = weightUnit,
                 language = language,
                 s = s,
+                isFullFrame = isFullFrame,
+                beforeTransform = beforeTransform,
+                afterTransform = afterTransform,
+                previewBoxSize = previewBoxSize,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -901,6 +1001,15 @@ private fun ProgressPhotoComparisonSection(
     }
 }
 
+private data class PhotoFrameTransform(
+    val scale: Float = 1f,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f
+) {
+    val isModified: Boolean
+        get() = scale != 1f || offsetX != 0f || offsetY != 0f
+}
+
 @Composable
 private fun BeforeAfterExportCard(
     beforePhoto: ProgressPhotoEntry,
@@ -909,6 +1018,10 @@ private fun BeforeAfterExportCard(
     weightUnit: WeightUnit,
     language: AppLanguage,
     s: AppStrings,
+    isFullFrame: Boolean,
+    beforeTransform: PhotoFrameTransform,
+    afterTransform: PhotoFrameTransform,
+    previewBoxSize: IntSize,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
@@ -920,7 +1033,7 @@ private fun BeforeAfterExportCard(
             .border(1.dp, colors.border, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         // Header with real KumaLift logo + progression pill
         Row(
@@ -948,21 +1061,27 @@ private fun BeforeAfterExportCard(
             KumaBadge(text = s.daysElapsedLabel(elapsedDays), isPr = false)
         }
 
-        // Before & After 2-column comparison filling remaining 4:5 height
+        // Before & After 2-column comparison matching preview aspectRatio(0.65f)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             listOf(
-                Triple(s.progressPhotoBeforeLabel, beforePhoto, false),
-                Triple(s.progressPhotoAfterLabel, afterPhoto, true)
-            ).forEach { (badgeLabel, entry, isAfter) ->
+                Triple(s.progressPhotoBeforeLabel, beforePhoto, beforeTransform to false),
+                Triple(s.progressPhotoAfterLabel, afterPhoto, afterTransform to true)
+            ).forEach { (badgeLabel, entry, meta) ->
+                val (tf, isAfter) = meta
+                var exportBoxSize by remember { mutableStateOf(IntSize.Zero) }
+                val ratioX = if (previewBoxSize.width > 0 && exportBoxSize.width > 0) {
+                    exportBoxSize.width.toFloat() / previewBoxSize.width.toFloat()
+                } else 1f
+                val ratioY = if (previewBoxSize.height > 0 && exportBoxSize.height > 0) {
+                    exportBoxSize.height.toFloat() / previewBoxSize.height.toFloat()
+                } else 1f
+
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
                         .clip(RoundedCornerShape(14.dp))
                         .background(KumaColors.SurfaceContainer)
                         .border(1.dp, colors.border, RoundedCornerShape(14.dp))
@@ -972,14 +1091,23 @@ private fun BeforeAfterExportCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
+                            .aspectRatio(0.65f)
                             .clip(RoundedCornerShape(10.dp))
+                            .background(KumaColors.SurfaceDim)
+                            .onSizeChanged { exportBoxSize = it }
                     ) {
                         ProgressPhotoImage(
                             imagePath = entry.imagePath,
                             contentDescription = badgeLabel,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = tf.scale
+                                    scaleY = tf.scale
+                                    translationX = tf.offsetX * ratioX
+                                    translationY = tf.offsetY * ratioY
+                                },
+                            contentScale = if (isFullFrame) ContentScale.Fit else ContentScale.Crop
                         )
                         Box(
                             modifier = Modifier
@@ -1205,6 +1333,11 @@ private fun ComparisonSideCard(
     weightUnit: WeightUnit,
     language: AppLanguage,
     s: AppStrings,
+    isFullFrame: Boolean,
+    isAdjustingFrame: Boolean,
+    transform: PhotoFrameTransform,
+    onTransformChange: (PhotoFrameTransform) -> Unit,
+    onImageBoxSizeChanged: (IntSize) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1213,7 +1346,7 @@ private fun ComparisonSideCard(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(KumaColors.SurfaceDim)
-            .clickable(onClick = onClick)
+            .clickable(enabled = !isAdjustingFrame, onClick = onClick)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -1223,24 +1356,61 @@ private fun ComparisonSideCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             KumaBadge(text = badgeText, isPr = badgeText == s.progressPhotoAfterLabel)
-            Text(
-                text = s.progressPhotoChangePhotoLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = colors.accentText,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.sp
+            if (!isAdjustingFrame) {
+                Text(
+                    text = s.progressPhotoChangePhotoLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = colors.accentText,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp
+                    )
                 )
-            )
+            }
         }
-        ProgressPhotoImage(
-            imagePath = entry.imagePath,
-            contentDescription = badgeText,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.75f)
-                .clip(RoundedCornerShape(10.dp)),
-            contentScale = ContentScale.Crop
-        )
+                .aspectRatio(0.65f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(KumaColors.SurfaceContainer)
+                .then(
+                    if (isAdjustingFrame) Modifier.border(1.dp, colors.accentFill, RoundedCornerShape(10.dp))
+                    else Modifier
+                )
+                .onSizeChanged(onImageBoxSizeChanged)
+                .then(
+                    if (isAdjustingFrame) {
+                        Modifier.pointerInput(entry.id) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (transform.scale * zoom).coerceIn(1f, 3f)
+                                val maxPanX = size.width * (nextScale - 1f) * 0.5f + size.width * 0.25f
+                                val maxPanY = size.height * (nextScale - 1f) * 0.5f + size.height * 0.25f
+                                onTransformChange(
+                                    transform.copy(
+                                        scale = nextScale,
+                                        offsetX = (transform.offsetX + pan.x).coerceIn(-maxPanX, maxPanX),
+                                        offsetY = (transform.offsetY + pan.y).coerceIn(-maxPanY, maxPanY)
+                                    )
+                                )
+                            }
+                        }
+                    } else Modifier
+                )
+        ) {
+            ProgressPhotoImage(
+                imagePath = entry.imagePath,
+                contentDescription = badgeText,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = transform.scale
+                        scaleY = transform.scale
+                        translationX = transform.offsetX
+                        translationY = transform.offsetY
+                    },
+                contentScale = if (isFullFrame) ContentScale.Fit else ContentScale.Crop
+            )
+        }
         Text(
             text = FitnessHistoryOrganizer.formatFullDateWithYear(entry.capturedDateEpochMs, "", s),
             maxLines = 1,

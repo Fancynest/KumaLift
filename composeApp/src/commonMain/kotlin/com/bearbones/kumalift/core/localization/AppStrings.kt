@@ -1304,6 +1304,10 @@ interface AppStrings {
     val progressPhotoAfterLabel: String
     val progressPhotoChangePhotoLabel: String
     val progressPhotoWeightLabel: String
+    val progressPhotoFillFrameLabel: String
+    val progressPhotoFullFrameLabel: String
+    val progressPhotoAdjustFrameLabel: String
+    val progressPhotoResetFrameLabel: String
     val progressPhotoSelectOlderLabel: String
     val progressPhotoSelectNewerLabel: String
     val progressPhotoNeedTwoCompare: String

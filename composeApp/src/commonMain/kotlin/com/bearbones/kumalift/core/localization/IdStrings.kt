@@ -1450,6 +1450,7 @@ object IdStrings : AppStrings {
     override val progressPhotoShareAction = "Bagikan Foto"
     override val progressPhotoBeforeLabel = "Sebelum"
     override val progressPhotoAfterLabel = "Sesudah"
+    override val progressPhotoChangePhotoLabel = "Ubah foto"
     override val progressPhotoSelectOlderLabel = "Pilih foto Sebelum"
     override val progressPhotoSelectNewerLabel = "Pilih foto Sesudah"
     override val progressPhotoNeedTwoCompare = "Tambahkan minimal 2 foto untuk membandingkan Sebelum & Sesudah."

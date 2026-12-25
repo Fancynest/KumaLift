@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -59,6 +60,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -67,6 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -397,7 +400,7 @@ fun ProgressPhotosScreen(
                         }
                     } else {
                         items(monthlyGroups, key = { it.key }) { group ->
-                            val isExpanded = expandedMonths[group.key] ?: true
+                            val isExpanded = expandedMonths[group.key] ?: false
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(
                                     modifier = Modifier
@@ -730,6 +733,7 @@ private fun ProgressPhotoComparisonSection(
     val beforePhoto = ascending.firstOrNull { it.id == beforeId } ?: ascending.first()
     val afterPhoto = ascending.firstOrNull { it.id == afterId } ?: ascending.last()
     val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
+    var activePickerTarget by remember { mutableStateOf<Int?>(null) } // 0 = Before, 1 = After
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         KumaCard(
@@ -751,6 +755,7 @@ private fun ProgressPhotoComparisonSection(
                         weightUnit = weightUnit,
                         language = language,
                         s = s,
+                        onClick = { activePickerTarget = 0 },
                         modifier = Modifier.weight(1f)
                     )
                     ComparisonSideCard(
@@ -759,6 +764,7 @@ private fun ProgressPhotoComparisonSection(
                         weightUnit = weightUnit,
                         language = language,
                         s = s,
+                        onClick = { activePickerTarget = 1 },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -781,41 +787,153 @@ private fun ProgressPhotoComparisonSection(
                 }
             }
         }
+    }
 
-        // Photo pickers for Before and After
-        Text(
-            text = s.progressPhotoSelectOlderLabel,
-            style = MaterialTheme.typography.labelMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.Bold)
+    activePickerTarget?.let { target ->
+        val isBefore = target == 0
+        val selectedId = if (isBefore) beforePhoto.id else afterPhoto.id
+        ProgressPhotoPickerBottomSheet(
+            title = if (isBefore) s.progressPhotoSelectOlderLabel else s.progressPhotoSelectNewerLabel,
+            photos = ascending.asReversed(),
+            selectedPhotoId = selectedId,
+            strings = s,
+            onSelect = { chosen ->
+                if (isBefore) beforeId = chosen.id else afterId = chosen.id
+                activePickerTarget = null
+            },
+            onDismiss = { activePickerTarget = null }
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ascending.forEach { item ->
-                KumaProgressFilterChip(
-                    selected = item.id == beforePhoto.id,
-                    onClick = { beforeId = item.id },
-                    labelText = FitnessHistoryOrganizer.formatFullDateWithYear(item.capturedDateEpochMs, "", s),
-                    fontSize = 11.sp
-                )
-            }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProgressPhotoPickerBottomSheet(
+    title: String,
+    photos: List<ProgressPhotoEntry>,
+    selectedPhotoId: String,
+    strings: AppStrings,
+    onSelect: (ProgressPhotoEntry) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalKumaColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val timeZone = remember { TimeZone.currentSystemDefault() }
+    val groupedByDate = remember(photos) {
+        photos.groupBy { entry ->
+            FitnessHistoryOrganizer.formatFullDateWithYear(entry.capturedDateEpochMs, "", strings)
         }
+    }
 
-        Text(
-            text = s.progressPhotoSelectNewerLabel,
-            style = MaterialTheme.typography.labelMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.Bold)
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = KumaColors.SurfaceDim,
+        contentColor = colors.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ascending.asReversed().forEach { item ->
-                KumaProgressFilterChip(
-                    selected = item.id == afterPhoto.id,
-                    onClick = { afterId = item.id },
-                    labelText = FitnessHistoryOrganizer.formatFullDateWithYear(item.capturedDateEpochMs, "", s),
-                    fontSize = 11.sp
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
                 )
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                groupedByDate.forEach { (dateLabel, dayPhotos) ->
+                    item(key = "header_$dateLabel") {
+                        Text(
+                            text = dateLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textSecondary
+                            )
+                        )
+                    }
+                    val rows = dayPhotos.chunked(3)
+                    items(rows.size, key = { rIdx -> "${dateLabel}_$rIdx" }) { rIdx ->
+                        val rowItems = rows[rIdx]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { photo ->
+                                val isSelected = photo.id == selectedPhotoId
+                                val ldt = Instant.fromEpochMilliseconds(photo.capturedDateEpochMs)
+                                    .toLocalDateTime(timeZone)
+                                val timeText = "${ldt.hour.toString().padStart(2, '0')}:${ldt.minute.toString().padStart(2, '0')}"
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(0.8f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) colors.accentFill else colors.border,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { onSelect(photo) }
+                                ) {
+                                    ProgressPhotoImage(
+                                        imagePath = photo.imagePath,
+                                        contentDescription = "$dateLabel $timeText",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(KumaColors.SurfaceDim.copy(alpha = 0.78f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = timeText,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = colors.textPrimary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp
+                                            )
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.accentFill),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = colors.onAccentFill,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -828,6 +946,7 @@ private fun ComparisonSideCard(
     weightUnit: WeightUnit,
     language: AppLanguage,
     s: AppStrings,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKumaColors.current
@@ -835,10 +954,25 @@ private fun ComparisonSideCard(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(KumaColors.SurfaceDim)
+            .clickable(onClick = onClick)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        KumaBadge(text = badgeText, isPr = badgeText == s.progressPhotoAfterLabel)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            KumaBadge(text = badgeText, isPr = badgeText == s.progressPhotoAfterLabel)
+            Text(
+                text = s.progressPhotoChangePhotoLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = colors.accentText,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp
+                )
+            )
+        }
         ProgressPhotoImage(
             imagePath = entry.imagePath,
             contentDescription = badgeText,

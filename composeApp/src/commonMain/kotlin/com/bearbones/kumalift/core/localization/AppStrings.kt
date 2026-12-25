@@ -1302,6 +1302,7 @@ interface AppStrings {
     val progressPhotoShareAction: String
     val progressPhotoBeforeLabel: String
     val progressPhotoAfterLabel: String
+    val progressPhotoChangePhotoLabel: String
     val progressPhotoSelectOlderLabel: String
     val progressPhotoSelectNewerLabel: String
     val progressPhotoNeedTwoCompare: String

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -77,13 +78,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -110,6 +117,8 @@ import com.bearbones.kumalift.core.designsystem.rememberKumaPressScale
 import com.bearbones.kumalift.core.localization.AppStrings
 import com.bearbones.kumalift.core.localization.LocalStrings
 import com.bearbones.kumalift.core.media.ProgressPhotoImage
+import com.bearbones.kumalift.core.media.ShareImageExporter
+import com.bearbones.kumalift.core.media.ShareSaveStatus
 import com.bearbones.kumalift.core.media.deleteProgressPhotoFile
 import com.bearbones.kumalift.core.media.openAppPermissionSettings
 import com.bearbones.kumalift.core.media.rememberProgressPhotoMediaLaunchers
@@ -734,10 +743,21 @@ private fun ProgressPhotoComparisonSection(
     val afterPhoto = ascending.firstOrNull { it.id == afterId } ?: ascending.last()
     val unitLabel = if (weightUnit == WeightUnit.LB) s.unitLb else s.unitKg
     var activePickerTarget by remember { mutableStateOf<Int?>(null) } // 0 = Before, 1 = After
+    val scope = rememberCoroutineScope()
+    val exportGraphicsLayer = rememberGraphicsLayer()
+    var exportStatusMsg by remember { mutableStateOf<String?>(null) }
+    var isExporting by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         KumaCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    exportGraphicsLayer.record {
+                        this@drawWithContent.drawContent()
+                    }
+                    drawLayer(exportGraphicsLayer)
+                },
             backgroundColor = KumaColors.SurfaceContainer,
             cornerRadius = 18.dp
         ) {
@@ -769,7 +789,7 @@ private fun ProgressPhotoComparisonSection(
                     )
                 }
 
-                // Elapsed Days & Weight Delta Summary
+                // Elapsed Days & Weight Summary
                 val elapsedDays = (abs(afterPhoto.capturedDateEpochMs - beforePhoto.capturedDateEpochMs) / 86_400_000L).toInt()
                 val bwBefore = beforePhoto.bodyweightKg
                 val bwAfter = afterPhoto.bodyweightKg
@@ -782,10 +802,58 @@ private fun ProgressPhotoComparisonSection(
                         val dispDelta = UnitConverters.toDisplayWeight(bwAfter - bwBefore, weightUnit)
                         val sign = if (dispDelta > 0.0) "+" else ""
                         val formattedDelta = NumberFormatUtils.formatDecimal(dispDelta, language, decimals = 1, trimTrailingZeros = true)
-                        KumaBadge(text = "${s.weightDeltaLabel}: $sign$formattedDelta $unitLabel", isPr = true)
+                        KumaBadge(text = "${s.progressPhotoWeightLabel}: $sign$formattedDelta $unitLabel", isPr = true)
                     }
                 }
             }
+        }
+
+        OutlinedButton(
+            onClick = {
+                if (isExporting) return@OutlinedButton
+                isExporting = true
+                scope.launch {
+                    try {
+                        val bmp = exportGraphicsLayer.toImageBitmap()
+                        val status = ShareImageExporter.saveBitmapToGallery(bmp, "kumalift_progress")
+                        exportStatusMsg = when (status) {
+                            ShareSaveStatus.SUCCESS -> s.shareSavedToGalleryToast
+                            ShareSaveStatus.ERROR_UNSUPPORTED -> s.shareUnsupportedOsToast
+                            ShareSaveStatus.ERROR_WRITE -> s.shareFailedToast
+                        }
+                    } finally {
+                        isExporting = false
+                    }
+                }
+            },
+            enabled = !isExporting,
+            shape = PillShape,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                imageVector = Icons.Default.Download,
+                contentDescription = null,
+                tint = colors.accentText,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = s.shareDownloadPngButton,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            )
+        }
+
+        exportStatusMsg?.let { msg ->
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.labelSmall.copy(color = colors.accentText),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
         }
     }
 

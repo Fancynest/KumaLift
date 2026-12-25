@@ -1445,6 +1445,7 @@ object EnStrings : AppStrings {
     override val progressPhotoBeforeLabel = "Before"
     override val progressPhotoAfterLabel = "After"
     override val progressPhotoChangePhotoLabel = "Change photo"
+    override val progressPhotoWeightLabel = "Weight"
     override val progressPhotoSelectOlderLabel = "Select Before photo"
     override val progressPhotoSelectNewerLabel = "Select After photo"
     override val progressPhotoNeedTwoCompare = "Add at least 2 photos to unlock Before & After comparison."
